@@ -60,7 +60,7 @@ function loadBaseline(root: string): Counts {
   return parseBaseline(readFileSync(join(root, baselinePath), "utf8"));
 }
 
-function scan(env: Record<string, string | undefined>): number {
+async function scan(env: Record<string, string | undefined>): Promise<number> {
   const cwd = realpathSync(process.cwd());
   if (!existsSync(join(cwd, baselinePath))) {
     const top = tryTopLevel(cwd);
@@ -71,7 +71,7 @@ function scan(env: Record<string, string | undefined>): number {
     ) {
       throw new Error("run this from the root of the git repository");
     }
-    const suppressed = suppressionFiles(cwd);
+    const suppressed = await suppressionFiles(cwd);
     if (suppressed.length > 0) {
       reportSuppressions(suppressed);
       return 1;
@@ -80,7 +80,7 @@ function scan(env: Record<string, string | undefined>): number {
   }
   const root = requireRoot();
   const counts = scanCounts(root);
-  const suppressed = suppressionFiles(root);
+  const suppressed = await suppressionFiles(root);
   if (suppressed.length > 0) {
     reportSuppressions(suppressed);
     return 1;
@@ -152,7 +152,10 @@ function update(root: string): number {
   return 0;
 }
 
-function main(args: string[], env: Record<string, string | undefined>): number {
+async function main(
+  args: string[],
+  env: Record<string, string | undefined>,
+): Promise<number> {
   const command = args[0];
   if (command === "scan") {
     return scan(env);
@@ -168,7 +171,7 @@ function main(args: string[], env: Record<string, string | undefined>): number {
 }
 
 try {
-  process.exitCode = main(process.argv.slice(2), process.env);
+  process.exitCode = await main(process.argv.slice(2), process.env);
 } catch (error) {
   process.stderr.write(
     `adoption: ${error instanceof Error ? error.message : String(error)}\n`,

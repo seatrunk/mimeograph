@@ -1,5 +1,7 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { createInterface } from "node:readline";
 import { add, type Counts } from "./baseline.mts";
+import { listFiles } from "./git.mts";
 
 const walkArgs = [
   "--no-ignore",
@@ -31,6 +33,8 @@ const walkArgs = [
   "--globs",
   "!**/.git/**",
 ];
+
+const batchSize = 200;
 
 function isViolation(
   value: unknown,
@@ -69,8 +73,11 @@ function isSuppressionComment(text: string): boolean {
   );
 }
 
-function parseStream(output: string): Counts {
-  const counts: Counts = new Map();
+function normalizePath(path: string): string {
+  return path.replace(/^\.\//, "");
+}
+
+function parseStream(output: string, counts: Counts): void {
   for (const line of output.split("\n")) {
     if (line.trim() === "") {
       continue;
@@ -80,42 +87,115 @@ function parseStream(output: string): Counts {
       throw new Error(`unexpected ast-grep output: ${line.slice(0, 200)}`);
     }
     if (entry.severity === undefined || entry.severity === "error") {
-      add(counts, entry.file, entry.ruleId);
+      add(counts, normalizePath(entry.file), entry.ruleId);
     }
   }
-  return counts;
 }
 
-export function suppressionFiles(cwd: string): string[] {
-  const result = spawnSync(
-    "ast-grep",
-    ["run", "--kind", "comment", "--json=stream", ...walkArgs],
-    {
+function sourceFiles(cwd: string): string[] | null {
+  const files = listFiles(cwd);
+  if (files === null) {
+    return null;
+  }
+  return files.filter(isScriptPath);
+}
+
+function batch<T>(items: T[]): T[][] {
+  const groups: T[][] = [];
+  for (let index = 0; index < items.length; index += batchSize) {
+    groups.push(items.slice(index, index + batchSize));
+  }
+  return groups;
+}
+
+function querySuppressions(
+  cwd: string,
+  kind: string,
+  files: string[] | null,
+  found: Set<string>,
+): Promise<void> {
+  const args = ["run", "--kind", kind, "--json=stream", ...walkArgs];
+  if (files !== null) {
+    args.push(...files.map((file) => `./${file}`));
+  }
+  return new Promise((resolve, reject) => {
+    const child = spawn("ast-grep", args, {
       cwd,
-      encoding: "utf8",
-      maxBuffer: 1024 * 1024 * 1024,
-    },
-  );
-  if (result.error) {
-    throw new Error("could not run ast-grep", { cause: result.error });
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stderr = "";
+    let settled = false;
+    const fail = (error: Error): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      child.kill();
+      reject(error);
+    };
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (chunk: string) => {
+      stderr += chunk;
+    });
+    child.on("error", (error) => {
+      fail(new Error("could not run ast-grep", { cause: error }));
+    });
+    const lines = createInterface({ input: child.stdout });
+    lines.on("line", (line: string) => {
+      if (settled || line.trim() === "") {
+        return;
+      }
+      let entry: unknown;
+      try {
+        entry = JSON.parse(line);
+      } catch (error) {
+        fail(
+          new Error(`unexpected ast-grep output: ${line.slice(0, 200)}`, {
+            cause: error,
+          }),
+        );
+        return;
+      }
+      if (!isCommentMatch(entry)) {
+        fail(new Error(`unexpected ast-grep output: ${line.slice(0, 200)}`));
+        return;
+      }
+      if (isScriptPath(entry.file) && isSuppressionComment(entry.text)) {
+        found.add(normalizePath(entry.file));
+      }
+    });
+    child.on("close", (code) => {
+      lines.close();
+      if (settled) {
+        return;
+      }
+      if (code !== 0 && code !== 1) {
+        settled = true;
+        reject(new Error(`ast-grep run failed: ${stderr.trim()}`));
+        return;
+      }
+      settled = true;
+      resolve();
+    });
+  });
+}
+
+export async function suppressionFiles(cwd: string): Promise<string[]> {
+  const files = sourceFiles(cwd);
+  if (files !== null && files.length === 0) {
+    return [];
   }
-  if (result.status !== 0 && result.status !== 1) {
-    throw new Error(`ast-grep run failed: ${result.stderr.trim()}`);
-  }
-  const files = new Set<string>();
-  for (const line of result.stdout.split("\n")) {
-    if (line.trim() === "") {
-      continue;
-    }
-    const entry: unknown = JSON.parse(line);
-    if (!isCommentMatch(entry)) {
-      throw new Error(`unexpected ast-grep output: ${line.slice(0, 200)}`);
-    }
-    if (isScriptPath(entry.file) && isSuppressionComment(entry.text)) {
-      files.add(entry.file.replace(/^\.\//, ""));
+  const found = new Set<string>();
+  for (const kind of ["comment", "html_comment"]) {
+    if (files === null) {
+      await querySuppressions(cwd, kind, null, found);
+    } else {
+      for (const group of batch(files)) {
+        await querySuppressions(cwd, kind, group, found);
+      }
     }
   }
-  return [...files].sort();
+  return [...found].sort();
 }
 
 export function reportSuppressions(files: string[]): void {
@@ -126,8 +206,12 @@ export function reportSuppressions(files: string[]): void {
   }
 }
 
-export function scanCounts(cwd: string): Counts {
-  const result = spawnSync("ast-grep", ["scan", "--json=stream", ...walkArgs], {
+function scanBatch(cwd: string, files: string[] | null): Counts {
+  const args = ["scan", "--json=stream", ...walkArgs];
+  if (files !== null) {
+    args.push(...files.map((file) => `./${file}`));
+  }
+  const result = spawnSync("ast-grep", args, {
     cwd,
     encoding: "utf8",
     maxBuffer: 1024 * 1024 * 1024,
@@ -138,11 +222,31 @@ export function scanCounts(cwd: string): Counts {
   if (result.status !== 0 && result.status !== 1) {
     throw new Error(`ast-grep scan failed: ${result.stderr.trim()}`);
   }
-  const counts = parseStream(result.stdout);
+  const counts: Counts = new Map();
+  parseStream(result.stdout, counts);
   if (result.status === 1 && counts.size === 0) {
     throw new Error(
       `ast-grep reported errors but no violations: ${result.stderr.trim()}`,
     );
+  }
+  return counts;
+}
+
+export function scanCounts(cwd: string): Counts {
+  const files = sourceFiles(cwd);
+  if (files === null) {
+    return scanBatch(cwd, null);
+  }
+  const counts: Counts = new Map();
+  for (const group of batch(files)) {
+    const next = scanBatch(cwd, group);
+    for (const [file, rules] of next) {
+      for (const [rule, count] of rules) {
+        const existing = counts.get(file) ?? new Map<string, number>();
+        existing.set(rule, (existing.get(rule) ?? 0) + count);
+        counts.set(file, existing);
+      }
+    }
   }
   return counts;
 }
@@ -161,12 +265,36 @@ export function showDiagnostics(cwd: string, files: string[]): void {
 }
 
 export function scanPassthrough(cwd: string): number {
-  const result = spawnSync("ast-grep", ["scan", ...walkArgs], {
-    cwd,
-    stdio: "inherit",
-  });
-  if (result.error) {
-    throw new Error("could not run ast-grep", { cause: result.error });
+  const files = sourceFiles(cwd);
+  if (files === null) {
+    const result = spawnSync("ast-grep", ["scan", ...walkArgs], {
+      cwd,
+      stdio: "inherit",
+    });
+    if (result.error) {
+      throw new Error("could not run ast-grep", { cause: result.error });
+    }
+    return result.status ?? 1;
   }
-  return result.status ?? 1;
+  if (files.length === 0) {
+    return 0;
+  }
+  let status = 0;
+  for (const group of batch(files)) {
+    const result = spawnSync(
+      "ast-grep",
+      ["scan", ...walkArgs, ...group.map((file) => `./${file}`)],
+      {
+        cwd,
+        stdio: "inherit",
+      },
+    );
+    if (result.error) {
+      throw new Error("could not run ast-grep", { cause: result.error });
+    }
+    if (result.status !== 0 && status === 0) {
+      status = result.status ?? 1;
+    }
+  }
+  return status;
 }

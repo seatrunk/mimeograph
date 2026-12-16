@@ -569,6 +569,40 @@ const scanEscapeProbes: Probe[] = [
     "ast",
   ),
   {
+    name: "suppression comment on the previous line",
+    files: {
+      "src/features/example-b/index.ts":
+        '// ast-grep-ignore\nimport { doubler } from "../example-a/doubler.ts";\n\nexport const probe = doubler(1);\n',
+    },
+    failsAt: "ast",
+  },
+  {
+    name: "suppression comment with a rule list",
+    files: {
+      "src/features/example-b/index.ts":
+        'import { doubler } from "../example-a/doubler.ts"; // ast-grep-ignore: no-comments, feature-public-api-only\n\nexport const probe = doubler(1);\n',
+    },
+    failsAt: "ast",
+  },
+  file(
+    "HTML suppression comment on the first line of a .cjs file",
+    "src/probe.cjs",
+    "<!-- ast-grep-ignore\n\nexport const probe = 1;\n",
+    "ast",
+  ),
+  file(
+    "trailing HTML suppression comment",
+    "src/probe.ts",
+    "export const probe = 1; <!-- ast-grep-ignore\n",
+    "ast",
+  ),
+  file(
+    "HTML suppression comment starting with -->",
+    "src/probe.ts",
+    "--> ast-grep-ignore\nexport const probe = 1;\n",
+    "ast",
+  ),
+  {
     name: "catch hidden by a .ignore file",
     files: {
       ".ignore": "src/shared/probe.ts\n",
