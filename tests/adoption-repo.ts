@@ -1,10 +1,15 @@
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
+  copyFileSync,
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
+  readlinkSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -27,10 +32,29 @@ function templateKey(files: Record<string, string>, branch: string): string {
   return `${branch}\0${JSON.stringify(entries)}`;
 }
 
+function copyTree(source: string, destination: string): void {
+  const info = lstatSync(source);
+  if (info.isSymbolicLink()) {
+    mkdirSync(dirname(destination), { recursive: true });
+    symlinkSync(readlinkSync(source), destination);
+    return;
+  }
+  if (info.isDirectory()) {
+    mkdirSync(destination, { recursive: true });
+    for (const entry of readdirSync(source)) {
+      copyTree(join(source, entry), join(destination, entry));
+    }
+    return;
+  }
+  mkdirSync(dirname(destination), { recursive: true });
+  copyFileSync(source, destination);
+  chmodSync(destination, info.mode);
+}
+
 function snapshot(dir: string): string {
   const parent = mkdtempSync(join(tmpdir(), "adoption-template-"));
   const copy = join(parent, "repo");
-  cpSync(dir, copy, { preserveTimestamps: true, recursive: true });
+  copyTree(dir, copy);
   return copy;
 }
 
@@ -88,10 +112,7 @@ class Repo {
     this.bin = join(root, "node_modules", ".bin");
     const cached = baseTemplates.get(this.templateKey);
     if (cached !== undefined) {
-      cpSync(cached, this.dir, {
-        preserveTimestamps: true,
-        recursive: true,
-      });
+      copyTree(cached, this.dir);
       return;
     }
     mkdirSync(this.dir);
@@ -215,10 +236,7 @@ export function adopted(repo: Repo): void {
   const cached = adoptedTemplates.get(repo.templateKey);
   if (cached !== undefined) {
     rmSync(repo.dir, { force: true, recursive: true });
-    cpSync(cached, repo.dir, {
-      preserveTimestamps: true,
-      recursive: true,
-    });
+    copyTree(cached, repo.dir);
     return;
   }
   repo.git("switch", "-q", "-c", "adopt");
