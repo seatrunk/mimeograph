@@ -139,6 +139,51 @@ describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
       expect(result.text).toContain("/tmp/x.ts");
     }));
 
+  test("a new file with a parenthesized literal specifier is strict despite a baseline allowance", () =>
+    withRepo(
+      {
+        ...legacy,
+        "src/legacy/import.ts": "export const m = await import(name);\n",
+      },
+      (repo) => {
+        adopted(repo);
+        expect(repo.baseline()["src/legacy/import.ts"]).toEqual({
+          "import-literal-specifier": 1,
+        });
+        repo.write({
+          "src/new.ts": 'export const m = await import(("/tmp/x.ts"));\n',
+        });
+        const result = repo.adoption("scan");
+        expect(result.status).toBe(1);
+        expect(result.text).toContain(
+          "STRICT src/new.ts: import-literal-specifier x1",
+        );
+      },
+    ));
+
+  test("a changed file swapping an allowed literal specifier violation is strict", () =>
+    withRepo(
+      {
+        ...legacy,
+        "src/legacy/import.ts": "export const m = await import(name);\n",
+      },
+      (repo) => {
+        adopted(repo);
+        expect(repo.baseline()["src/legacy/import.ts"]).toEqual({
+          "import-literal-specifier": 1,
+        });
+        repo.write({
+          "src/legacy/import.ts":
+            'export const m = require("/tmp/x.ts" as string);\n',
+        });
+        const result = repo.adoption("scan");
+        expect(result.status).toBe(1);
+        expect(result.text).toContain(
+          "STRICT src/legacy/import.ts: import-literal-specifier x1",
+        );
+      },
+    ));
+
   test("a new file with a backslash in a specifier is strict", () =>
     withRepo(legacy, (repo) => {
       adopted(repo);

@@ -326,6 +326,60 @@ snapshots:
         style: primary
         start: 8
         end: 21
+  'export const m = await import("/tmp/x.ts" satisfies string);':
+    labels:
+      - source: 'import("/tmp/x.ts" satisfies string)'
+        style: primary
+        start: 23
+        end: 59
+      - source: import
+        style: secondary
+        start: 23
+        end: 29
+      - source: '"/tmp/x.ts" satisfies string'
+        style: secondary
+        start: 30
+        end: 58
+      - source: '"/tmp/x.ts" satisfies string'
+        style: secondary
+        start: 30
+        end: 58
+  'export const m = await import("/tmp/x.ts"!);':
+    labels:
+      - source: 'import("/tmp/x.ts"!)'
+        style: primary
+        start: 23
+        end: 43
+      - source: import
+        style: secondary
+        start: 23
+        end: 29
+      - source: '"/tmp/x.ts"!'
+        style: secondary
+        start: 30
+        end: 42
+      - source: '"/tmp/x.ts"!'
+        style: secondary
+        start: 30
+        end: 42
+  'export const m = require("/tmp/x.ts" as string);':
+    labels:
+      - source: 'require("/tmp/x.ts" as string)'
+        style: primary
+        start: 17
+        end: 47
+      - source: require
+        style: secondary
+        start: 17
+        end: 24
+      - source: '"/tmp/x.ts" as string'
+        style: secondary
+        start: 25
+        end: 46
+      - source: '"/tmp/x.ts" as string'
+        style: secondary
+        start: 25
+        end: 46
   "import * as mod from 'node:module'; const r = mod.createRequire(import.meta.url);":
     labels:
       - source: createRequire

@@ -1446,6 +1446,42 @@ describe.concurrent("gate", () => {
       "url-specifier",
       "https://example.com/x.js",
     ],
+    [
+      "parenthesized absolute",
+      'export const m = await import(("/tmp/x.ts"));\n',
+      "import-literal-specifier",
+      "/tmp/x.ts",
+    ],
+    [
+      "require with type assertion",
+      'export const m = require("/tmp/x.ts" as string);\n',
+      "import-literal-specifier",
+      "/tmp/x.ts",
+    ],
+    [
+      "parenthesized relative",
+      'export const m = await import(("../../x.ts"));\n',
+      "import-literal-specifier",
+      "../../x.ts",
+    ],
+    [
+      "parenthesized data URL",
+      'export const m = await import(("data:text/javascript,export default 1"));\n',
+      "import-literal-specifier",
+      "data:text/javascript,export default 1",
+    ],
+    [
+      "satisfies",
+      'export const m = await import("/tmp/x.ts" satisfies string);\n',
+      "import-literal-specifier",
+      "/tmp/x.ts",
+    ],
+    [
+      "non-null assertion",
+      'export const m = await import("/tmp/x.ts"!);\n',
+      "import-literal-specifier",
+      "/tmp/x.ts",
+    ],
   ];
   for (const [name, source, rule, specifier] of specifierDiagnostics) {
     test(
