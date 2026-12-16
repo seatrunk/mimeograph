@@ -17,6 +17,31 @@ import { expect } from "vitest";
 const root = fileURLToPath(new URL("../", import.meta.url));
 export const baselineFile = "adoption/baseline.json";
 
+const snapshotParents: string[] = [];
+const baseTemplates = new Map<string, string>();
+const adoptedTemplates = new Map<string, string>();
+
+process.once("exit", () => {
+  for (const parent of snapshotParents) {
+    rmSync(parent, { force: true, recursive: true });
+  }
+});
+
+function templateKey(files: Record<string, string>, branch: string): string {
+  const entries = Object.entries(files).sort(([a], [b]) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  );
+  return `${branch}\0${JSON.stringify(entries)}`;
+}
+
+function snapshot(dir: string): string {
+  const parent = mkdtempSync(join(tmpdir(), "adoption-template-"));
+  snapshotParents.push(parent);
+  const copy = join(parent, "repo");
+  cpSync(dir, copy, { preserveTimestamps: true, recursive: true });
+  return copy;
+}
+
 interface Outcome {
   status: number;
   text: string;
@@ -60,22 +85,34 @@ export const swallowedCatch = [
 
 class Repo {
   readonly dir: string;
+  readonly templateKey: string;
+  private readonly parent: string;
   private readonly bin: string;
 
   constructor(files: Record<string, string>, branch = "main") {
-    this.dir = mkdtempSync(join(tmpdir(), "adoption-"));
+    this.templateKey = templateKey(files, branch);
+    this.parent = mkdtempSync(join(tmpdir(), "adoption-"));
+    this.dir = join(this.parent, "repo");
     this.bin = join(root, "node_modules", ".bin");
-    for (const entry of ["rules", "sgconfig.yml", "tools"]) {
+    const cached = baseTemplates.get(this.templateKey);
+    if (cached !== undefined) {
+      cpSync(cached, this.dir, {
+        preserveTimestamps: true,
+        recursive: true,
+      });
+      return;
+    }
+    mkdirSync(this.dir);
+    for (const entry of ["rules", "sgconfig.yml"]) {
       cpSync(join(root, entry), join(this.dir, entry), { recursive: true });
     }
+    symlinkSync(join(root, "tools"), join(this.dir, "tools"));
     symlinkSync(join(root, "node_modules"), join(this.dir, "node_modules"));
     writeFileSync(join(this.dir, ".gitignore"), "node_modules\n");
     this.write(files);
     this.git("init", "-q", "-b", branch);
-    this.git("config", "user.email", "test@example.com");
-    this.git("config", "user.name", "test");
-    this.git("config", "commit.gpgsign", "false");
     this.commit("base");
+    baseTemplates.set(this.templateKey, snapshot(this.dir));
   }
 
   write(files: Record<string, string>): void {
@@ -102,7 +139,15 @@ class Repo {
     const result = spawnSync("git", args, {
       cwd: this.dir,
       encoding: "utf8",
-      env: this.env({}),
+      env: this.env({
+        GIT_AUTHOR_EMAIL: "test@example.com",
+        GIT_AUTHOR_NAME: "test",
+        GIT_COMMITTER_EMAIL: "test@example.com",
+        GIT_COMMITTER_NAME: "test",
+        GIT_CONFIG_COUNT: "1",
+        GIT_CONFIG_KEY_0: "commit.gpgsign",
+        GIT_CONFIG_VALUE_0: "false",
+      }),
     });
     if (result.status !== 0) {
       throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
@@ -157,7 +202,7 @@ class Repo {
   }
 
   destroy(): void {
-    rmSync(this.dir, { recursive: true, force: true });
+    rmSync(this.parent, { recursive: true, force: true });
   }
 }
 
@@ -175,10 +220,20 @@ export async function withRepo(
 }
 
 export function adopted(repo: Repo): void {
+  const cached = adoptedTemplates.get(repo.templateKey);
+  if (cached !== undefined) {
+    rmSync(repo.dir, { force: true, recursive: true });
+    cpSync(cached, repo.dir, {
+      preserveTimestamps: true,
+      recursive: true,
+    });
+    return;
+  }
   repo.git("switch", "-q", "-c", "adopt");
   expect(repo.adoption("init").status).toBe(0);
   repo.commit("adopt");
   repo.git("switch", "-q", "main");
   repo.git("merge", "-q", "--ff-only", "adopt");
   repo.git("switch", "-q", "-c", "work");
+  adoptedTemplates.set(repo.templateKey, snapshot(repo.dir));
 }

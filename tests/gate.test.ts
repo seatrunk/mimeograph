@@ -21,12 +21,11 @@ const copied = [
   ".prettierignore",
   "knip.json",
   "package.json",
-  "sgconfig.yml",
   "tsconfig.json",
-  "rules",
   "src",
-  "tools",
 ];
+
+const linked = ["rules", "sgconfig.yml", "tools"];
 
 interface Step {
   name: string;
@@ -88,6 +87,9 @@ function createProbeDir(
   const dir = mkdtempSync(join(base, "gate-"));
   for (const entry of copied) {
     cpSync(join(root, entry), join(dir, entry), { recursive: true });
+  }
+  for (const entry of linked) {
+    symlinkSync(join(root, entry), join(dir, entry));
   }
   symlinkSync(join(root, "node_modules"), join(dir, "node_modules"));
   for (const [path, content] of Object.entries(files)) {
