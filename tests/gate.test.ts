@@ -1,10 +1,11 @@
 import { spawn, spawnSync } from "node:child_process";
 import {
-  cpSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -12,6 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
+import { linkOrCopy } from "./probe-files.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const copied = [
@@ -21,12 +23,11 @@ const copied = [
   ".prettierignore",
   "knip.json",
   "package.json",
-  "sgconfig.yml",
   "tsconfig.json",
-  "rules",
   "src",
-  "tools",
 ];
+
+const linked = ["rules", "sgconfig.yml", "tools"];
 
 interface Step {
   name: string;
@@ -86,8 +87,25 @@ function createProbeDir(
 ): string {
   const base = process.env.RUNNER_TEMP ?? tmpdir();
   const dir = mkdtempSync(join(base, "gate-"));
+  const dirDevice = statSync(dir).dev;
+  const overrides = new Set([...Object.keys(files), ...Object.keys(symlinks)]);
+  const linkBase = (source: string, path: string): void => {
+    if (statSync(source).isDirectory()) {
+      for (const entry of readdirSync(source)) {
+        linkBase(join(source, entry), path === "" ? entry : `${path}/${entry}`);
+      }
+      return;
+    }
+    if (overrides.has(path)) {
+      return;
+    }
+    linkOrCopy(source, join(dir, path), statSync(source).dev, dirDevice);
+  };
   for (const entry of copied) {
-    cpSync(join(root, entry), join(dir, entry), { recursive: true });
+    linkBase(join(root, entry), entry);
+  }
+  for (const entry of linked) {
+    symlinkSync(join(root, entry), join(dir, entry));
   }
   symlinkSync(join(root, "node_modules"), join(dir, "node_modules"));
   for (const [path, content] of Object.entries(files)) {
