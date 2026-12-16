@@ -118,6 +118,11 @@ describe("INSTALL.md path B", () => {
   });
 
   test("B1 prints no-src-root when src is not a directory at the root", () => {
+    const body = section("Step B1.");
+    expect(body).toContain(
+      "If the human moves the code into `src/` and commits, run step B1 again; do not move files for them.",
+    );
+    expect(body).not.toContain("whether to use path A instead");
     const dir = repoWith({ "package.json": "{}\n" });
     try {
       const result = runBlock(

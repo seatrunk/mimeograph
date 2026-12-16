@@ -249,7 +249,7 @@ It must end with `b1-done`. Any other line:
 - `not-a-repo-root`, `no-package-json`, `other-package-manager:...`: stop, change nothing, tell the human that this repository is not supported yet (path B needs a Node project with `package.json`, pnpm, and the directory being the git root).
 - `no-commits`: this is a new project, not an existing one. Tell the human and go back to step 1 with path A.
 - `dirty-tree`: stop and ask the human to commit or stash their work. Do not do it for them.
-- `no-src-root`: stop, change nothing and explain to the human that `$TARGET/src` is not a directory: the catch, boundary, import, escape and `useEffect` rules only apply to files under `src/**` at the repository root. Ask the human whether the source code belongs in `src/` at the root or whether to use path A instead.
+- `no-src-root`: stop, change nothing and explain to the human that `$TARGET/src` is not a directory: the catch, boundary, import, escape and `useEffect` rules only apply to files under `src/**` at the repository root. If the human moves the code into `src/` and commits, run step B1 again; do not move files for them.
 - `exists:pnpm-workspace.yaml`: allowed, step B4 handles it.
 - `exists:` of `sgconfig.yml`, `rules`, `tools/adoption` or `adoption`: if `sgconfig.yml`, `rules/core/no-comments.yml`, `tools/adoption/cli.mts` all exist, this is a previous run of this guide: skip B3 and continue at B4 (each later step has a **Skip if**). Otherwise those names belong to the repository: stop and ask the human.
 
