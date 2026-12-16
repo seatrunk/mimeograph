@@ -135,6 +135,23 @@ describe("INSTALL.md path B", () => {
     }
   });
 
+  test("B1 prints no-src-root when src is a regular file", () => {
+    const dir = repoWith({
+      "package.json": "{}\n",
+      src: "not a directory\n",
+    });
+    try {
+      const result = runBlock(
+        blockAfter(section("Step B1."), "Ask the human"),
+        dir,
+      );
+      expect(result.status).toBe(0);
+      expect(result.out).toBe("no-src-root\nb1-done\n");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   const copyCage = (dir: string): void => {
     for (const entry of ["sgconfig.yml", "rules"]) {
       cpSync(join(root, entry), join(dir, entry), { recursive: true });
@@ -206,6 +223,7 @@ describe("INSTALL.md steps 5 and 6 refuse a target that has commits", () => {
     "README.md",
     "docs/assets/logo-mark.svg",
     "docs/assets/logo-wordmark.svg",
+    ".github/CODEOWNERS",
   ];
   const step5 = (): string =>
     blockAfter(section("Step 5.", "##"), "The chain below");
