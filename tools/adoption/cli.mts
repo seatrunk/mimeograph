@@ -123,7 +123,19 @@ function write(root: string, counts: Counts): void {
   writeFileSync(target, serializeBaseline(counts));
 }
 
-function init(root: string): number {
+async function rejectSuppressions(root: string): Promise<boolean> {
+  const suppressed = await suppressionFiles(root);
+  if (suppressed.length === 0) {
+    return false;
+  }
+  reportSuppressions(suppressed);
+  return true;
+}
+
+async function init(root: string): Promise<number> {
+  if (await rejectSuppressions(root)) {
+    return 1;
+  }
   if (existsSync(join(root, baselinePath))) {
     out(
       `${baselinePath} already exists. It can only shrink: use "pnpm adoption:update".`,
@@ -138,7 +150,10 @@ function init(root: string): number {
   return 0;
 }
 
-function update(root: string): number {
+async function update(root: string): Promise<number> {
+  if (await rejectSuppressions(root)) {
+    return 1;
+  }
   if (!existsSync(join(root, baselinePath))) {
     out(`${baselinePath} does not exist. Run "pnpm adoption:init" first.`);
     return 1;
@@ -161,10 +176,10 @@ async function main(
     return scan(env);
   }
   if (command === "init") {
-    return init(requireRoot());
+    return await init(requireRoot());
   }
   if (command === "update") {
-    return update(requireRoot());
+    return await update(requireRoot());
   }
   out(usage);
   return 2;
