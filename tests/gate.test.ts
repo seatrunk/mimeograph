@@ -250,7 +250,10 @@ const catchSafe: [string, string][] = [
     "throw new AggregateError with cause: e in the 3rd argument",
     '    throw new AggregateError([], "x", { cause: e });',
   ],
-  ["return new Error with cause: e", '    return new Error("x", { cause: e });'],
+  [
+    "return new Error with cause: e",
+    '    return new Error("x", { cause: e });',
+  ],
 ];
 
 const catchEscapes: [string, string][] = [
