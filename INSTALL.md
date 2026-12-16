@@ -122,14 +122,14 @@ These belong to Mimeograph itself, not to the new project. This step refuses to 
   && test -f "$TARGET/sgconfig.yml" \
   && if git -C "$TARGET" rev-parse --verify -q HEAD >/dev/null 2>&1; then echo "refused: $TARGET already has commits, so nothing was deleted: ask the human" >&2; false; fi \
   && cd "$TARGET" \
-  && rm -f INSTALL.md docs/assets/logo-mark.svg docs/assets/logo-wordmark.svg \
+  && rm -f INSTALL.md docs/assets/logo-mark.svg docs/assets/logo-wordmark.svg .github/CODEOWNERS \
   && if [ -d docs/assets ]; then rmdir docs/assets; fi \
   && echo step5-ok
 ```
 
 It must print `step5-ok`. Anything else means it refused and changed nothing: an error message names the missing variable, a `refused: ... already has commits` message means `$TARGET` has commits and the human must choose another directory, and no output at all means `$TARGET/sgconfig.yml` does not exist, so `$TARGET` is not the copied template.
 
-Keep `LICENSE`, `.github/`, `AGENTS.md`, `docs/features/`, `docs/limits.md` and the example features. Do not edit `.github/workflows/ci.yml` (hard rule 4).
+Keep `LICENSE`, `.github/workflows/`, `AGENTS.md`, `docs/features/`, `docs/limits.md` and the example features. `.github/CODEOWNERS` is template-only because it names Mimeograph's maintainer; create your own for the new project. Do not edit `.github/workflows/ci.yml` (hard rule 4).
 
 Then replace `$TARGET/README.md` with this text (use `$NAME`):
 
@@ -144,7 +144,7 @@ Built on the Mimeograph cage. Run `pnpm check` before every commit; CI runs the 
 Check:
 
 ```sh
-cd "${TARGET:?TARGET is not set}" && test ! -e INSTALL.md && test ! -d docs/assets && head -1 README.md
+cd "${TARGET:?TARGET is not set}" && test ! -e INSTALL.md && test ! -e .github/CODEOWNERS && test ! -d docs/assets && head -1 README.md
 ```
 
 The last command must print `# ` followed by the project name.
@@ -212,7 +212,7 @@ Mimeograph installed in <TARGET>.
 - CI: .github/workflows/ci.yml copied unchanged. It runs on ubuntu-latest unless the repository variable CI_RUNS_ON is set (https://github.com/seatrunk/mimeograph/blob/main/README.md#ci-runner)
 - license: LICENSE kept as copied (MIT, copyright 2026 seatrunk); decide if your project needs a different one
 - examples: src/features/example-a and example-b and docs/features/example-flow.md kept; delete them when you have your first real feature
-- needs you: first commit, remote, push, CI variable
+- needs you: create your own .github/CODEOWNERS and protect main, first commit, remote, push, CI variable
 ```
 
 Add any step you skipped and why. Then stop.
@@ -238,6 +238,7 @@ test "$(git -C "$TARGET" rev-parse --show-toplevel 2>/dev/null)" = "$(cd "$TARGE
 git -C "$TARGET" rev-parse --verify -q HEAD >/dev/null || echo no-commits
 test -z "$(git -C "$TARGET" status --porcelain)" || echo dirty-tree
 test -f "$TARGET/package.json" || echo no-package-json
+test -d "$TARGET/src" || echo no-src-root
 for f in package-lock.json yarn.lock bun.lock bun.lockb; do test ! -e "$TARGET/$f" || echo "other-package-manager:$f"; done
 for p in sgconfig.yml rules tools/adoption adoption pnpm-workspace.yaml; do test ! -e "$TARGET/$p" || echo "exists:$p"; done
 echo b1-done
@@ -248,6 +249,7 @@ It must end with `b1-done`. Any other line:
 - `not-a-repo-root`, `no-package-json`, `other-package-manager:...`: stop, change nothing, tell the human that this repository is not supported yet (path B needs a Node project with `package.json`, pnpm, and the directory being the git root).
 - `no-commits`: this is a new project, not an existing one. Tell the human and go back to step 1 with path A.
 - `dirty-tree`: stop and ask the human to commit or stash their work. Do not do it for them.
+- `no-src-root`: stop, change nothing and explain to the human that `$TARGET/src` is not a directory: the catch, boundary, import, escape and `useEffect` rules only apply to files under `src/**` at the repository root. Ask the human whether the source code belongs in `src/` at the root or whether to use path A instead.
 - `exists:pnpm-workspace.yaml`: allowed, step B4 handles it.
 - `exists:` of `sgconfig.yml`, `rules`, `tools/adoption` or `adoption`: if `sgconfig.yml`, `rules/core/no-comments.yml`, `tools/adoption/cli.mts` all exist, this is a previous run of this guide: skip B3 and continue at B4 (each later step has a **Skip if**). Otherwise those names belong to the repository: stop and ask the human.
 

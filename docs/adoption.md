@@ -4,7 +4,7 @@ How to put the cage on a repository that already has code, without fixing everyt
 
 ## What it covers
 
-Adoption mode applies to the ast-grep rules in `rules/` (comments, swallowed `catch`, `useEffect`, feature boundaries, computed import specifiers and the rest). It does not impose the template's Prettier, Oxlint, `tsconfig.json`, knip or Vitest probes on an existing repository; that repository keeps its own tooling. `pnpm ast` is the only command whose behavior changes.
+Adoption mode applies to the ast-grep rules in `rules/` (comments, swallowed `catch`, `useEffect`, feature boundaries, computed import specifiers and the rest). The swallowed catch, feature boundary, import, escape and `useEffect` rules only match files under `src/**` at the repository root; files elsewhere are outside their scope. Only `no-comments` applies across the repository. It does not impose the template's Prettier, Oxlint, `tsconfig.json`, knip or Vitest probes on an existing repository; that repository keeps its own tooling. `pnpm ast` is the only command whose behavior changes.
 
 ## Modes
 
