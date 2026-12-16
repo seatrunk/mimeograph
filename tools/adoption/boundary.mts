@@ -132,13 +132,7 @@ function unquote(text: string): string {
 }
 
 function isRelativeSpecifier(specifier: string): boolean {
-  return (
-    specifier === "." ||
-    specifier === ".." ||
-    specifier.startsWith("./") ||
-    specifier.startsWith("../") ||
-    specifier.startsWith("..\\")
-  );
+  return /^\.\.?(?:$|[\\/])/.test(specifier);
 }
 
 function resolvesOutsideSrc(
@@ -146,7 +140,9 @@ function resolvesOutsideSrc(
   file: string,
   specifier: string,
 ): boolean {
-  const resolved = posix.normalize(posix.join(posix.dirname(file), specifier));
+  const resolved = posix.normalize(
+    posix.join(posix.dirname(file), specifier.replaceAll("\\", "/")),
+  );
   if (resolved !== "src" && !resolved.startsWith("src/")) {
     return true;
   }

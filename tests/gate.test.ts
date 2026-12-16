@@ -1095,6 +1095,18 @@ const srcBoundaryProbes: Probe[] = [
     "ast",
   ),
   file(
+    "type-only import with dot-backslash escaping src",
+    "src/probe.ts",
+    'import type { S } from ".\\\\..\\\\lib/s.ts";\n\nexport type T = S;\n',
+    "ast",
+  ),
+  file(
+    "type-only import with query and backslash escaping src",
+    "src/probe.ts",
+    'import type { S } from "./x?/..\\\\..\\\\lib/s.ts";\n\nexport type T = S;\n',
+    "ast",
+  ),
+  file(
     "relative import with query hiding an escape from src",
     "src/probe.ts",
     'import { s } from "../lib/s.ts?/../../src/main.ts";\n\nexport const probe = s;\n',
