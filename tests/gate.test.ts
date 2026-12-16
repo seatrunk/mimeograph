@@ -743,8 +743,8 @@ const loaderProbes: Probe[] = [
   ),
   file(
     "useEffect with unicode escape in the identifier is blocked by Prettier",
-    "src/features/example-a/probe.ts",
-    "declare const use\\u0045ffect: () => void;\n\nuse\\u0045ffect();\n",
+    "src/features/example-a/doubler.ts",
+    "declare const use\\u0045ffect: () => void;\n\nuse\\u0045ffect();\n\nexport function doubler(value: number): number {\n  return value * 2;\n}\n",
     "format:check",
   ),
 ];

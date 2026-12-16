@@ -1,0 +1,184 @@
+import { spawnSync } from "node:child_process";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { expect } from "vitest";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+export const baselineFile = "adoption/baseline.json";
+
+interface Outcome {
+  status: number;
+  text: string;
+}
+
+export const legacy: Record<string, string> = {
+  "src/legacy/a.ts": [
+    "// legacy comment one",
+    "export function parse(text: string): unknown {",
+    "  try {",
+    "    return JSON.parse(text);",
+    "  } catch (e) {}",
+    "  return undefined; // legacy comment two",
+    "}",
+    "",
+  ].join("\n"),
+  "src/legacy/b.ts": "// legacy comment\nexport const b = 1;\n",
+  "src/app/main.ts":
+    'import { y } from "../features/y/inner.ts";\n\nexport const z = y;\n',
+  "src/clean.ts": "export const clean = 1;\n",
+};
+
+export const cleanA = [
+  "export function parse(text: string): unknown {",
+  "  return JSON.parse(text);",
+  "}",
+  "",
+].join("\n");
+
+export const swallowedCatch = [
+  "export function probe(): unknown {",
+  "  try {",
+  '    JSON.parse("bad");',
+  "  } catch (e) {",
+  "    console.log(e);",
+  "  }",
+  "  return undefined;",
+  "}",
+  "",
+].join("\n");
+
+class Repo {
+  readonly dir: string;
+  private readonly bin: string;
+
+  constructor(files: Record<string, string>, branch = "main") {
+    this.dir = mkdtempSync(join(tmpdir(), "adoption-"));
+    this.bin = join(root, "node_modules", ".bin");
+    for (const entry of ["rules", "sgconfig.yml", "tools"]) {
+      cpSync(join(root, entry), join(this.dir, entry), { recursive: true });
+    }
+    symlinkSync(join(root, "node_modules"), join(this.dir, "node_modules"));
+    writeFileSync(join(this.dir, ".gitignore"), "node_modules\n");
+    this.write(files);
+    this.git("init", "-q", "-b", branch);
+    this.git("config", "user.email", "test@example.com");
+    this.git("config", "user.name", "test");
+    this.git("config", "commit.gpgsign", "false");
+    this.commit("base");
+  }
+
+  write(files: Record<string, string>): void {
+    for (const [path, content] of Object.entries(files)) {
+      mkdirSync(dirname(join(this.dir, path)), { recursive: true });
+      writeFileSync(join(this.dir, path), content);
+    }
+  }
+
+  link(path: string, target: string): void {
+    mkdirSync(dirname(join(this.dir, path)), { recursive: true });
+    symlinkSync(target, join(this.dir, path));
+  }
+
+  read(path: string): string {
+    return readFileSync(join(this.dir, path), "utf8");
+  }
+
+  exists(path: string): boolean {
+    return existsSync(join(this.dir, path));
+  }
+
+  git(...args: string[]): string {
+    const result = spawnSync("git", args, {
+      cwd: this.dir,
+      encoding: "utf8",
+      env: this.env({}),
+    });
+    if (result.status !== 0) {
+      throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
+    }
+    return result.stdout;
+  }
+
+  commit(message: string): void {
+    this.git("add", "-A");
+    this.git("commit", "-q", "-m", message);
+  }
+
+  env(extra: Record<string, string>): NodeJS.ProcessEnv {
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(
+        ([key]) =>
+          !key.startsWith("VITEST") &&
+          !key.startsWith("GIT_") &&
+          key !== "ADOPTION_BASE" &&
+          key !== "GITHUB_BASE_REF",
+      ),
+    );
+    env.PATH = `${this.bin}:${process.env.PATH ?? ""}`;
+    env.NO_COLOR = "1";
+    return { ...env, ...extra };
+  }
+
+  adoption(
+    command: string,
+    extra: Record<string, string> = {},
+    cwd: string = this.dir,
+  ): Outcome {
+    const result = spawnSync(
+      "node",
+      [
+        "--disable-warning=ExperimentalWarning",
+        join(this.dir, "tools/adoption/cli.mts"),
+        command,
+      ],
+      { cwd, encoding: "utf8", env: this.env(extra) },
+    );
+    return {
+      status: result.status ?? -1,
+      text: `${result.stdout}${result.stderr}`,
+    };
+  }
+
+  baseline(): Record<string, Record<string, number>> {
+    const parsed: { violations: Record<string, Record<string, number>> } =
+      JSON.parse(this.read(baselineFile));
+    return parsed.violations;
+  }
+
+  destroy(): void {
+    rmSync(this.dir, { recursive: true, force: true });
+  }
+}
+
+export async function withRepo(
+  files: Record<string, string>,
+  body: (repo: Repo) => void,
+  branch = "main",
+): Promise<void> {
+  const repo = new Repo(files, branch);
+  try {
+    body(repo);
+  } finally {
+    repo.destroy();
+  }
+}
+
+export function adopted(repo: Repo): void {
+  repo.git("switch", "-q", "-c", "adopt");
+  expect(repo.adoption("init").status).toBe(0);
+  repo.commit("adopt");
+  repo.git("switch", "-q", "main");
+  repo.git("merge", "-q", "--ff-only", "adopt");
+  repo.git("switch", "-q", "-c", "work");
+}

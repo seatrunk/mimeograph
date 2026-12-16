@@ -22,8 +22,8 @@
     "ast:test": "ast-grep test",
     "typecheck": "tsc --noEmit",
     "knip": "knip",
-    "test": "vitest run",
-    "check": "pnpm format:check && pnpm lint && pnpm ast && pnpm ast:test && pnpm typecheck && pnpm knip && pnpm test"
+    "test": "vitest run --maxWorkers=4 --maxConcurrency=16",
+    "check": "pnpm lint && pnpm ast && pnpm ast:test && pnpm typecheck && pnpm knip && pnpm format:check && pnpm test"
   },
   "devDependencies": {
     "@ast-grep/cli": "^0.51.3",
