@@ -23,20 +23,20 @@ snapshots:
       - source: // comment
         style: primary
         start: 0
-        end: 13
+        end: 10
   "/// <reference disguised comment\nexport const a = 1;":
     labels:
       - source: /// <reference disguised comment
         style: primary
         start: 0
-        end: 36
+        end: 32
   "/// <reference no-default-lib=\"true\" />\nexport const a = 1;":
     labels:
       - source: /// <reference no-default-lib="true" />
         style: primary
         start: 0
         end: 39
-  "/// <reference outro=\"x\" />\nexport const a = 1;":
+  "/// <reference other=\"x\" />\nexport const a = 1;":
     labels:
       - source: /// <reference other="x" />
         style: primary
@@ -77,8 +77,8 @@ snapshots:
       - source: /// <reference types="node" /> extra comment
         style: primary
         start: 0
-        end: 47
-  "/// <reference types=\"node\" />\nexport const a = 1;":
+        end: 44
+  "/// <referencex types=\"node\" />\nexport const a = 1;":
     labels:
       - source: /// <reference types="node" />
         style: primary
