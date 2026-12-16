@@ -80,7 +80,7 @@ snapshots:
         end: 44
   "/// <referencex types=\"node\" />\nexport const a = 1;":
     labels:
-      - source: /// <reference types="node" />
+      - source: /// <referencex types="node" />
         style: primary
         start: 0
         end: 31
