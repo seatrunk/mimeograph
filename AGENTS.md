@@ -2,7 +2,7 @@
 
 ## Commands
 
-- `pnpm check`: full gate (format, oxlint, ast-grep scan and test, typecheck, knip, test). Fails on the first error.
+- `pnpm check`: full gate (lint, ast-grep scan, ast-grep tests, typecheck, knip, Prettier format check, test). Fails on the first error.
 - `pnpm format`: applies Prettier. `pnpm test`: Vitest. `pnpm typecheck`: `tsc --noEmit`.
 
 ## Adoption mode
