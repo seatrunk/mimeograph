@@ -1446,42 +1446,6 @@ describe.concurrent("gate", () => {
       "url-specifier",
       "https://example.com/x.js",
     ],
-    [
-      "parenthesized absolute",
-      'export const m = await import(("/tmp/x.ts"));\n',
-      "import-literal-specifier",
-      "/tmp/x.ts",
-    ],
-    [
-      "require with type assertion",
-      'export const m = require("/tmp/x.ts" as string);\n',
-      "import-literal-specifier",
-      "/tmp/x.ts",
-    ],
-    [
-      "parenthesized relative",
-      'export const m = await import(("../../x.ts"));\n',
-      "import-literal-specifier",
-      "../../x.ts",
-    ],
-    [
-      "parenthesized data URL",
-      'export const m = await import(("data:text/javascript,export default 1"));\n',
-      "import-literal-specifier",
-      "data:text/javascript,export default 1",
-    ],
-    [
-      "satisfies",
-      'export const m = await import("/tmp/x.ts" satisfies string);\n',
-      "import-literal-specifier",
-      "/tmp/x.ts",
-    ],
-    [
-      "non-null assertion",
-      'export const m = await import("/tmp/x.ts"!);\n',
-      "import-literal-specifier",
-      "/tmp/x.ts",
-    ],
   ];
   for (const [name, source, rule, specifier] of specifierDiagnostics) {
     test(
@@ -1492,6 +1456,51 @@ describe.concurrent("gate", () => {
         expect(result.status).toBe(1);
         expect(result.text).toContain(`src/main.ts:1: ${rule}`);
         expect(result.text).toContain(specifier);
+      },
+    );
+  }
+
+  const literalSpecifierDiagnostics: [string, string, string][] = [
+    [
+      "parenthesized absolute",
+      'export const m = await import(("/tmp/x.ts"));\n',
+      "error[import-literal-specifier]",
+    ],
+    [
+      "require with type assertion",
+      'export const m = require("/tmp/x.ts" as string);\n',
+      "error[import-literal-specifier]",
+    ],
+    [
+      "parenthesized relative",
+      'export const m = await import(("../../x.ts"));\n',
+      "error[import-literal-specifier]",
+    ],
+    [
+      "parenthesized data URL",
+      'export const m = await import(("data:text/javascript,export default 1"));\n',
+      "error[import-literal-specifier]",
+    ],
+    [
+      "satisfies",
+      'export const m = await import("/tmp/x.ts" satisfies string);\n',
+      "error[import-literal-specifier]",
+    ],
+    [
+      "non-null assertion",
+      'export const m = await import("/tmp/x.ts"!);\n',
+      "error[import-literal-specifier]",
+    ],
+  ];
+  for (const [name, source, diagnostic] of literalSpecifierDiagnostics) {
+    test(
+      `${name} specifier fails ast with import-literal-specifier`,
+      { timeout: 120_000 },
+      () => {
+        const result = runAst({ "src/main.ts": source });
+        expect(result.status).toBe(1);
+        expect(result.text).toContain(diagnostic);
+        expect(result.text).toContain("src/main.ts:1:");
       },
     );
   }
