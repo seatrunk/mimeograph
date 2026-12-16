@@ -1,6 +1,6 @@
 ruleDirs:
   - rules/core
-  - rules/segundo-erro
+  - rules/second-error
 utilDirs:
   - rules/utils
 testConfigs:

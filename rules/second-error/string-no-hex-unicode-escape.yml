@@ -1,0 +1,9 @@
+id: string-no-hex-unicode-escape
+language: Tsx
+severity: error
+message: "In strings only the escapes \\n, \\r, \\t, \\\\, \\' and \\\" are allowed (and the backtick in a template). Hexadecimal, unicode, \\/ or line continuation escapes are forbidden: Prettier preserves them and they hide the real text of import specifiers and names like useEffect from the lint rules. Write the normal characters."
+files:
+  - src/**
+rule:
+  kind: escape_sequence
+  regex: '^\\[^nrt\\''"`$]'

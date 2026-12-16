@@ -1,7 +1,7 @@
-id: catch-propagacao-direta
+id: catch-direct-propagation
 language: Tsx
 severity: error
-message: 'Dentro do catch, return e throw que citam o erro só valem quando levam o próprio erro. throw aceita `throw e` e `throw new Error("contexto", { cause: e })` (ou TypeError, RangeError, SyntaxError, ReferenceError, EvalError, URIError; AggregateError leva as opções no 3º argumento, sem spread nos argumentos). return aceita o mesmo, `return e`, `return Promise.reject(e)` e `return { ok: false, error: e }` (também com `as`/`satisfies`, ou com o erro dentro de `new Error(..., { cause: e })`). Chamada, template string, `e.message`, conversão, `new` de outra classe, objeto com spread ou chave computada, `throw { error: e }` e `{ cause: e }` fora das opções de um erro nativo não preservam o erro; `console.error(e)` devolve undefined.'
+message: 'Inside a catch, return and throw that mention the error only count when they carry the error itself. throw accepts `throw e` and `throw new Error("context", { cause: e })` (or TypeError, RangeError, SyntaxError, ReferenceError, EvalError, URIError; AggregateError takes the options in the 3rd argument, with no spread in the arguments). return accepts the same, `return e`, `return Promise.reject(e)` and `return { ok: false, error: e }` (also with `as`/`satisfies`, or with the error inside `new Error(..., { cause: e })`). Call, template string, `e.message`, conversion, `new` of another class, object with spread or computed key, `throw { error: e }` and `{ cause: e }` outside the options of a native error do not preserve the error; `console.error(e)` returns undefined.'
 files:
   - src/**
 utils:

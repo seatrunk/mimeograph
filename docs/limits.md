@@ -23,7 +23,6 @@ AGENTS.md also says: no weakened tests, no merge or push to `main`, no secrets i
 
 - It does not require a test for every feature and does not judge test quality; it runs the tests that exist.
 - It does not audit dependencies for vulnerabilities and does not check runtime behavior or security.
-- Rule messages, AGENTS.md and `docs/features/` are written in Portuguese for now.
 
 ## Existing repositories
 

@@ -1,7 +1,7 @@
 id: feature-no-parent-import
 language: Tsx
 severity: error
-message: "Dentro de uma feature, import relativo só com `./` e sem segmento `..` em nenhuma posição. Para outra feature use `#features/<nome>`; para código comum use `#shared/<arquivo>`."
+message: "Inside a feature, relative imports only with `./` and no `..` segment in any position. For another feature use `#features/<name>`; for common code use `#shared/<file>`."
 files:
   - src/features/**
 rule:

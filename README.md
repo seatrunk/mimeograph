@@ -17,7 +17,7 @@ Mimeograph is a repository template: strict TypeScript on Node, no UI framework,
   - computed `import()` / `require()` specifiers, hex/unicode string escapes, and shadowing native error names, all of which hide text from the rules above.
 - **ast-grep rule tests**, `tsc --noEmit` (strict), **knip** (orphan exports, files and dependencies) and **Vitest**, which includes attack probes that try to bypass the rules.
 
-The rules and the docs that explain them are in [AGENTS.md](./AGENTS.md) and [docs/features](./docs/features/README.md). Their messages are in Portuguese for now.
+The rules and the docs that explain them are in [AGENTS.md](./AGENTS.md) and [docs/features](./docs/features/README.md).
 
 ## Quick start
 

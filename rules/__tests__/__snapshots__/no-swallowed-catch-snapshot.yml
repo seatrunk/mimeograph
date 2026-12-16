@@ -114,9 +114,9 @@ snapshots:
         style: primary
         start: 15
         end: 45
-  "try { run(); } catch (e) { throw new Error('falhou'); }":
+  "try { run(); } catch (e) { throw new Error('failed'); }":
     labels:
-      - source: catch (e) { throw new Error('falhou'); }
+      - source: catch (e) { throw new Error('failed'); }
         style: primary
         start: 15
         end: 55
@@ -168,9 +168,9 @@ snapshots:
         style: primary
         start: 15
         end: 37
-  "try { run(); } catch { throw new Error('falhou'); }":
+  "try { run(); } catch { throw new Error('failed'); }":
     labels:
-      - source: catch { throw new Error('falhou'); }
+      - source: catch { throw new Error('failed'); }
         style: primary
         start: 15
         end: 51

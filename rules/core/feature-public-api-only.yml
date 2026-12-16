@@ -1,7 +1,7 @@
 id: feature-public-api-only
 language: Tsx
 severity: error
-message: "Importe outra feature apenas pela porta pública, `#features/<nome>` (resolve para index.ts). Não importe arquivo interno de feature."
+message: "Import another feature only through its public entry point, `#features/<name>` (resolves to index.ts). Do not import internal feature files."
 files:
   - src/**
 rule:

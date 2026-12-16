@@ -1,4 +1,4 @@
-id: catch-propagacao-direta
+id: catch-direct-propagation
 snapshots:
   "try { run(); } catch (e) { if (flag) { return `${e}`; } return { ok: false, error: e }; }":
     labels:

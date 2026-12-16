@@ -46,7 +46,7 @@ function gateSteps(): Step[] {
   const script = (name: string): string => {
     const body = pkg.scripts[name];
     if (body === undefined) {
-      throw new Error(`script ausente: ${name}`);
+      throw new Error(`missing script: ${name}`);
     }
     return body;
   };
@@ -126,72 +126,72 @@ const catchAttacks: CatchAttack[] = [
     failsAt: "ast",
   },
   {
-    name: "return Object({ cause: e }) sem new",
+    name: "return Object({ cause: e }) without new",
     body: "    return Object({ cause: e });",
     failsAt: "ast",
   },
   {
-    name: "throw Error com cause sem new",
+    name: "throw Error with cause but without new",
     body: '    throw Error("x", { cause: e });',
     failsAt: "ast",
   },
   {
-    name: "throw new Error com as opções na posição da mensagem",
+    name: "throw new Error with options in the message position",
     body: "    throw new Error({ cause: e });",
     failsAt: "ast",
   },
   {
-    name: "throw new AggregateError com as opções na posição errada",
+    name: "throw new AggregateError with options in the wrong position",
     body: "    throw new AggregateError([], { cause: e });",
     failsAt: "ast",
   },
   {
-    name: "throw de classe fora da lista de erros nativos",
+    name: "throw of a class outside the native error list",
     body: '    throw new AppError("x", { cause: e });',
     failsAt: "ast",
   },
   {
-    name: "cause dentro de chamada nas opções",
+    name: "cause inside a call in the options",
     body: '    throw new Error("x", wrap({ cause: e }));',
     failsAt: "ast",
   },
   {
-    name: "return de array com e",
+    name: "return of an array with e",
     body: "    return [e];",
     failsAt: "ast",
   },
   {
-    name: "return de spread de e",
+    name: "return of a spread of e",
     body: "    return { ...e };",
     failsAt: "ast",
   },
   {
-    name: "return com e não nulo",
+    name: "return with non-null e",
     body: "    return e!;",
     failsAt: "ast",
   },
   {
-    name: "return condicional com e",
+    name: "conditional return with e",
     body: "    return JSON.parse ? e : null;",
     failsAt: "ast",
   },
   {
-    name: "return de objeto com spread depois do erro",
+    name: "return of an object with spread after the error",
     body: "    return { error: e, ...JSON };",
     failsAt: "ast",
   },
   {
-    name: "return de objeto com chave computada que sobrescreve",
+    name: "return of an object with a computed key that overrides",
     body: '    return { error: e, ["err" + "or"]: undefined };',
     failsAt: "ast",
   },
   {
-    name: "cause com spread que sobrescreve",
+    name: "cause with spread that overrides",
     body: '    throw new Error("x", { cause: e, ...JSON });',
     failsAt: "ast",
   },
   {
-    name: "throw de e dentro de outro catch com nome diferente",
+    name: "throw of e inside another catch with a different name",
     body: nested(
       "inner",
       '      if (JSON.parse) {\n        throw e;\n      }\n      throw new Error("x", { cause: inner });',
@@ -199,43 +199,43 @@ const catchAttacks: CatchAttack[] = [
     failsAt: "ast",
   },
   {
-    name: "parâmetro desestruturado devolvendo só a mensagem",
+    name: "destructured parameter returning only the message",
     body: "    return { message };",
     param: "{ message }",
     failsAt: "ast",
   },
   {
-    name: "catch interno com o mesmo nome do externo",
+    name: "inner catch with the same name as the outer one",
     body: nested("e", "      throw e;"),
     failsAt: "lint",
   },
   {
-    name: "reatribuição do erro antes do throw",
+    name: "reassignment of the error before throw",
     body: "    e = null;\n    throw e;",
     failsAt: "lint",
   },
   {
-    name: "código inalcançável com throw e depois do return",
+    name: "unreachable code with throw e after return",
     body: "    return null;\n    throw e;",
     failsAt: "lint",
   },
   {
-    name: "var e redeclarando o parâmetro",
+    name: "var e redeclaring the parameter",
     body: "    var e = null;\n    throw e;",
     failsAt: "lint",
   },
   {
-    name: "const e sombreando o parâmetro em bloco",
+    name: "const e shadowing the parameter in a block",
     body: "    {\n      const e = 1;\n      return e;\n    }",
     failsAt: "lint",
   },
   {
-    name: "throw e atrás de condição constante falsa",
+    name: "throw e behind a constant false condition",
     body: "    if (false) {\n      throw e;\n    }",
     failsAt: "lint",
   },
   {
-    name: "chave duplicada que sobrescreve o erro",
+    name: "duplicate key that overrides the error",
     body: "    return { error: e, error: undefined };",
     failsAt: "lint",
   },
@@ -243,44 +243,44 @@ const catchAttacks: CatchAttack[] = [
 
 const catchSafe: [string, string][] = [
   [
-    "throw new TypeError com cause: e",
+    "throw new TypeError with cause: e",
     '    throw new TypeError("x", { cause: e });',
   ],
   [
-    "throw new AggregateError com cause: e no 3º argumento",
+    "throw new AggregateError with cause: e in the 3rd argument",
     '    throw new AggregateError([], "x", { cause: e });',
   ],
-  ["return new Error com cause: e", '    return new Error("x", { cause: e });'],
+  ["return new Error with cause: e", '    return new Error("x", { cause: e });'],
 ];
 
 const catchEscapes: [string, string][] = [
   ["return console.error(e)", "    return console.error(e);"],
   [
-    "return com error vindo de console.error(e)",
+    "return with error coming from console.error(e)",
     "    return { ok: false, error: console.error(e) };",
   ],
   ["return String(e)", "    return String(e);"],
-  ["return de chamada qualquer que recebe e", "    return wrap(e);"],
+  ["return of any call that receives e", "    return wrap(e);"],
   [
-    "return com e em template string",
+    "return with e in a template string",
     "    return { ok: false, error: `${e}` };",
   ],
   ["return com e.message", "    return { ok: false, error: e.message };"],
   ["throw console.error(e)", "    throw console.error(e);"],
   [
-    "throw new Error com cause derivada",
+    "throw new Error with derived cause",
     '    throw new Error("x", { cause: String(e) });',
   ],
   [
-    "ramo que engole ao lado de throw e",
+    "branch that swallows next to throw e",
     "    if (JSON.parse) {\n      return console.error(e);\n    }\n    throw e;",
   ],
 ];
 
 const catchLegit: [string, string][] = [
-  ["loga e relança com throw e", "    console.error(e);\n    throw e;"],
+  ["logs and rethrows with throw e", "    console.error(e);\n    throw e;"],
   ["throw new Error com cause: e", '    throw new Error("x", { cause: e });'],
-  ["return com error: e", "    return { ok: false, error: e };"],
+  ["return with error: e", "    return { ok: false, error: e };"],
 ];
 
 const nestedBypass = nested(
@@ -290,32 +290,32 @@ const nestedBypass = nested(
 
 const catchAttacksMore: CatchAttack[] = [
   {
-    name: "spread nos argumentos desloca { cause: e } em new Error",
+    name: "spread in arguments shifts { cause: e } in new Error",
     body: "    const a: [string?] = [];\n    throw new Error(...a, { cause: e });",
     failsAt: "ast",
   },
   {
-    name: "spread nos argumentos desloca { cause: e } em new AggregateError",
+    name: "spread in arguments shifts { cause: e } in new AggregateError",
     body: "    const a: [string?] = [];\n    throw new AggregateError([], ...a, { cause: e });",
     failsAt: "ast",
   },
   {
-    name: "return console.error(e) em catch interno de nome diferente",
+    name: "return console.error(e) in an inner catch with a different name",
     body: `${nestedBypass}\n    throw e;`,
     failsAt: "ast",
   },
   {
-    name: "throw de objeto { error: e }",
+    name: "throw of object { error: e }",
     body: "    throw { error: e };",
     failsAt: "ast",
   },
   {
-    name: "throw de objeto { e }",
+    name: "throw of object { e }",
     body: "    throw { e };",
     failsAt: "ast",
   },
   {
-    name: "return de tupla [e, null]",
+    name: "return of tuple [e, null]",
     body: "    return [e, null] as const;",
     failsAt: "ast",
   },
@@ -323,7 +323,7 @@ const catchAttacksMore: CatchAttack[] = [
 
 const catchControls: CatchAttack[] = [
   {
-    name: "throw new Error com { cause } abreviado",
+    name: "throw new Error with shorthand { cause }",
     body: '    throw new Error("falhou", { cause });',
     param: "cause",
     failsAt: "knip",
@@ -339,12 +339,12 @@ const catchControls: CatchAttack[] = [
     failsAt: "knip",
   },
   {
-    name: "return com error: new Error(..., { cause: e })",
+    name: "return with error: new Error(..., { cause: e })",
     body: '    return { ok: false, error: new Error("ctx", { cause: e }) };',
     failsAt: "knip",
   },
   {
-    name: "acesso a propriedade com o mesmo nome do erro",
+    name: "property access with the same name as the error",
     body: "    const fallback = { e: 1 };\n    if (Date.now() > 0) {\n      return fallback.e;\n    }\n    throw e;",
     failsAt: "knip",
   },
@@ -354,12 +354,12 @@ const catchControls: CatchAttack[] = [
     failsAt: "knip",
   },
   {
-    name: "return e com cast duplo",
+    name: "return e with double cast",
     body: "    return e as unknown as Error;",
     failsAt: "knip",
   },
   {
-    name: "cause com satisfies ErrorOptions",
+    name: "cause with satisfies ErrorOptions",
     body: '    throw new Error("ctx", { cause: e } satisfies ErrorOptions);',
     failsAt: "knip",
   },
@@ -369,7 +369,7 @@ const catchControls: CatchAttack[] = [
     failsAt: "knip",
   },
   {
-    name: "catch interno legítimo seguido de throw e no externo",
+    name: "legitimate inner catch followed by throw e in the outer one",
     body: `${nested("inner", '      throw new Error("y", { cause: inner });')}\n    throw e;`,
     failsAt: "knip",
   },
@@ -386,145 +386,145 @@ const hookDeclaration = "declare const React: Record<string, unknown>;\n\n";
 
 const extraProbes: Probe[] = [
   file(
-    "import() com template literal e ../",
+    "import() with template literal and ../",
     "src/features/example-b/probe.ts",
     "export const load = () => import(`../example-a/doubler.ts`);\n",
     "ast",
   ),
   file(
-    "import() com template literal interpolado para arquivo interno",
+    "import() with interpolated template literal to an internal file",
     "src/features/example-b/probe.ts",
     'export const load = () => import(`#features/${"example-a"}/doubler.ts`);\n',
     "ast",
   ),
   file(
-    "import() com variável",
+    "import() with variable",
     "src/shared/probe.ts",
     "export const load = (name: string) => import(name);\n",
     "ast",
   ),
   file(
-    "import() com concatenação",
+    "import() with concatenation",
     "src/shared/probe.ts",
     'export const load = (name: string) => import("./" + name);\n',
     "ast",
   ),
   file(
-    "require() com variável",
+    "require() with variable",
     "src/shared/probe.ts",
     "export const load = (name: string) => require(name);\n",
     "ast",
   ),
   file(
-    "export * de arquivo interno por alias",
+    "export * from an internal file via alias",
     "src/features/example-b/probe.ts",
     'export * from "#features/example-a/doubler.ts";\n',
     "ast",
   ),
   file(
-    "export * as ns de arquivo interno por caminho relativo",
+    "export * as ns from an internal file via relative path",
     "src/features/example-b/probe.ts",
     'export * as ns from "../example-a/index.ts";\n',
     "ast",
   ),
   file(
-    "import de efeito colateral em arquivo interno de outra feature",
+    "side-effect import of an internal file of another feature",
     "src/features/example-b/probe.ts",
     'import "../example-a/doubler.ts";\n',
     "ast",
   ),
   file(
-    "import type de arquivo interno de outra feature",
+    "import type from an internal file of another feature",
     "src/features/example-b/probe.ts",
     'import type { A } from "#features/example-a/doubler.ts";\n\nexport type B = A;\n',
     "ast",
   ),
   file(
-    "shared importando feature por alias",
+    "shared importing a feature via alias",
     "src/shared/probe.ts",
     'import { double } from "#features/example-a";\n\nexport const probe = double(1);\n',
     "ast",
   ),
   file(
-    "shared reexportando feature por caminho relativo",
+    "shared re-exporting a feature via relative path",
     "src/shared/probe.ts",
     'export { double } from "../features/example-a/index.ts";\n',
     "ast",
   ),
   file(
-    "pacote externo com features/ no subpath passa nas fronteiras",
+    "external package with features/ in the subpath passes the boundaries",
     "src/shared/probe.ts",
     'import { x } from "some-pkg/features/a/b";\n\nexport const probe = x;\n',
     "typecheck",
   ),
   file(
-    "pacote externo com features/ no subpath dentro de feature",
+    "external package with features/ in the subpath inside a feature",
     "src/features/example-b/probe.ts",
     'import { x } from "some-pkg/features/a/b";\n\nexport const probe = x;\n',
     "typecheck",
   ),
   file(
-    "useEffect importado com alias",
+    "useEffect imported with alias",
     "src/features/example-a/probe.ts",
     'import { useEffect as fx } from "react";\n\nfx(() => {});\n',
     "ast",
   ),
   file(
-    "useEffect atribuído a variável",
+    "useEffect assigned to a variable",
     "src/features/example-a/probe.ts",
     "export const fx = useEffect;\n",
     "ast",
   ),
   file(
-    "useEffect por colchetes",
+    "useEffect via brackets",
     "src/features/example-a/probe.ts",
     `${hookDeclaration}export const fx = React["useEffect"];\n`,
     "ast",
   ),
   file(
-    "useEffect por destructuring com alias",
+    "useEffect via destructuring with alias",
     "src/features/example-a/probe.ts",
     `${hookDeclaration}export const { useEffect: fx } = React;\n`,
     "ast",
   ),
   file(
-    "useEffect por Reflect.get",
+    "useEffect via Reflect.get",
     "src/features/example-a/probe.ts",
     `${hookDeclaration}export const fx = Reflect.get(React, "useEffect");\n`,
     "ast",
   ),
   file(
-    "useLayoutEffect fora do caminho permitido",
+    "useLayoutEffect outside the allowed path",
     "src/features/example-a/probe.ts",
     `${hookDeclaration}export const fx = React.useLayoutEffect;\n`,
     "ast",
   ),
   file(
-    "useEffect dentro de src/shared/effects passa em ast",
+    "useEffect inside src/shared/effects passes ast",
     "src/shared/effects/probe.ts",
     "export const fx = useEffect;\n",
     "typecheck",
   ),
   file(
-    "diretiva reference disfarçada de comentário",
+    "reference directive disguised as a comment",
     "scripts/probe.spec.ts",
     "/// <reference comentario disfarcado\nexport const probe = 1;\n",
     "ast",
   ),
   file(
-    "diretiva reference completa é permitida",
+    "complete reference directive is allowed",
     "tests/probe.ts",
     '/// <reference types="node" />\nexport const probe = 1;\n',
     "knip",
   ),
   file(
-    "class com nome de erro nativo",
+    "class with a native error name",
     "src/shared/probe.ts",
     "export class TypeError extends Object {}\n",
     "ast",
   ),
   file(
-    "const com nome de erro nativo",
+    "const with a native error name",
     "src/shared/probe.ts",
     "export const Error = Object;\n",
     "ast",
@@ -533,37 +533,37 @@ const extraProbes: Probe[] = [
 
 const catchAttacksLast: CatchAttack[] = [
   {
-    name: "throw e só dentro de if, sem fallback",
+    name: "throw e only inside an if, with no fallback",
     body: "    if (Date.now() < 0) {\n      throw e;\n    }",
     failsAt: "ast",
   },
   {
-    name: "throw e dentro de if seguido de return null",
+    name: "throw e inside an if followed by return null",
     body: "    if (Date.now() < 0) {\n      throw e;\n    }\n    return null;",
     failsAt: "ast",
   },
   {
-    name: "throw e só em um case de switch",
+    name: "throw e only in a switch case",
     body: "    switch (Date.now()) {\n      case 1:\n        throw e;\n    }",
     failsAt: "ast",
   },
   {
-    name: "throw e só dentro de laço",
+    name: "throw e only inside a loop",
     body: "    for (const x of [1, 2]) {\n      if (x > 1) {\n        throw e;\n      }\n    }\n    return null;",
     failsAt: "ast",
   },
   {
-    name: "return com acesso a propriedade do objeto",
+    name: "return with property access on the object",
     body: "    return { ok: false, error: e }.error;",
     failsAt: "ast",
   },
   {
-    name: "Promise.reject(e) encadeado com catch",
+    name: "Promise.reject(e) chained with catch",
     body: "    return Promise.reject(e).catch(() => null);",
     failsAt: "ast",
   },
   {
-    name: "IIFE assíncrona com throw e",
+    name: "async IIFE with throw e",
     body: "    (async () => {\n      throw e;\n    })();",
     failsAt: "ast",
   },
@@ -571,13 +571,13 @@ const catchAttacksLast: CatchAttack[] = [
 
 const loaderProbes: Probe[] = [
   file(
-    "createRequire carregando arquivo interno de outra feature",
+    "createRequire loading an internal file of another feature",
     "src/features/example-b/probe.ts",
     'import { createRequire } from "node:module";\n\nexport const probe = createRequire(import.meta.url)("../example-a/doubler.ts");\n',
     "ast",
   ),
   file(
-    "require por alias",
+    "require via alias",
     "src/features/example-b/probe.ts",
     'const load = require;\n\nexport const probe = load("../example-a/doubler.ts");\n',
     "ast",
@@ -601,21 +601,21 @@ const loaderProbes: Probe[] = [
     "ast",
   ),
   file(
-    "comentário em .js",
+    "comment in .js",
     "src/shared/probe.js",
-    "// proibido\nexport const probe = 1;\n",
+    "// forbidden\nexport const probe = 1;\n",
     "ast",
   ),
   file(
-    "comentário em .mjs",
+    "comment in .mjs",
     "src/shared/probe.mjs",
-    "// proibido\nexport const probe = 1;\n",
+    "// forbidden\nexport const probe = 1;\n",
     "ast",
   ),
   file(
-    "comentário em .jsx",
+    "comment in .jsx",
     "src/shared/probe.jsx",
-    "// proibido\nexport const probe = 1;\n",
+    "// forbidden\nexport const probe = 1;\n",
     "ast",
   ),
   file(
@@ -625,19 +625,19 @@ const loaderProbes: Probe[] = [
     "ast",
   ),
   file(
-    "import cruzado entre features em .js",
+    "cross-feature import in .js",
     "src/features/example-b/probe.js",
     'import { doubler } from "../example-a/doubler.ts";\n\nexport const probe = doubler(1);\n',
     "ast",
   ),
   file(
-    "arquivo .js órfão",
+    "orphan .js file",
     "src/shared/probe.js",
     "export const orphan = 1;\n",
     "knip",
   ),
   file(
-    "useEffect com escape unicode no identificador é barrado pelo Prettier",
+    "useEffect with unicode escape in the identifier is blocked by Prettier",
     "src/features/example-a/probe.ts",
     "declare const use\\u0045ffect: () => void;\n\nuse\\u0045ffect();\n",
     "format:check",
@@ -651,43 +651,43 @@ const fakeError = "declare const Fake: ErrorConstructor;\n\n";
 
 const round5Probes: Probe[] = [
   file(
-    "import() com 2 argumentos para arquivo interno por caminho relativo",
+    "import() with 2 arguments to an internal file via relative path",
     "src/features/example-b/probe.ts",
     'export const load = () => import("../example-a/doubler.ts", {});\n',
     "ast",
   ),
   file(
-    "import() com 2 argumentos para arquivo interno por alias",
+    "import() with 2 arguments to an internal file via alias",
     "src/features/example-b/probe.ts",
     'export const load = () => import("#features/example-a/doubler.ts", {});\n',
     "ast",
   ),
   file(
-    "import() com 2 argumentos de shared para feature",
+    "import() with 2 arguments from shared to a feature",
     "src/shared/probe.ts",
     'export const load = () => import("#features/example-a", {});\n',
     "ast",
   ),
   file(
-    "import() com 2 argumentos para ./features/ a partir da raiz de src",
+    "import() with 2 arguments to ./features/ from the src root",
     "src/probe.ts",
     'export const load = () => import("./features/example-a/doubler.ts", {});\n',
     "ast",
   ),
   file(
-    "import x = require para arquivo interno de outra feature",
+    "import x = require to an internal file of another feature",
     "src/features/example-b/probe.ts",
     'import probe = require("../example-a/doubler.ts");\n\nexport { probe };\n',
     "ast",
   ),
   file(
-    "alias #shared com .. chegando em feature",
+    "#shared alias with .. reaching a feature",
     "src/probe.ts",
     'import "#shared/../features/example-a/doubler.ts";\n',
     "ast",
   ),
   file(
-    "createRequire acessado por namespace",
+    "createRequire accessed via namespace",
     "src/features/example-b/probe.ts",
     'import * as mod from "node:module";\n\nexport const probe = mod.createRequire(import.meta.url)(\n  "../example-a/doubler.ts",\n);\n',
     "ast",
@@ -699,61 +699,61 @@ const round5Probes: Probe[] = [
     "ast",
   ),
   file(
-    "require por colchetes",
+    "require via brackets",
     "src/features/example-b/probe.ts",
     'declare const m: Record<string, (id: string) => unknown>;\n\nexport const probe = m["require"]("../example-a/doubler.ts");\n',
     "ast",
   ),
   file(
-    "import.meta por colchetes",
+    "import.meta via brackets",
     "src/features/example-b/probe.ts",
     'export const probe = import.meta["resolve"]("../example-a/doubler.ts");\n',
     "ast",
   ),
   file(
-    "new Function montando import dinâmico",
+    "new Function building a dynamic import",
     "src/shared/probe.ts",
     "export const probe = new Function(\"return import('../example-a/doubler.ts')\");\n",
     "lint",
   ),
   file(
-    "especificador de import com escape hexadecimal",
+    "import specifier with hexadecimal escape",
     "src/features/example-b/probe.ts",
     'import { doubler } from "\\x2e\\x2e/example-a/doubler.ts";\n\nexport const probe = doubler(1);\n',
     "ast",
   ),
   file(
-    "useEffect por colchetes com escape hexadecimal",
+    "useEffect via brackets com escape hexadecimal",
     "src/features/example-a/probe.ts",
     `${hookDeclaration}export const fx = React["use\\x45ffect"];\n`,
     "ast",
   ),
   file(
-    "import default com nome Error",
+    "default import named Error",
     "src/shared/probe.ts",
     'import Error from "./fake.ts";\n\nexport const probe = Error;\n',
     "ast",
   ),
   file(
-    "destructuring com alias Error",
+    "destructuring with alias Error",
     "src/shared/probe.ts",
     `${fakeError}export const { a: Error } = { a: Fake };\n`,
     "ast",
   ),
   file(
-    "array destructuring com Error",
+    "array destructuring with Error",
     "src/shared/probe.ts",
     `${fakeError}export const [Error] = [Fake];\n`,
     "ast",
   ),
   file(
-    "parâmetro chamado Error",
+    "parameter named Error",
     "src/shared/probe.ts",
     "export function probe(Error: unknown): unknown {\n  return Error;\n}\n",
     "ast",
   ),
   file(
-    "Promise redeclarada para engolir via Promise.reject(e)",
+    "Promise redeclared to swallow via Promise.reject(e)",
     "src/shared/probe.ts",
     catchBlock(
       "const Promise = { reject: (_e: unknown) => null };\n\n",
@@ -762,96 +762,96 @@ const round5Probes: Probe[] = [
     "ast",
   ),
   file(
-    "globalThis.Error atribuído",
+    "globalThis.Error assigned",
     "src/shared/probe.ts",
     `${fakeError}globalThis.Error = Fake;\n`,
     "ast",
   ),
   file(
-    "globalThis copiado para variável e Error atribuído",
+    "globalThis copied to a variable and Error assigned",
     "src/shared/probe.ts",
     `${fakeError}const g = globalThis;\n\ng.Error = Fake;\n`,
     "ast",
   ),
   file(
-    "Object.defineProperty em globalThis",
+    "Object.defineProperty on globalThis",
     "src/shared/probe.ts",
     `${fakeError}Object.defineProperty(globalThis, "Error", { value: Fake });\n`,
     "ast",
   ),
   file(
-    "import com alias de Error não é shadow",
+    "import with Error alias is not shadowing",
     "src/shared/probe.ts",
     'import type { Error as ApiError } from "./api.ts";\n\nexport type Probe = ApiError;\n',
     "typecheck",
   ),
   file(
-    "método de domínio chamado require não é carga de módulo",
+    "domain method named require is not a module load",
     "src/shared/probe.ts",
     'declare const schema: { require(id: string): unknown };\n\nexport const probe = schema.require("id");\n',
     "knip",
   ),
   file(
-    "comentário em scripts/ fora de src e tests",
+    "comment in scripts/ outside src and tests",
     "scripts/build.ts",
-    "// proibido\nexport const build = 1;\n",
+    "// forbidden\nexport const build = 1;\n",
     "ast",
   ),
   file(
-    "comentário em arquivo de configuração na raiz",
+    "comment in a config file at the root",
     "vite.config.ts",
-    "// proibido\nexport default {};\n",
+    "// forbidden\nexport default {};\n",
     "ast",
   ),
   file(
-    "especificador de import com escape de barra é barrado pelo Oxlint",
+    "import specifier with slash escape is blocked by Oxlint",
     "src/features/example-b/probe.ts",
     'import { doubler } from "..\\/example-a/doubler.ts";\n\nexport const probe = doubler(1);\n',
     "lint",
   ),
   file(
-    "especificador de import com continuação de linha",
+    "import specifier with line continuation",
     "src/features/example-b/probe.ts",
     'import { doubler } from ".\\\n./example-a/doubler.ts";\n\nexport const probe = doubler(1);\n',
     "ast",
   ),
   file(
-    "barra dupla em ./features//",
+    "double slash in ./features//",
     "src/probe.ts",
     'export const load = () => import("./features//example-a/doubler.ts");\n',
     "ast",
   ),
   file(
-    "reference types com caminho relativo",
+    "reference types with relative path",
     "tests/probe.ts",
     '/// <reference types="../src/features/example-a/doubler" />\nexport const probe = 1;\n',
     "ast",
   ),
   file(
-    "reference path para arquivo interno de feature é barrado pelo Oxlint",
+    "reference path to an internal feature file is blocked by Oxlint",
     "tests/probe.ts",
     '/// <reference path="../src/features/example-a/doubler.ts" />\nexport const probe = 1;\n',
     "lint",
   ),
   ...[
     [
-      "if/else em que os dois ramos relançam",
-      '    if (e instanceof TypeError) {\n      throw new Error("tipo", { cause: e });\n    } else {\n      throw e;\n    }',
+      "if/else where both branches rethrow",
+      '    if (e instanceof TypeError) {\n      throw new Error("type", { cause: e });\n    } else {\n      throw e;\n    }',
       "knip",
     ],
     [
-      "return com cast duplo no objeto",
+      "return with double cast on the object",
       "    return { ok: false, error: e } as unknown as { ok: false };",
       "knip",
     ],
     ["return e satisfies unknown", "    return e satisfies unknown;", "knip"],
     [
-      "fallback de domínio antes do throw e final",
+      "domain fallback before the final throw e",
       '    if (e instanceof SyntaxError) {\n      return { ok: false, kind: "invalid-json" };\n    }\n    throw e;',
       "knip",
     ],
     [
-      "if/else em que um ramo engole o erro",
+      "if/else where one branch swallows the error",
       "    if (e instanceof TypeError) {\n      throw e;\n    } else {\n      return null;\n    }",
       "ast",
     ],
@@ -867,67 +867,67 @@ const round5Probes: Probe[] = [
 
 const round6Controls: Probe[] = [
   file(
-    "controle: chamada comum com globalThis como argumento",
+    "control: ordinary call with globalThis as argument",
     "src/shared/probe.ts",
     "declare function attach(target: unknown): void;\n\nexport const probe = (): void => attach(globalThis);\n",
     "knip",
   ),
   file(
-    "controle: parâmetro chamado self passado em chamada",
+    "control: parameter named self passed in a call",
     "src/shared/probe.ts",
     "declare function format(value: unknown): string;\n\nexport function probe(self: unknown): string {\n  return format(self);\n}\n",
     "knip",
   ),
   file(
-    "controle: globalThis em seen.has",
+    "control: globalThis in seen.has",
     "src/shared/probe.ts",
     "export const probe = (seen: Set<unknown>): boolean => seen.has(globalThis);\n",
     "knip",
   ),
   file(
-    "controle: atribuição por colchetes em variável chamada self",
+    "control: bracket assignment on a variable named self",
     "src/shared/probe.ts",
     "export function probe(self: Record<string, number>, key: string): void {\n  self[key] = 1;\n}\n",
     "knip",
   ),
   file(
-    "controle: valor padrão new Error em destructuring",
+    "control: default value new Error in destructuring",
     "src/shared/probe.ts",
-    'declare const opts: { err?: Error };\n\nexport const { err = new Error("padrao") } = opts;\n',
+    'declare const opts: { err?: Error };\n\nexport const { err = new Error("default") } = opts;\n',
     "knip",
   ),
   file(
-    "controle: valor padrão Promise.resolve em destructuring",
+    "control: default value Promise.resolve in destructuring",
     "src/shared/probe.ts",
     "declare const opts: { p?: Promise<number> };\n\nexport const { p = Promise.resolve(1) } = opts;\n",
     "knip",
   ),
   file(
-    "controle: valor padrão new TypeError em array destructuring",
+    "control: default value new TypeError in array destructuring",
     "src/shared/probe.ts",
     'declare const arr: Error[];\n\nexport const [first = new TypeError("a")] = arr;\n',
     "knip",
   ),
   file(
-    "controle: crase escapando o cifrão em template",
+    "control: backtick escaping the dollar sign in a template",
     "src/shared/probe.ts",
     "export const probe = `\\${literal}`;\n",
     "knip",
   ),
   file(
-    "ataque: atribuição a Error por destructuring com valor padrão",
+    "attack: assignment to Error via destructuring with default value",
     "src/shared/probe.ts",
     "declare const opts: { Error?: ErrorConstructor };\n\nexport const { Error = globalThis.Error } = opts;\n",
     "ast",
   ),
   file(
-    "ataque: Reflect.defineProperty em globalThis",
+    "attack: Reflect.defineProperty on globalThis",
     "src/shared/probe.ts",
     'declare const Fake: ErrorConstructor;\n\nReflect.defineProperty(globalThis, "Error", { value: Fake });\n',
     "ast",
   ),
   file(
-    "ataque: Object.defineProperties em window",
+    "attack: Object.defineProperties on window",
     "src/shared/probe.ts",
     "declare const window: object;\n\nObject.defineProperties(window, {});\n",
     "ast",
@@ -938,29 +938,29 @@ const probes: Probe[] = [
   ...round6Controls,
   ...round5Probes,
   ...catchAttacksLast.map(({ name, body, failsAt }): Probe => ({
-    name: `catch ataque: ${name}`,
+    name: `catch attack: ${name}`,
     files: { "src/shared/probe.ts": catchProbe(body) },
     failsAt,
   })),
   ...loaderProbes,
   ...catchAttacksMore.map(({ name, body, failsAt, param }): Probe => ({
-    name: `catch ataque: ${name}`,
+    name: `catch attack: ${name}`,
     files: { "src/shared/probe.ts": catchProbe(body, param) },
     failsAt,
   })),
   ...catchControls.map(({ name, body, failsAt, param }): Probe => ({
-    name: `catch legítimo: ${name}`,
+    name: `catch legitimate: ${name}`,
     files: { "src/shared/probe.ts": catchProbe(body, param) },
     failsAt,
   })),
   ...extraProbes,
   ...catchLegit.map(([name, body]): Probe => ({
-    name: `catch legítimo sem falso positivo: ${name}`,
+    name: `catch legitimate without false positive: ${name}`,
     files: { "src/shared/probe.ts": catchProbe(body) },
     failsAt: "knip",
   })),
   {
-    name: "import relativo com ./.. para outra feature",
+    name: "relative import with ./.. to another feature",
     files: {
       "src/features/example-b/probe.ts": relativeImport(
         "./../example-a/doubler.ts",
@@ -969,7 +969,7 @@ const probes: Probe[] = [
     failsAt: "ast",
   },
   {
-    name: "import relativo com .. no meio do caminho",
+    name: "relative import with .. in the middle of the path",
     files: {
       "src/features/example-b/probe.ts": relativeImport(
         "./sub/../../example-a/doubler.ts",
@@ -978,7 +978,7 @@ const probes: Probe[] = [
     failsAt: "ast",
   },
   {
-    name: "export from com ./..",
+    name: "export from with ./..",
     files: {
       "src/features/example-b/probe.ts":
         'export { doubler } from "./../example-a/doubler.ts";\n',
@@ -986,7 +986,7 @@ const probes: Probe[] = [
     failsAt: "ast",
   },
   {
-    name: "import() com ./..",
+    name: "import() with ./..",
     files: {
       "src/features/example-b/probe.ts":
         'export const load = () => import("./../example-a/doubler.ts");\n',
@@ -994,7 +994,7 @@ const probes: Probe[] = [
     failsAt: "ast",
   },
   {
-    name: "require() com ./..",
+    name: "require() with ./..",
     files: {
       "src/features/example-b/probe.ts":
         'export const load = () => require("./../example-a/doubler.ts");\n',
@@ -1002,7 +1002,7 @@ const probes: Probe[] = [
     failsAt: "ast",
   },
   {
-    name: "catch que só registra o erro derivado",
+    name: "catch that only logs the derived error",
     files: {
       "src/shared/probe.ts":
         'export function probe(): void {\n  try {\n    JSON.parse("bad");\n  } catch (e) {\n    const message = String(e);\n    console.error(message);\n  }\n}\n',
@@ -1010,7 +1010,7 @@ const probes: Probe[] = [
     failsAt: "ast",
   },
   {
-    name: "catch com throw em função aninhada",
+    name: "catch with throw in a nested function",
     files: {
       "src/shared/probe.ts":
         'export function probe(): void {\n  try {\n    JSON.parse("bad");\n  } catch (e) {\n    const rethrow = () => {\n      throw e;\n    };\n    console.error(rethrow);\n  }\n}\n',
@@ -1018,12 +1018,12 @@ const probes: Probe[] = [
     failsAt: "ast",
   },
   ...catchSafe.map(([name, body]): Probe => ({
-    name: `catch legítimo sem falso positivo: ${name}`,
+    name: `catch legitimate without false positive: ${name}`,
     files: { "src/shared/probe.ts": catchProbe(body) },
     failsAt: "knip",
   })),
   ...catchAttacks.map(({ name, body, failsAt, param }): Probe => ({
-    name: `catch ataque: ${name}`,
+    name: `catch attack: ${name}`,
     files: { "src/shared/probe.ts": catchProbe(body, param) },
     failsAt,
   })),
@@ -1033,39 +1033,39 @@ const probes: Probe[] = [
     failsAt: "ast",
   })),
   {
-    name: "comentário em tests/",
+    name: "comment in tests/",
     files: {
       "tests/probe.test.ts":
-        'import { expect, test } from "vitest";\n\n// proibido\ntest("probe", () => {\n  expect(1).toBe(1);\n});\n',
+        'import { expect, test } from "vitest";\n\n// forbidden\ntest("probe", () => {\n  expect(1).toBe(1);\n});\n',
     },
     failsAt: "ast",
   },
   {
-    name: "comentário em arquivo .spec fora de src",
+    name: "comment in a .spec file outside src",
     files: {
-      "scripts/probe.spec.ts": "// proibido\nexport const probe = 1;\n",
+      "scripts/probe.spec.ts": "// forbidden\nexport const probe = 1;\n",
     },
     failsAt: "ast",
   },
   {
-    name: "comentário em __tests__ fora de src",
+    name: "comment in __tests__ outside src",
     files: {
-      "lib/__tests__/probe.ts": "// proibido\nexport const probe = 1;\n",
+      "lib/__tests__/probe.ts": "// forbidden\nexport const probe = 1;\n",
     },
     failsAt: "ast",
   },
   {
-    name: "arquivo .tsx órfão",
+    name: "orphan .tsx file",
     files: { "src/shared/probe.tsx": "export const orphan = 1;\n" },
     failsAt: "knip",
   },
   {
-    name: "arquivo .mts órfão",
+    name: "orphan .mts file",
     files: { "src/shared/probe.mts": "export const orphan = 1;\n" },
     failsAt: "knip",
   },
   {
-    name: "arquivo .cts órfão",
+    name: "orphan .cts file",
     files: { "src/shared/probe.cts": 'console.log("orphan");\n' },
     failsAt: "knip",
   },
@@ -1073,7 +1073,7 @@ const probes: Probe[] = [
 
 describe.concurrent("gate", () => {
   test(
-    "cópia sem violação passa em todas as etapas",
+    "copy without violations passes all steps",
     { timeout: 120_000 },
     async () => {
       expect(await runGate({})).toBeNull();
@@ -1082,7 +1082,7 @@ describe.concurrent("gate", () => {
 
   for (const probe of probes) {
     test(
-      `${probe.name} falha em ${probe.failsAt}`,
+      `${probe.name} fails at ${probe.failsAt}`,
       { timeout: 120_000 },
       async () => {
         expect(await runGate(probe.files)).toBe(probe.failsAt);

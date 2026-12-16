@@ -24,7 +24,7 @@ With `adoption/baseline.json`, `pnpm ast` accepts only the old violations alread
 
 ## Second-error rule
 
-An error flagged 2x in review becomes a rule in `rules/segundo-erro/`, with a test in `rules/__tests__/` and a `message` saying the right way.
+An error flagged 2x in review becomes a rule in `rules/second-error/`, with a test in `rules/__tests__/` and a `message` saying the right way.
 
 ## Feature Map
 

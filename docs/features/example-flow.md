@@ -22,6 +22,6 @@ User `local-user` with role `viewer`. In the local environment, sign in with `LO
 
 1. `pnpm dev` (when the project has a server) and open `/example` with the login above.
 2. Fill `example-input` with `3` and trigger the Double button.
-3. `example-result` must contain `resultado double=6`.
+3. `example-result` must contain `result double=6`.
 
 In the template without UI, the equivalent is `pnpm test`, which exercises `describeDouble(3)`.

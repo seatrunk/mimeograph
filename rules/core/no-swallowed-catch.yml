@@ -1,7 +1,7 @@
 id: no-swallowed-catch
 language: Tsx
 severity: error
-message: 'catch só pode propagar o erro, e o último statement do bloco precisa fazer isso: relance (`throw e` ou `throw new Error("contexto", { cause: e })`) ou retorne um resultado que contenha o erro (`return { ok: false, error: e }`). Um if/else em que os dois ramos propagam também vale. Fallbacks condicionais ficam antes dele. Registrar, converter em string, lançar só dentro de if sem else, switch ou laço, dentro de função aninhada ou de outro catch não propaga.'
+message: 'catch can only propagate the error, and the last statement in the block must do so: rethrow (`throw e` or `throw new Error("context", { cause: e })`) or return a result that contains the error (`return { ok: false, error: e }`). An if/else where both branches propagate also works. Conditional fallbacks go before it. Logging, converting to a string, throwing only inside an if without else, switch or loop, inside a nested function or inside another catch does not propagate.'
 files:
   - src/**
 utils:
