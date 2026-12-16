@@ -25,4 +25,9 @@ jobs:
         with:
           node-version-file: .nvmrc
       - run: pnpm install --frozen-lockfile
+      - run: mkdir -p "$RUNNER_TEMP/node-compile-cache"
       - run: pnpm check
+        env:
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_CONFIG_SYSTEM: /dev/null
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache

@@ -17,15 +17,8 @@ import { expect } from "vitest";
 const root = fileURLToPath(new URL("../", import.meta.url));
 export const baselineFile = "adoption/baseline.json";
 
-const snapshotParents: string[] = [];
 const baseTemplates = new Map<string, string>();
 const adoptedTemplates = new Map<string, string>();
-
-process.once("exit", () => {
-  for (const parent of snapshotParents) {
-    rmSync(parent, { force: true, recursive: true });
-  }
-});
 
 function templateKey(files: Record<string, string>, branch: string): string {
   const entries = Object.entries(files).sort(([a], [b]) =>
@@ -36,7 +29,6 @@ function templateKey(files: Record<string, string>, branch: string): string {
 
 function snapshot(dir: string): string {
   const parent = mkdtempSync(join(tmpdir(), "adoption-template-"));
-  snapshotParents.push(parent);
   const copy = join(parent, "repo");
   cpSync(dir, copy, { preserveTimestamps: true, recursive: true });
   return copy;

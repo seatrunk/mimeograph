@@ -1,10 +1,13 @@
 import { spawn, spawnSync } from "node:child_process";
 import {
   cpSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -85,8 +88,22 @@ function createProbeDir(
 ): string {
   const base = process.env.RUNNER_TEMP ?? tmpdir();
   const dir = mkdtempSync(join(base, "gate-"));
+  const overrides = new Set([...Object.keys(files), ...Object.keys(symlinks)]);
+  const linkBase = (source: string, path: string): void => {
+    if (statSync(source).isDirectory()) {
+      for (const entry of readdirSync(source)) {
+        linkBase(join(source, entry), path === "" ? entry : `${path}/${entry}`);
+      }
+      return;
+    }
+    if (overrides.has(path)) {
+      return;
+    }
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    linkSync(source, join(dir, path));
+  };
   for (const entry of copied) {
-    cpSync(join(root, entry), join(dir, entry), { recursive: true });
+    linkBase(join(root, entry), entry);
   }
   for (const entry of linked) {
     symlinkSync(join(root, entry), join(dir, entry));
