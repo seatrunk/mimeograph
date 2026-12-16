@@ -1,4 +1,6 @@
 import { spawnSync } from "node:child_process";
+import { existsSync, statSync } from "node:fs";
+import { join } from "node:path";
 
 const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
@@ -66,6 +68,23 @@ export function tryTopLevel(cwd: string): string | null {
   throw new Error(
     `git rev-parse --show-toplevel failed: ${result.stderr.trim()}`,
   );
+}
+
+export function listFiles(cwd: string): string[] | null {
+  if (tryTopLevel(cwd) === null) {
+    return null;
+  }
+  const listed = names(
+    git(cwd, ["ls-files", "-co", "--exclude-standard", "-z"]),
+  );
+  return listed.filter((name) => {
+    const parts = name.split("/");
+    if (parts.includes("node_modules") || parts.includes(".git")) {
+      return false;
+    }
+    const target = join(cwd, name);
+    return existsSync(target) && statSync(target).isFile();
+  });
 }
 
 export function resolveBase(

@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   cpSync,
   mkdirSync,
@@ -37,6 +37,7 @@ interface Probe {
   name: string;
   files: Record<string, string>;
   failsAt: string;
+  forceAdd?: string[];
 }
 
 function gateSteps(): Step[] {
@@ -70,7 +71,17 @@ function runStep(
   });
 }
 
-async function runGate(files: Record<string, string>): Promise<string | null> {
+function runGit(cwd: string, args: string[]): void {
+  const result = spawnSync("git", args, { cwd, encoding: "utf8" });
+  if (result.status !== 0) {
+    throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
+  }
+}
+
+async function runGate(
+  files: Record<string, string>,
+  forceAdd: string[] = [],
+): Promise<string | null> {
   const base = process.env.RUNNER_TEMP ?? tmpdir();
   const dir = mkdtempSync(join(base, "gate-"));
   try {
@@ -81,6 +92,14 @@ async function runGate(files: Record<string, string>): Promise<string | null> {
     for (const [path, content] of Object.entries(files)) {
       mkdirSync(dirname(join(dir, path)), { recursive: true });
       writeFileSync(join(dir, path), content);
+    }
+    if (forceAdd.length > 0) {
+      runGit(dir, ["init", "-q"]);
+      runGit(dir, ["config", "user.email", "test@example.com"]);
+      runGit(dir, ["config", "user.name", "test"]);
+      runGit(dir, ["config", "commit.gpgsign", "false"]);
+      runGit(dir, ["add", "-f", "--", ...forceAdd]);
+      runGit(dir, ["commit", "-q", "-m", "probe"]);
     }
     const env = Object.fromEntries(
       Object.entries(process.env).filter(([key]) => !key.startsWith("VITEST")),
@@ -534,6 +553,83 @@ const extraProbes: Probe[] = [
   ),
 ];
 
+const scanEscapeProbes: Probe[] = [
+  {
+    name: "suppression comment on an internal feature import",
+    files: {
+      "src/features/example-b/index.ts":
+        'import { doubler } from "../example-a/doubler.ts"; // ast-grep-ignore\n\nexport const probe = doubler(1);\n',
+    },
+    failsAt: "ast",
+  },
+  file(
+    "suppression comment in an isolated script",
+    "scripts/probe.ts",
+    "export const a = 1; // ast-grep-ignore\n",
+    "ast",
+  ),
+  {
+    name: "suppression comment on the previous line",
+    files: {
+      "src/features/example-b/index.ts":
+        '// ast-grep-ignore\nimport { doubler } from "../example-a/doubler.ts";\n\nexport const probe = doubler(1);\n',
+    },
+    failsAt: "ast",
+  },
+  {
+    name: "suppression comment with a rule list",
+    files: {
+      "src/features/example-b/index.ts":
+        'import { doubler } from "../example-a/doubler.ts"; // ast-grep-ignore: no-comments, feature-public-api-only\n\nexport const probe = doubler(1);\n',
+    },
+    failsAt: "ast",
+  },
+  file(
+    "HTML suppression comment on the first line of a .cjs file",
+    "src/probe.cjs",
+    "<!-- ast-grep-ignore\n\nconst probe = 1;\nmodule.exports = probe;\n",
+    "ast",
+  ),
+  file(
+    "trailing HTML suppression comment",
+    "src/probe.cjs",
+    "const probe = 1; <!-- ast-grep-ignore\nmodule.exports = probe;\n",
+    "ast",
+  ),
+  file(
+    "HTML suppression comment starting with -->",
+    "src/probe.cjs",
+    "--> ast-grep-ignore\nconst probe = 1;\nmodule.exports = probe;\n",
+    "ast",
+  ),
+  {
+    name: "catch hidden by a .ignore file",
+    files: {
+      ".ignore": "src/shared/probe.ts\n",
+      "src/shared/probe.ts": catchProbe("    console.log(e);"),
+    },
+    failsAt: "ast",
+  },
+  {
+    name: "catch in a hidden directory imported by main",
+    files: {
+      "src/main.ts":
+        'import { probe } from "./shared/.x/p.ts";\n\nconsole.log(probe());\n',
+      "src/shared/.x/p.ts": catchProbe("    console.log(e);"),
+    },
+    failsAt: "ast",
+  },
+  {
+    name: "catch in a gitignored file force-added to git",
+    files: {
+      ".gitignore": "node_modules\nsrc/shared/probe.ts\n",
+      "src/shared/probe.ts": catchProbe("    console.log(e);"),
+    },
+    failsAt: "ast",
+    forceAdd: ["src/shared/probe.ts"],
+  },
+];
+
 const catchAttacksLast: CatchAttack[] = [
   {
     name: "throw e only inside an if, with no fallback",
@@ -938,6 +1034,7 @@ const round6Controls: Probe[] = [
 ];
 
 const probes: Probe[] = [
+  ...scanEscapeProbes,
   ...round6Controls,
   ...round5Probes,
   ...catchAttacksLast.map(({ name, body, failsAt }): Probe => ({
@@ -1088,7 +1185,7 @@ describe.concurrent("gate", () => {
       `${probe.name} fails at ${probe.failsAt}`,
       { timeout: 120_000 },
       async () => {
-        expect(await runGate(probe.files)).toBe(probe.failsAt);
+        expect(await runGate(probe.files, probe.forceAdd)).toBe(probe.failsAt);
       },
     );
   }
