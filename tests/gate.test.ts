@@ -1411,29 +1411,51 @@ describe.concurrent("gate", () => {
     },
   );
 
-  const specifierDiagnostics: [string, string, string][] = [
-    ["absolute", 'import "/tmp/x.ts";\n', "absolute-specifier"],
-    ["file URL", 'import "file:///tmp/x.ts";\n', "url-specifier"],
+  test(
+    "node builtin import in shared passes the gate",
+    { timeout: 120_000 },
+    async () => {
+      expect(
+        await runGate({
+          "src/main.ts":
+            'import { describeDouble } from "#features/example-b";\nimport { probe } from "./shared/probe.ts";\n\nconsole.log(describeDouble(21), probe.name);\n',
+          "src/shared/probe.ts":
+            'import { readFileSync } from "node:fs";\n\nexport const probe = readFileSync;\n',
+        }),
+      ).toBeNull();
+    },
+  );
+
+  const specifierDiagnostics: [string, string, string, string][] = [
+    ["absolute", 'import "/tmp/x.ts";\n', "absolute-specifier", "/tmp/x.ts"],
+    [
+      "file URL",
+      'import "file:///tmp/x.ts";\n',
+      "url-specifier",
+      "file:///tmp/x.ts",
+    ],
     [
       "data URL",
       'import "data:text/javascript,export default 1";\n',
       "url-specifier",
+      "data:text/javascript,export default 1",
     ],
     [
       "https URL",
       'export const m = await import("https://example.com/x.js");\n',
       "url-specifier",
+      "https://example.com/x.js",
     ],
   ];
-  for (const [name, source, rule] of specifierDiagnostics) {
+  for (const [name, source, rule, specifier] of specifierDiagnostics) {
     test(
       `${name} specifier fails ast with diagnostics`,
       { timeout: 120_000 },
       () => {
         const result = runAst({ "src/main.ts": source });
         expect(result.status).toBe(1);
-        expect(result.text).toContain(rule);
-        expect(result.text).toContain("src/main.ts:1");
+        expect(result.text).toContain(`src/main.ts:1: ${rule}`);
+        expect(result.text).toContain(specifier);
       },
     );
   }

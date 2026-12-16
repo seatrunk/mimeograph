@@ -10,6 +10,7 @@ import {
   reportSuppressions,
   scanCounts,
   scanPassthrough,
+  showBoundaryDiagnostics,
   showDiagnostics,
   suppressionFiles,
 } from "./astgrep.mts";
@@ -102,14 +103,13 @@ async function scan(env: Record<string, string | undefined>): Promise<number> {
   for (const problem of problems) {
     out(describe(problem));
   }
-  showDiagnostics(
-    root,
-    problems
-      .filter((problem) => problem.kind !== "stale")
-      .map((problem) => problem.file)
-      .filter((file, index, all) => all.indexOf(file) === index)
-      .slice(0, 50),
-  );
+  const problemFiles = problems
+    .filter((problem) => problem.kind !== "stale")
+    .map((problem) => problem.file)
+    .filter((file, index, all) => all.indexOf(file) === index)
+    .slice(0, 50);
+  showDiagnostics(root, problemFiles);
+  showBoundaryDiagnostics(root, problemFiles);
   if (grown.length === 0 && problems.length === 0) {
     out("adoption: ok");
     return 0;
