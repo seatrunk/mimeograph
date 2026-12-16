@@ -14,3 +14,10 @@ languageGlobs:
     - "*.mjs"
     - "*.cjs"
     - "*.jsx"
+noIgnore:
+  - hidden
+  - dot
+  - vcs
+  - exclude
+  - global
+  - parent

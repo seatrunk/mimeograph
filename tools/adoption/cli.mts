@@ -6,7 +6,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { scanCounts, scanPassthrough, showDiagnostics } from "./astgrep.mts";
+import {
+  reportSuppressions,
+  scanCounts,
+  scanPassthrough,
+  showDiagnostics,
+  suppressionFiles,
+} from "./astgrep.mts";
 import {
   baselinePath,
   growth,
@@ -65,15 +71,26 @@ function scan(env: Record<string, string | undefined>): number {
     ) {
       throw new Error("run this from the root of the git repository");
     }
+    const suppressed = suppressionFiles(cwd);
+    if (suppressed.length > 0) {
+      reportSuppressions(suppressed);
+      return 1;
+    }
     return scanPassthrough(cwd);
   }
   const root = requireRoot();
+  const counts = scanCounts(root);
+  const suppressed = suppressionFiles(root);
+  if (suppressed.length > 0) {
+    reportSuppressions(suppressed);
+    return 1;
+  }
   const baseline = loadBaseline(root);
   const base = resolveBase(root, env);
   const atBase = readAt(root, base, baselinePath);
   const grown = atBase === null ? [] : growth(baseline, parseBaseline(atBase));
   const changed = changedFiles(root, base);
-  const problems = evaluate(scanCounts(root), baseline, changed);
+  const problems = evaluate(counts, baseline, changed);
   out(
     `adoption: base ${base.slice(0, 12)}, ${changed.size} changed file(s), baseline ${total(baseline)} violation(s) in ${baseline.size} file(s)`,
   );

@@ -46,6 +46,18 @@ const cleanA = [
   "",
 ].join("\n");
 
+const swallowedCatch = [
+  "export function probe(): unknown {",
+  "  try {",
+  '    JSON.parse("bad");',
+  "  } catch (e) {",
+  "    console.log(e);",
+  "  }",
+  "  return undefined;",
+  "}",
+  "",
+].join("\n");
+
 class Repo {
   readonly dir: string;
   private readonly bin: string;
@@ -270,6 +282,75 @@ describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
       );
       expect(result.text).toContain("STRICT src/new.ts: no-swallowed-catch");
     }));
+
+  test("a new file listed by .ignore is strict", () =>
+    withRepo(legacy, (repo) => {
+      adopted(repo);
+      repo.write({
+        ".ignore": "src/shared/ignored-by-dot.ts\n",
+        "src/shared/ignored-by-dot.ts": swallowedCatch,
+      });
+      const result = repo.adoption("scan");
+      expect(result.status).toBe(1);
+      expect(result.text).toContain(
+        "STRICT src/shared/ignored-by-dot.ts: no-swallowed-catch x1",
+      );
+    }));
+
+  test("a new file in a hidden directory is strict", () =>
+    withRepo(legacy, (repo) => {
+      adopted(repo);
+      repo.write({
+        "src/main.ts":
+          'import { probe } from "./shared/.x/p.ts";\n\nconsole.log(probe());\n',
+        "src/shared/.x/p.ts": swallowedCatch,
+      });
+      const result = repo.adoption("scan");
+      expect(result.status).toBe(1);
+      expect(result.text).toContain(
+        "STRICT src/shared/.x/p.ts: no-swallowed-catch x1",
+      );
+    }));
+
+  test("a new gitignored file force-added to git is strict", () =>
+    withRepo(legacy, (repo) => {
+      adopted(repo);
+      repo.write({
+        ".gitignore": "node_modules\nsrc/shared/ignored-by-git.ts\n",
+        "src/shared/ignored-by-git.ts": swallowedCatch,
+      });
+      repo.git("add", "-f", "src/shared/ignored-by-git.ts");
+      repo.commit("force add ignored file");
+      const result = repo.adoption("scan");
+      expect(result.status).toBe(1);
+      expect(result.text).toContain(
+        "STRICT src/shared/ignored-by-git.ts: no-swallowed-catch x1",
+      );
+    }));
+
+  test("init counts violations in ignored, hidden and force-added files", () =>
+    withRepo(
+      {
+        ".gitignore": "node_modules\nsrc/shared/ignored-by-git.ts\n",
+        ".ignore": "src/shared/ignored-by-dot.ts\n",
+        "src/main.ts":
+          'import { probe } from "./shared/.x/p.ts";\n\nconsole.log(probe());\n',
+        "src/shared/ignored-by-dot.ts": swallowedCatch,
+        "src/shared/.x/p.ts": swallowedCatch,
+        "src/shared/ignored-by-git.ts": swallowedCatch,
+      },
+      (repo) => {
+        repo.git("add", "-f", "src/shared/ignored-by-git.ts");
+        repo.commit("force add ignored file");
+        const result = repo.adoption("init");
+        expect(result.status).toBe(0);
+        expect(repo.baseline()).toEqual({
+          "src/shared/.x/p.ts": { "no-swallowed-catch": 1 },
+          "src/shared/ignored-by-dot.ts": { "no-swallowed-catch": 1 },
+          "src/shared/ignored-by-git.ts": { "no-swallowed-catch": 1 },
+        });
+      },
+    ));
 
   test("touching a baselined file makes it strict even when its violations did not change", () =>
     withRepo(legacy, (repo) => {
