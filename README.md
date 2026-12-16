@@ -8,14 +8,14 @@ Mimeograph is a repository template: strict TypeScript on Node, no UI framework,
 
 `pnpm check` runs, in order, and stops at the first failure:
 
-- **Prettier** (format only) and **Oxlint** (correctness, `no-explicit-any`, no shadowing, no import cycles).
+- **Oxlint** (correctness, `no-explicit-any`, no shadowing, no import cycles).
 - **ast-grep rules** in `rules/`:
   - any comment in TS/JS (except `/// <reference types|lib="..." />`);
   - a `catch` that swallows the error instead of rethrowing or returning it;
   - `useEffect` and friends outside `src/shared/effects/**`;
   - feature boundaries: imports through `#features/<name>` only, no `..` inside a feature, `src/shared` never imports a feature;
   - computed `import()` / `require()` specifiers, hex/unicode string escapes, and shadowing native error names, all of which hide text from the rules above.
-- **ast-grep rule tests**, `tsc --noEmit` (strict), **knip** (orphan exports, files and dependencies) and **Vitest**, which includes attack probes that try to bypass the rules.
+- **ast-grep rule tests**, `tsc --noEmit` (strict), **knip** (orphan exports, files and dependencies), **Prettier** (format only) and **Vitest**, which includes attack probes that try to bypass the rules.
 
 The rules and the docs that explain them are in [AGENTS.md](./AGENTS.md) and [docs/features](./docs/features/README.md).
 
