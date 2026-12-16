@@ -4,14 +4,14 @@ What the cage declaredly does not catch. Source: [AGENTS.md](../AGENTS.md), the 
 
 ## Rules are syntactic
 
-- The ast-grep rules read syntax trees, not types or data flow. The boundary rules see only the text of the import specifier. That is why computed `import()` / `require()` specifiers, `createRequire`, `import.meta.resolve()` and hex/unicode escapes are banned: they would hide the text. Any other way to load code that is not on that list is not seen.
+- The ast-grep rules read syntax trees, not types or data flow. The import boundary rules see only the text of the import specifier. That is why computed `import()` / `require()` specifiers, `createRequire`, `import.meta.resolve()` and hex/unicode escapes are banned: they would hide the text. Any other way to load code that is not on that list is not seen. The adoption boundary check rejects backslashes in specifiers and symlinks anywhere under `src/`.
 - `catch` is judged by the shape of its last statement: it must `throw` or `return` something that carries the error. The rule does not check that the caller handles it, and conditional fallbacks before that last statement are allowed.
 - `useEffect` is matched by name. Code inside `src/shared/effects/**` is allowed to use it freely; nothing checks what those effects do.
 - The rules that guard native error names and `Promise` trust those names are not shadowed, and the shadowing check only runs on `src/**`.
 
 ## Coverage
 
-- The ast-grep rules run on `src/**`, except `no-comments`, which runs on every TS/JS file in the repository. The `tests/` folder is outside the catch, boundary and import rules.
+- The ast-grep rules run on `src/**`, except `no-comments`, which runs on every TS/JS file in the repository. By design, `tools/` and `tests/` are outside the catch, boundary and import rules; only `no-comments` applies there.
 - Only TS/JS comments are blocked. Comments in YAML, JSON, Markdown and other files are not.
 - Prettier checks the file types it supports; other files (for example SVG) are not formatted or checked.
 
@@ -23,6 +23,7 @@ AGENTS.md also says: no weakened tests, no merge or push to `main`, no secrets i
 
 - It does not require a test for every feature and does not judge test quality; it runs the tests that exist.
 - It does not audit dependencies for vulnerabilities and does not check runtime behavior or security.
+- It does not check `package.json`: `"imports"` entries beyond `#features/*` and `#shared/*` are not rejected, and dependencies specified with `file:` or `link:` are seen only in review.
 
 ## Existing repositories
 
@@ -34,3 +35,4 @@ Adoption mode ([design](./adoption.md), procedure in INSTALL.md path B) adds the
 - Like the rules themselves, the baseline is only as strong as review of `rules/`, `sgconfig.yml`, `tools/adoption/`, `adoption/baseline.json` and the CI workflow. A change that edits those files and the code together is judged by the edited versions. Protect them with branch protection and `CODEOWNERS`.
 - The base must be resolvable. A shallow clone fails loudly; it does not fall back to a weaker check. Direct commits to the base branch are not judged strictly, because `HEAD` is the base; branch protection is what prevents them.
 - The tool needs Node 24 or newer, and `pnpm`.
+- Windows is not tested in adoption mode.
