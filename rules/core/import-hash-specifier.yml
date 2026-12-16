@@ -1,0 +1,15 @@
+id: import-hash-specifier
+language: Tsx
+severity: error
+message: "Specifiers starting with `#` only accept the aliases `#features/<name>` and `#shared/<file>`. For another feature use `#features/<name>`; for common code use `#shared/<file>`."
+files:
+  - src/**
+rule:
+  all:
+    - any:
+        - kind: string
+        - kind: template_string
+    - matches: load-specifier
+    - regex: '^["''`]#'
+    - not:
+        regex: '^["''`]#(features|shared)/'

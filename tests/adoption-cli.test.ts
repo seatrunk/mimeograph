@@ -86,6 +86,11 @@ class Repo {
     }
   }
 
+  link(path: string, target: string): void {
+    mkdirSync(dirname(join(this.dir, path)), { recursive: true });
+    symlinkSync(target, join(this.dir, path));
+  }
+
   read(path: string): string {
     return readFileSync(join(this.dir, path), "utf8");
   }
@@ -282,6 +287,57 @@ describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
         "STRICT src/new.ts: feature-public-api-only",
       );
       expect(result.text).toContain("STRICT src/new.ts: no-swallowed-catch");
+    }));
+
+  test("a new file importing outside src or with an unknown hash specifier is strict", () =>
+    withRepo(legacy, (repo) => {
+      adopted(repo);
+      repo.write({
+        "src/new-relative.ts":
+          'import { s } from "../lib/s.ts";\n\nexport const probe = s;\n',
+        "src/new-hash.ts":
+          'import { x } from "#lib/x";\n\nexport const probe = x;\n',
+      });
+      const result = repo.adoption("scan");
+      expect(result.status).toBe(1);
+      expect(result.text).toContain(
+        "STRICT src/new-relative.ts: relative-outside-src x1",
+      );
+      expect(result.text).toContain(
+        "STRICT src/new-hash.ts: import-hash-specifier x1",
+      );
+    }));
+
+  test("a new symlink in src is strict, including directory and broken links", () =>
+    withRepo(legacy, (repo) => {
+      adopted(repo);
+      repo.write({ "lib/s.ts": "export const s = 1;\n" });
+      repo.link("src/shared/link.ts", "../../lib/s.ts");
+      repo.link("src/shared/dirlink", "../../lib");
+      repo.link("src/shared/broken.ts", "../../missing.ts");
+      const result = repo.adoption("scan");
+      expect(result.status).toBe(1);
+      expect(result.text).toContain(
+        "STRICT src/shared/link.ts: symlink-in-src x1",
+      );
+      expect(result.text).toContain(
+        "STRICT src/shared/dirlink: symlink-in-src x1",
+      );
+      expect(result.text).toContain(
+        "STRICT src/shared/broken.ts: symlink-in-src x1",
+      );
+    }));
+
+  test("a new relative import inside src is not a boundary violation", () =>
+    withRepo(legacy, (repo) => {
+      adopted(repo);
+      repo.write({
+        "src/shared/nested/probe.ts":
+          'import { clean } from "../../clean.ts";\n\nexport const probe = clean;\n',
+      });
+      const result = repo.adoption("scan");
+      expect(result.status).toBe(0);
+      expect(result.text).toContain("adoption: ok");
     }));
 
   test("a new file listed by .ignore is strict", () =>

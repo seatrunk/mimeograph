@@ -38,6 +38,7 @@ interface Probe {
   files: Record<string, string>;
   failsAt: string;
   forceAdd?: string[];
+  symlinks?: Record<string, string>;
 }
 
 function gateSteps(): Step[] {
@@ -81,6 +82,7 @@ function runGit(cwd: string, args: string[]): void {
 async function runGate(
   files: Record<string, string>,
   forceAdd: string[] = [],
+  symlinks: Record<string, string> = {},
 ): Promise<string | null> {
   const base = process.env.RUNNER_TEMP ?? tmpdir();
   const dir = mkdtempSync(join(base, "gate-"));
@@ -92,6 +94,10 @@ async function runGate(
     for (const [path, content] of Object.entries(files)) {
       mkdirSync(dirname(join(dir, path)), { recursive: true });
       writeFileSync(join(dir, path), content);
+    }
+    for (const [path, target] of Object.entries(symlinks)) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      symlinkSync(target, join(dir, path));
     }
     if (forceAdd.length > 0) {
       runGit(dir, ["init", "-q"]);
@@ -1033,7 +1039,95 @@ const round6Controls: Probe[] = [
   ),
 ];
 
+const srcBoundaryProbes: Probe[] = [
+  file(
+    "relative import from src root outside src",
+    "src/main.ts",
+    'import { s } from "../lib/s.ts";\n\nexport const probe = s;\n',
+    "ast",
+  ),
+  file(
+    "relative import from src root into tests",
+    "src/main.ts",
+    'import { h } from "../tests/h.ts";\n\nexport const probe = h;\n',
+    "ast",
+  ),
+  file(
+    "export from outside src",
+    "src/main.ts",
+    'export { s } from "../lib/s.ts";\n',
+    "ast",
+  ),
+  file(
+    "export star from outside src",
+    "src/main.ts",
+    'export * from "../lib/s.ts";\n',
+    "ast",
+  ),
+  file(
+    "import() outside src",
+    "src/main.ts",
+    'export const load = () => import("../lib/s.ts");\n',
+    "ast",
+  ),
+  file(
+    "require() outside src",
+    "src/main.ts",
+    'export const load = () => require("../lib/s.ts");\n',
+    "ast",
+  ),
+  file(
+    "import assignment require outside src",
+    "src/main.ts",
+    'import s = require("../lib/s.ts");\n\nexport { s };\n',
+    "ast",
+  ),
+  file(
+    "relative import with nested parent segments outside src",
+    "src/shared/probe.ts",
+    'import { s } from "../../lib/s.ts";\n\nexport const probe = s;\n',
+    "ast",
+  ),
+  file(
+    "unknown hash specifier",
+    "src/shared/probe.ts",
+    'import { x } from "#lib/x";\n\nexport const probe = x;\n',
+    "ast",
+  ),
+  file(
+    "hash specifier without a slash",
+    "src/shared/probe.ts",
+    'import { x } from "#shared";\n\nexport const probe = x;\n',
+    "ast",
+  ),
+  {
+    name: "symlink in src/shared pointing to lib/s.ts",
+    files: { "lib/s.ts": "export const s = 1;\n" },
+    symlinks: { "src/shared/link.ts": "../../lib/s.ts" },
+    failsAt: "ast",
+  },
+  {
+    name: "symlink to a directory in src/shared",
+    files: { "lib/s.ts": "export const s = 1;\n" },
+    symlinks: { "src/shared/lib": "../../lib" },
+    failsAt: "ast",
+  },
+  file(
+    "legitimate relative and alias imports inside src pass ast",
+    "src/shared/nested/probe.ts",
+    'import { label } from "../text.ts";\nimport { label as alias } from "#shared/text.ts";\n\nexport const probe = label("x", 1) + alias("y", 2);\n',
+    "knip",
+  ),
+  file(
+    "legitimate relative import staying inside src from src root",
+    "src/probe.ts",
+    'import { label } from "./shared/text.ts";\n\nexport const probe = label("x", 1);\n',
+    "knip",
+  ),
+];
+
 const probes: Probe[] = [
+  ...srcBoundaryProbes,
   ...scanEscapeProbes,
   ...round6Controls,
   ...round5Probes,
@@ -1185,7 +1279,9 @@ describe.concurrent("gate", () => {
       `${probe.name} fails at ${probe.failsAt}`,
       { timeout: 120_000 },
       async () => {
-        expect(await runGate(probe.files, probe.forceAdd)).toBe(probe.failsAt);
+        expect(
+          await runGate(probe.files, probe.forceAdd, probe.symlinks),
+        ).toBe(probe.failsAt);
       },
     );
   }
