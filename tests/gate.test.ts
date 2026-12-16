@@ -1,6 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
 import {
-  linkSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -14,6 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
+import { linkOrCopy } from "./probe-files.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const copied = [
@@ -87,6 +87,7 @@ function createProbeDir(
 ): string {
   const base = process.env.RUNNER_TEMP ?? tmpdir();
   const dir = mkdtempSync(join(base, "gate-"));
+  const dirDevice = statSync(dir).dev;
   const overrides = new Set([...Object.keys(files), ...Object.keys(symlinks)]);
   const linkBase = (source: string, path: string): void => {
     if (statSync(source).isDirectory()) {
@@ -98,8 +99,7 @@ function createProbeDir(
     if (overrides.has(path)) {
       return;
     }
-    mkdirSync(dirname(join(dir, path)), { recursive: true });
-    linkSync(source, join(dir, path));
+    linkOrCopy(source, join(dir, path), statSync(source).dev, dirDevice);
   };
   for (const entry of copied) {
     linkBase(join(root, entry), entry);
