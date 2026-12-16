@@ -1286,7 +1286,7 @@ const probes: Probe[] = [
   })),
   ...extraProbes,
   ...catchLegit.map(([name, body]): Probe => ({
-    name: `catch legitimate without false positive: ${name}`,
+    name: `legitimate catch without false positive: ${name}`,
     files: { "src/shared/probe.ts": catchProbe(body) },
     failsAt: "knip",
   })),
@@ -1349,7 +1349,7 @@ const probes: Probe[] = [
     failsAt: "ast",
   },
   ...catchSafe.map(([name, body]): Probe => ({
-    name: `catch legitimate without false positive: ${name}`,
+    name: `legitimate catch without false positive: ${name}`,
     files: { "src/shared/probe.ts": catchProbe(body) },
     failsAt: "knip",
   })),
