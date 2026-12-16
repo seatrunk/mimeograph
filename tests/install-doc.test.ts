@@ -85,7 +85,10 @@ function runBlock(
 
 describe("INSTALL.md path B", () => {
   test("B1 prints only b1-done on a clean repository", () => {
-    const dir = repoWith({ "package.json": "{}\n" });
+    const dir = repoWith({
+      "package.json": "{}\n",
+      "src/index.ts": "export {};\n",
+    });
     try {
       const result = runBlock(
         blockAfter(section("Step B1."), "Ask the human"),
@@ -98,7 +101,10 @@ describe("INSTALL.md path B", () => {
   });
 
   test("B1 flags a dirty tree", () => {
-    const dir = repoWith({ "package.json": "{}\n" });
+    const dir = repoWith({
+      "package.json": "{}\n",
+      "src/index.ts": "export {};\n",
+    });
     try {
       writeFileSync(join(dir, "stray.txt"), "x\n");
       const result = runBlock(
@@ -106,6 +112,24 @@ describe("INSTALL.md path B", () => {
         dir,
       );
       expect(result.out).toBe("dirty-tree\nb1-done\n");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("B1 prints no-src-root when src is not a directory at the root", () => {
+    const body = section("Step B1.");
+    expect(body).toContain(
+      "If the human moves the code into `src/` and commits, run step B1 again; do not move files for them.",
+    );
+    expect(body).not.toContain("whether to use path A instead");
+    const dir = repoWith({ "package.json": "{}\n" });
+    try {
+      const result = runBlock(
+        blockAfter(section("Step B1."), "Ask the human"),
+        dir,
+      );
+      expect(result.out).toBe("no-src-root\nb1-done\n");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -174,6 +198,8 @@ describe("INSTALL.md steps 5 and 6 refuse a target that has commits", () => {
     "INSTALL.md": "# INSTALL.md\n",
     "docs/assets/logo-mark.svg": "<svg/>\n",
     "docs/assets/logo-wordmark.svg": "<svg/>\n",
+    ".github/CODEOWNERS": "* @mar-galho\n",
+    ".github/workflows/ci.yml": "name: ci\n",
   };
   const templateKept = [
     "INSTALL.md",
@@ -209,6 +235,8 @@ describe("INSTALL.md steps 5 and 6 refuse a target that has commits", () => {
       expect(result.out).toBe("step5-ok\n");
       expect(existsSync(join(dir, "INSTALL.md"))).toBe(false);
       expect(existsSync(join(dir, "docs/assets"))).toBe(false);
+      expect(existsSync(join(dir, ".github/CODEOWNERS"))).toBe(false);
+      expect(existsSync(join(dir, ".github/workflows/ci.yml"))).toBe(true);
       expect(existsSync(join(dir, "README.md"))).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
