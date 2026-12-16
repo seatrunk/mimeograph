@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { lstatSync, readdirSync } from "node:fs";
-import { join, posix } from "node:path";
+import { join, posix, relative } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { add, type Counts } from "./baseline.mts";
 import { listPaths } from "./git.mts";
 
@@ -135,13 +136,30 @@ function isRelativeSpecifier(specifier: string): boolean {
     specifier === "." ||
     specifier === ".." ||
     specifier.startsWith("./") ||
-    specifier.startsWith("../")
+    specifier.startsWith("../") ||
+    specifier.startsWith("..\\")
   );
 }
 
-function resolvesOutsideSrc(file: string, specifier: string): boolean {
+function resolvesOutsideSrc(
+  cwd: string,
+  file: string,
+  specifier: string,
+): boolean {
   const resolved = posix.normalize(posix.join(posix.dirname(file), specifier));
-  return resolved !== "src" && !resolved.startsWith("src/");
+  if (resolved !== "src" && !resolved.startsWith("src/")) {
+    return true;
+  }
+  let urlPath: string;
+  try {
+    urlPath = fileURLToPath(
+      new URL(specifier, pathToFileURL(join(cwd, file))),
+    );
+  } catch {
+    return true;
+  }
+  const relativePath = relative(cwd, urlPath).replaceAll("\\", "/");
+  return relativePath !== "src" && !relativePath.startsWith("src/");
 }
 
 function walkSrc(cwd: string): Entries {
@@ -159,28 +177,34 @@ function walkSrc(cwd: string): Entries {
   if (!rootInfo.isDirectory()) {
     return { scriptFiles, links };
   }
-  const visit = (dir: string): void => {
+  const visit = (dir: string, linksOnly: boolean): void => {
     for (const entry of readdirSync(join(cwd, dir), { withFileTypes: true })) {
-      const relative = `${dir}/${entry.name}`;
-      const info = lstatSync(join(cwd, relative), { throwIfNoEntry: false });
+      const relativePath = `${dir}/${entry.name}`;
+      if (entry.isSymbolicLink()) {
+        links.push(relativePath);
+        continue;
+      }
+      const info = lstatSync(join(cwd, relativePath), {
+        throwIfNoEntry: false,
+      });
       if (info === undefined) {
         continue;
       }
-      if (info.isSymbolicLink()) {
-        links.push(relative);
-        continue;
-      }
       if (info.isDirectory()) {
-        if (entry.name === "node_modules" || entry.name === ".git") {
+        if (entry.name === ".git") {
           continue;
         }
-        visit(relative);
-      } else if (info.isFile() && isScriptPath(relative)) {
-        scriptFiles.push(relative);
+        if (entry.name === "node_modules") {
+          visit(relativePath, true);
+          continue;
+        }
+        visit(relativePath, linksOnly);
+      } else if (!linksOnly && info.isFile() && isScriptPath(relativePath)) {
+        scriptFiles.push(relativePath);
       }
     }
   };
-  visit("src");
+  visit("src", false);
   return { scriptFiles: scriptFiles.sort(), links: links.sort() };
 }
 
@@ -290,7 +314,7 @@ export function scanBoundary(
     if (!isRelativeSpecifier(specifier)) {
       continue;
     }
-    if (!resolvesOutsideSrc(match.file, specifier)) {
+    if (!resolvesOutsideSrc(cwd, match.file, specifier)) {
       continue;
     }
     add(counts, match.file, "relative-outside-src");

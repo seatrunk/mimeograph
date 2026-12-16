@@ -1089,6 +1089,30 @@ const srcBoundaryProbes: Probe[] = [
     "ast",
   ),
   file(
+    "relative import with backslash escaping src",
+    "src/probe.ts",
+    'import { s } from "./..\\\\lib/s.ts";\n\nexport const probe = s;\n',
+    "ast",
+  ),
+  file(
+    "relative import with query hiding an escape from src",
+    "src/probe.ts",
+    'import { s } from "../lib/s.ts?/../../src/main.ts";\n\nexport const probe = s;\n',
+    "ast",
+  ),
+  file(
+    "relative import with hash hiding an escape from src",
+    "src/probe.ts",
+    'import { s } from "../lib/s.ts#/../../src/main.ts";\n\nexport const probe = s;\n',
+    "ast",
+  ),
+  file(
+    "relative import with encoded dot segments escaping src",
+    "src/probe.ts",
+    'import { s } from "./%2e%2e/lib/s.ts";\n\nexport const probe = s;\n',
+    "ast",
+  ),
+  file(
     "unknown hash specifier",
     "src/shared/probe.ts",
     'import { x } from "#lib/x";\n\nexport const probe = x;\n',
@@ -1110,6 +1134,21 @@ const srcBoundaryProbes: Probe[] = [
     name: "symlink to a directory in src/shared",
     files: { "lib/s.ts": "export const s = 1;\n" },
     symlinks: { "src/shared/lib": "../../lib" },
+    failsAt: "ast",
+  },
+  {
+    name: "symlink inside node_modules under src",
+    files: { "lib/s.ts": "export const s = 1;\n" },
+    symlinks: { "src/shared/node_modules/lib": "../../../lib" },
+    failsAt: "ast",
+  },
+  {
+    name: "comment behind a tracked symlink outside src",
+    files: {
+      "notes/payload.txt": "// forbidden\nexport const payload = 1;\n",
+    },
+    symlinks: { "scripts/probe.ts": "../notes/payload.txt" },
+    forceAdd: ["scripts/probe.ts"],
     failsAt: "ast",
   },
   file(

@@ -328,6 +328,38 @@ describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
       );
     }));
 
+  test("a tracked symlink named node_modules in src is strict", () =>
+    withRepo(legacy, (repo) => {
+      adopted(repo);
+      repo.write({ "lib/s.ts": "export const s = 1;\n" });
+      repo.link("src/shared/node_modules", "../../lib");
+      repo.git("add", "-f", "src/shared/node_modules");
+      repo.commit("add node_modules symlink");
+      repo.write({
+        "src/shared/probe.ts":
+          'import { s } from "./node_modules/s.ts";\n\nexport const probe = s;\n',
+      });
+      const result = repo.adoption("scan");
+      expect(result.status).toBe(1);
+      expect(result.text).toContain(
+        "STRICT src/shared/node_modules: symlink-in-src x1",
+      );
+    }));
+
+  test("a tracked symlink inside node_modules under src is strict", () =>
+    withRepo(legacy, (repo) => {
+      adopted(repo);
+      repo.write({ "lib/s.ts": "export const s = 1;\n" });
+      repo.link("src/shared/node_modules/lib", "../../../lib");
+      repo.git("add", "-f", "src/shared/node_modules/lib");
+      repo.commit("add nested symlink");
+      const result = repo.adoption("scan");
+      expect(result.status).toBe(1);
+      expect(result.text).toContain(
+        "STRICT src/shared/node_modules/lib: symlink-in-src x1",
+      );
+    }));
+
   test("a new relative import inside src is not a boundary violation", () =>
     withRepo(legacy, (repo) => {
       adopted(repo);
