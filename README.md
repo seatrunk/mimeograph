@@ -40,19 +40,7 @@ Adoption mode puts the ast-grep rules on a repository that already has code: new
 
 ## CI runner
 
-`.github/workflows/ci.yml` uses:
-
-```yaml
-runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
-```
-
-Without the `CI_RUNS_ON` repository variable, CI runs on `ubuntu-latest`. To use a self-hosted runner, set the variable to a JSON list of runner labels:
-
-```sh
-gh variable set CI_RUNS_ON --repo <owner>/<repo> --body '["self-hosted","Linux","X64","my-runner"]'
-```
-
-Or in GitHub: Settings, Secrets and variables, Actions, Variables. The value must be valid JSON and the labels must match an online runner, otherwise jobs fail or wait forever. Do not attach a self-hosted runner to a public repository you do not control.
+`.github/workflows/ci.yml` runs on pushes to `main` and on pull requests, with read-only repository permissions. A new run on the same ref cancels the one in progress. It has one job, `check`, on `ubuntu-latest` with a 10-minute timeout. The job checks out the full history (`fetch-depth: 0`), installs the pnpm version from `packageManager`, sets up Node from `.nvmrc`, runs `pnpm install --frozen-lockfile` and then `pnpm check`.
 
 ## Limits
 

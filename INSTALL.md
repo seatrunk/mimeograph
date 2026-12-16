@@ -209,10 +209,10 @@ Mimeograph installed in <TARGET>.
 - project name: <NAME>
 - pnpm check: green (exit 0)
 - git: initialized on main, nothing staged, nothing committed, nothing pushed, no remote
-- CI: .github/workflows/ci.yml copied unchanged. It runs on ubuntu-latest unless the repository variable CI_RUNS_ON is set (https://github.com/seatrunk/mimeograph/blob/main/README.md#ci-runner)
+- CI: .github/workflows/ci.yml copied unchanged. It runs on ubuntu-latest (https://github.com/seatrunk/mimeograph/blob/main/README.md#ci-runner)
 - license: LICENSE kept as copied (MIT, copyright 2026 seatrunk); decide if your project needs a different one
 - examples: src/features/example-a and example-b and docs/features/example-flow.md kept; delete them when you have your first real feature
-- needs you: create your own .github/CODEOWNERS and protect main, first commit, remote, push, CI variable
+- needs you: create your own .github/CODEOWNERS and protect main, first commit, remote, push
 ```
 
 Add any step you skipped and why. Then stop.
