@@ -74,9 +74,11 @@ export function listPaths(cwd: string): string[] | null {
   if (tryTopLevel(cwd) === null) {
     return null;
   }
-  const listed = names(
-    git(cwd, ["ls-files", "-co", "--exclude-standard", "-z"]),
-  );
+  const listed = [
+    ...new Set(
+      names(git(cwd, ["ls-files", "-co", "--exclude-standard", "-z"])),
+    ),
+  ];
   return listed.filter((name) => {
     const parts = name.split("/");
     if (parts.includes(".git")) {

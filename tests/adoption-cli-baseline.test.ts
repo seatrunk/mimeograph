@@ -156,6 +156,34 @@ describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
       expect(repo.adoption("scan").status).toBe(0);
     }));
 
+  test("a conflicted file listed twice by git counts one occurrence in the baseline", () =>
+    withRepo(legacy, (repo) => {
+      repo.write({
+        "src/conflict.ts": "export const a = 1;\nexport const b = 1;\n",
+      });
+      repo.commit("base conflict");
+      repo.git("switch", "-q", "-c", "other");
+      repo.write({
+        "src/conflict.ts": "export const a = 2; // one\nexport const b = 1;\n",
+      });
+      repo.commit("left");
+      repo.git("switch", "-q", "main");
+      repo.write({
+        "src/conflict.ts": "export const a = 1;\nexport const b = 2;\n",
+      });
+      repo.commit("right");
+      repo.git("switch", "-q", "other");
+      expect(() => repo.git("merge", "-q", "main")).toThrow();
+      const listed = repo
+        .git("ls-files", "-co", "--exclude-standard", "-z")
+        .split("\0");
+      const matches = listed.filter((name) => name === "src/conflict.ts");
+      expect(matches.length).toBeGreaterThan(1);
+      const result = repo.adoption("init");
+      expect(result.status).toBe(0);
+      expect(repo.baseline()["src/conflict.ts"]).toEqual({ "no-comments": 1 });
+    }));
+
   test("a corrupt baseline is an error, not a pass", () =>
     withRepo(legacy, (repo) => {
       adopted(repo);

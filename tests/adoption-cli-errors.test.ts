@@ -183,6 +183,33 @@ describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
       },
     ));
 
+  test("init refuses a suppression without creating a baseline", () =>
+    withRepo(
+      {
+        ...legacy,
+        "src/suppressed.ts": "// ast-grep-ignore\nexport const s = 1;\n",
+      },
+      (repo) => {
+        const result = repo.adoption("init");
+        expect(result.status).toBe(1);
+        expect(result.text).toContain("suppression is prohibited");
+        expect(repo.exists(baselineFile)).toBe(false);
+      },
+    ));
+
+  test("update refuses a suppression without altering the baseline", () =>
+    withRepo(legacy, (repo) => {
+      adopted(repo);
+      repo.write({
+        "src/suppressed.ts": "// ast-grep-ignore\nexport const s = 1;\n",
+      });
+      const before = repo.read(baselineFile);
+      const result = repo.adoption("update");
+      expect(result.status).toBe(1);
+      expect(result.text).toContain("suppression is prohibited");
+      expect(repo.read(baselineFile)).toBe(before);
+    }));
+
   test("an unknown command prints the usage", () =>
     withRepo(legacy, (repo) => {
       const result = repo.adoption("nope");
