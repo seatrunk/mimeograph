@@ -1279,9 +1279,9 @@ describe.concurrent("gate", () => {
       `${probe.name} fails at ${probe.failsAt}`,
       { timeout: 120_000 },
       async () => {
-        expect(
-          await runGate(probe.files, probe.forceAdd, probe.symlinks),
-        ).toBe(probe.failsAt);
+        expect(await runGate(probe.files, probe.forceAdd, probe.symlinks)).toBe(
+          probe.failsAt,
+        );
       },
     );
   }
