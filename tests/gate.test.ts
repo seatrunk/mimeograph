@@ -587,19 +587,19 @@ const scanEscapeProbes: Probe[] = [
   file(
     "HTML suppression comment on the first line of a .cjs file",
     "src/probe.cjs",
-    "<!-- ast-grep-ignore\n\nexport const probe = 1;\n",
+    "<!-- ast-grep-ignore\n\nconst probe = 1;\nmodule.exports = probe;\n",
     "ast",
   ),
   file(
     "trailing HTML suppression comment",
-    "src/probe.ts",
-    "export const probe = 1; <!-- ast-grep-ignore\n",
+    "src/probe.cjs",
+    "const probe = 1; <!-- ast-grep-ignore\nmodule.exports = probe;\n",
     "ast",
   ),
   file(
     "HTML suppression comment starting with -->",
-    "src/probe.ts",
-    "--> ast-grep-ignore\nexport const probe = 1;\n",
+    "src/probe.cjs",
+    "--> ast-grep-ignore\nconst probe = 1;\nmodule.exports = probe;\n",
     "ast",
   ),
   {
