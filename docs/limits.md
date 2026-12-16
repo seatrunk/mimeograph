@@ -4,7 +4,7 @@ What the cage declaredly does not catch. Source: [AGENTS.md](../AGENTS.md), the 
 
 ## Rules are syntactic
 
-- The ast-grep rules read syntax trees, not types or data flow. The import boundary rules see only the text of the import specifier. That is why computed `import()` / `require()` specifiers, `createRequire`, `import.meta.resolve()` and hex/unicode escapes are banned: they would hide the text. Any other way to load code that is not on that list is not seen. The adoption boundary check rejects backslashes in specifiers and symlinks anywhere under `src/`.
+- The ast-grep rules read syntax trees, not types or data flow. The import boundary rules see only the text of the import specifier. That is why computed `import()` / `require()` specifiers, `createRequire`, `import.meta.resolve()` and hex/unicode escapes are banned: they would hide the text. Any other way to load code that is not on that list is not seen. Both modes of the boundary check, strict and adoption, reject backslashes in specifiers and symlinks anywhere under `src/`. In adoption mode inside a git repository, the check takes paths from `git ls-files -co --exclude-standard`, so untracked gitignored paths under `src/` are not examined.
 - `catch` is judged by the shape of its last statement: it must `throw` or `return` something that carries the error. The rule does not check that the caller handles it, and conditional fallbacks before that last statement are allowed.
 - `useEffect` is matched by name. Code inside `src/shared/effects/**` is allowed to use it freely; nothing checks what those effects do.
 - The rules that guard native error names and `Promise` trust those names are not shadowed, and the shadowing check only runs on `src/**`.
@@ -23,7 +23,7 @@ AGENTS.md also says: no weakened tests, no merge or push to `main`, no secrets i
 
 - It does not require a test for every feature and does not judge test quality; it runs the tests that exist.
 - It does not audit dependencies for vulnerabilities and does not check runtime behavior or security.
-- It does not check `package.json`: `"imports"` entries beyond `#features/*` and `#shared/*` are not rejected, and dependencies specified with `file:` or `link:` are seen only in review.
+- It does not restrict what `package.json` declares: `"imports"` entries beyond `#features/*` and `#shared/*` are not rejected, and dependencies specified with `file:` or `link:` are seen only in review (knip still checks declared dependencies). An extra `#...` alias is still rejected when used under `src/`.
 
 ## Existing repositories
 
