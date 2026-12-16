@@ -140,6 +140,11 @@ function isRelativeSpecifier(specifier: string): boolean {
   );
 }
 
+function isUrlSpecifier(specifier: string): boolean {
+  const match = /^([^/:]+):/.exec(specifier);
+  return match !== null && match[1] !== "node";
+}
+
 function resolvesOutsideSrc(
   cwd: string,
   file: string,
@@ -312,6 +317,20 @@ export function scanBoundary(
       add(counts, match.file, "backslash-in-specifier");
       diagnostics.push(
         `${match.file}:${match.line + 1}: backslash-in-specifier: backslashes are not allowed in specifiers. Write the specifier without escapes or use #features/<name> or #shared/<file> for aliases.`,
+      );
+      continue;
+    }
+    if (specifier.startsWith("/")) {
+      add(counts, match.file, "absolute-specifier");
+      diagnostics.push(
+        `${match.file}:${match.line + 1}: absolute-specifier: absolute specifier "${specifier}" is not allowed. Use #features/<name> or #shared/<file> for aliases, or keep relative imports inside src/.`,
+      );
+      continue;
+    }
+    if (isUrlSpecifier(specifier)) {
+      add(counts, match.file, "url-specifier");
+      diagnostics.push(
+        `${match.file}:${match.line + 1}: url-specifier: URL specifier "${specifier}" is not allowed; only node: built-ins may use a scheme. Use a bare package name, #features/<name> or #shared/<file>.`,
       );
       continue;
     }
