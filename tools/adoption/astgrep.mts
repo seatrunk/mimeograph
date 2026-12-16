@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { add, type Counts } from "./baseline.mts";
+import { scanBoundary } from "./boundary.mts";
 import { listFiles } from "./git.mts";
 
 const walkArgs = [
@@ -232,22 +233,28 @@ function scanBatch(cwd: string, files: string[] | null): Counts {
   return counts;
 }
 
+function mergeCounts(target: Counts, source: Counts): void {
+  for (const [file, rules] of source) {
+    const existing = target.get(file) ?? new Map<string, number>();
+    for (const [rule, count] of rules) {
+      existing.set(rule, (existing.get(rule) ?? 0) + count);
+    }
+    target.set(file, existing);
+  }
+}
+
 export function scanCounts(cwd: string): Counts {
   const files = sourceFiles(cwd);
-  if (files === null) {
-    return scanBatch(cwd, null);
-  }
   const counts: Counts = new Map();
-  for (const group of batch(files)) {
-    const next = scanBatch(cwd, group);
-    for (const [file, rules] of next) {
-      for (const [rule, count] of rules) {
-        const existing = counts.get(file) ?? new Map<string, number>();
-        existing.set(rule, (existing.get(rule) ?? 0) + count);
-        counts.set(file, existing);
-      }
+  if (files === null) {
+    mergeCounts(counts, scanBatch(cwd, null));
+  } else {
+    for (const group of batch(files)) {
+      mergeCounts(counts, scanBatch(cwd, group));
     }
   }
+  const boundary = scanBoundary(cwd, files === null ? "strict" : "adoption");
+  mergeCounts(counts, boundary.counts);
   return counts;
 }
 
@@ -265,6 +272,11 @@ export function showDiagnostics(cwd: string, files: string[]): void {
 }
 
 export function scanPassthrough(cwd: string): number {
+  const boundary = scanBoundary(cwd, "strict");
+  for (const diagnostic of boundary.diagnostics) {
+    process.stderr.write(`${diagnostic}\n`);
+  }
+  const boundaryStatus = boundary.counts.size > 0 ? 1 : 0;
   const files = sourceFiles(cwd);
   if (files === null) {
     const result = spawnSync("ast-grep", ["scan", ...walkArgs], {
@@ -274,10 +286,11 @@ export function scanPassthrough(cwd: string): number {
     if (result.error) {
       throw new Error("could not run ast-grep", { cause: result.error });
     }
-    return result.status ?? 1;
+    const status = result.status ?? 1;
+    return status !== 0 ? status : boundaryStatus;
   }
   if (files.length === 0) {
-    return 0;
+    return boundaryStatus;
   }
   let status = 0;
   for (const group of batch(files)) {
@@ -296,5 +309,5 @@ export function scanPassthrough(cwd: string): number {
       status = result.status ?? 1;
     }
   }
-  return status;
+  return status !== 0 ? status : boundaryStatus;
 }

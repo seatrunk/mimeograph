@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, lstatSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -70,7 +70,7 @@ export function tryTopLevel(cwd: string): string | null {
   );
 }
 
-export function listFiles(cwd: string): string[] | null {
+export function listPaths(cwd: string): string[] | null {
   if (tryTopLevel(cwd) === null) {
     return null;
   }
@@ -79,11 +79,28 @@ export function listFiles(cwd: string): string[] | null {
   );
   return listed.filter((name) => {
     const parts = name.split("/");
-    if (parts.includes("node_modules") || parts.includes(".git")) {
+    if (parts.includes(".git")) {
       return false;
     }
-    const target = join(cwd, name);
-    return existsSync(target) && statSync(target).isFile();
+    if (!parts.includes("node_modules")) {
+      return true;
+    }
+    if (name !== "src" && !name.startsWith("src/")) {
+      return false;
+    }
+    const info = lstatSync(join(cwd, name), { throwIfNoEntry: false });
+    return info !== undefined && info.isSymbolicLink();
+  });
+}
+
+export function listFiles(cwd: string): string[] | null {
+  const listed = listPaths(cwd);
+  if (listed === null) {
+    return null;
+  }
+  return listed.filter((name) => {
+    const path = join(cwd, name);
+    return existsSync(path) && statSync(path).isFile();
   });
 }
 

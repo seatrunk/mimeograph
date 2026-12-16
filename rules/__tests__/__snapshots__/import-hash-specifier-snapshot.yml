@@ -1,0 +1,8 @@
+id: import-hash-specifier
+snapshots:
+  'import { a } from "#lib/x";':
+    labels:
+      - source: '"#lib/x"'
+        style: primary
+        start: 18
+        end: 26

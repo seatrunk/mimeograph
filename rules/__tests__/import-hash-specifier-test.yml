@@ -1,0 +1,11 @@
+id: import-hash-specifier
+valid:
+  - 'import { a } from "#features/example-a";'
+  - 'import { t } from "#shared/text.ts";'
+  - 'export { a } from "#features/example-a";'
+  - "const m = await import(`#features/example-a`);"
+  - "const m = require('#shared/text.ts');"
+  - 'import { a } from "./a.ts";'
+  - 'import { a } from "some-pkg/a";'
+invalid:
+  - 'import { a } from "#lib/x";'
