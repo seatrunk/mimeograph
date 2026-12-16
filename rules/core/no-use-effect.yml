@@ -1,7 +1,7 @@
 id: no-use-effect
 language: Tsx
 severity: error
-message: "useEffect, useLayoutEffect e useInsertionEffect só são permitidos em src/shared/effects/**, inclusive importar, renomear, desestruturar ou acessar por colchetes. Mova o efeito para lá e exponha um hook específico, ou derive o valor durante a renderização."
+message: "useEffect, useLayoutEffect and useInsertionEffect are only allowed in src/shared/effects/**, including importing, renaming, destructuring or accessing them with brackets. Move the effect there and expose a specific hook, or derive the value during render."
 files:
   - src/**
 ignores:

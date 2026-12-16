@@ -1,4 +1,4 @@
-id: import-especificador-literal
+id: import-literal-specifier
 snapshots:
   const m = await import("./" + name);:
     labels:

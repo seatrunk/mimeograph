@@ -1,15 +1,15 @@
-id: string-sem-escape-hex-unicode
+id: string-no-hex-unicode-escape
 valid:
-  - "const a = 'linha\\n';"
-  - "const a = 'aba\\t';"
-  - "const a = 'aspas\\'';"
+  - "const a = 'line\\n';"
+  - "const a = 'tab\\t';"
+  - "const a = 'quote\\'';"
   - "const a = 'normal';"
   - "const a = `normal ${b}`;"
-  - "const a = 'barra\\\\';"
-  - "const a = \"aspas\\\"\";"
+  - "const a = 'backslash\\\\';"
+  - "const a = \"quote\\\"\";"
   - "const a = `\\${literal}`;"
-  - "const a = `preco: \\$${valor}`;"
-  - "const a = `\\\\x41${valor}`;"
+  - "const a = `price: \\$${value}`;"
+  - "const a = `\\\\x41${value}`;"
 invalid:
   - "const a = '..\\/example-a/x';"
   - "const a = '.\\\n./example-a/x';"

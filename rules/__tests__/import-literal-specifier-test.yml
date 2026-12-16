@@ -1,4 +1,4 @@
-id: import-especificador-literal
+id: import-literal-specifier
 valid:
   - 'const m = await import("./a.ts");'
   - 'const m = await import("#features/example-a");'

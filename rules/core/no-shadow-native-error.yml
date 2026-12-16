@@ -1,7 +1,7 @@
 id: no-shadow-native-error
 language: Tsx
 severity: error
-message: "Não declare, importe sem alias, desestruture, receba como parâmetro nem atribua com o nome de um erro nativo (Error, TypeError, RangeError, SyntaxError, ReferenceError, EvalError, URIError, AggregateError), nem de Promise ou globalThis, e não atribua a globalThis.Error e similares. A regra catch-propagacao-direta confia nesses nomes; use um nome próprio ou um alias (`import { Error as ApiError }`)."
+message: "Do not declare, import without alias, destructure, receive as a parameter or assign with the name of a native error (Error, TypeError, RangeError, SyntaxError, ReferenceError, EvalError, URIError, AggregateError), or of Promise or globalThis, and do not assign to globalThis.Error and the like. The catch-direct-propagation rule trusts these names; use your own name or an alias (`import { Error as ApiError }`)."
 files:
   - src/**
 rule:

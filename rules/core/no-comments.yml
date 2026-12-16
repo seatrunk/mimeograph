@@ -1,7 +1,7 @@
 id: no-comments
 language: Tsx
 severity: error
-message: 'Comentário proibido, inclusive shebang, em qualquer arquivo TypeScript ou JavaScript do repositório. Renomeie, extraia função ou escreva um teste que documente o comportamento. Única exceção permitida, a diretiva completa `/// <reference types="pacote" />` ou `/// <reference lib="nome" />`, sem caminho relativo.'
+message: 'Comments are forbidden, including shebang, in any TypeScript or JavaScript file in the repository. Rename, extract a function or write a test that documents the behavior. The only allowed exception is the complete directive `/// <reference types="package" />` or `/// <reference lib="name" />`, with no relative path.'
 rule:
   any:
     - kind: comment

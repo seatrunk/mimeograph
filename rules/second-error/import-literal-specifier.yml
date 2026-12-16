@@ -1,7 +1,7 @@
-id: import-especificador-literal
+id: import-literal-specifier
 language: Tsx
 severity: error
-message: "import() e require() só aceitam especificador como string literal entre aspas, sem template, concatenação ou variável, com qualquer número de argumentos, e require só pode ser chamado direto. createRequire, getBuiltinModule, mainModule, require por alias, module.require() e import.meta.resolve() (por ponto ou colchetes) ficam proibidos. As regras de fronteira só enxergam o texto do especificador; um valor calculado ou um caminho alternativo de carga as contorna."
+message: "import() and require() only accept the specifier as a string literal in quotes, with no template, concatenation or variable, with any number of arguments, and require can only be called directly. createRequire, getBuiltinModule, mainModule, require via alias, module.require() and import.meta.resolve() (by dot or brackets) are forbidden. The boundary rules only see the specifier text; a computed value or an alternative loading path bypasses them."
 files:
   - src/**
 rule:

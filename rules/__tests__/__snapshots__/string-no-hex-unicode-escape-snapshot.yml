@@ -1,4 +1,4 @@
-id: string-sem-escape-hex-unicode
+id: string-no-hex-unicode-escape
 snapshots:
   const a = '..\/example-a/x';:
     labels:

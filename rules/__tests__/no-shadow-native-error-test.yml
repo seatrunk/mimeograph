@@ -20,7 +20,7 @@ valid:
   - "on(window, 'resize', fn);"
   - "JSON.stringify(globalThis);"
   - "self[k] = 1;"
-  - "const { err = new Error('padrao') } = opts;"
+  - "const { err = new Error('default') } = opts;"
   - "const { p = Promise.resolve(1) } = opts;"
   - "const [x = new TypeError('a')] = arr;"
   - "function f({ e = new RangeError('x') }: Opts) { return e; }"

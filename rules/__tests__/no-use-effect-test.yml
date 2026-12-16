@@ -3,7 +3,7 @@ valid:
   - "const v = useMemo(() => 1, []);"
   - "const f = useEffectLike();"
   - "const e = useEffectEvent(() => 1);"
-  - "const s = 'usar efeito';"
+  - "const s = 'use effect';"
 invalid:
   - "useEffect(() => {}, []);"
   - "React.useEffect(() => {}, []);"
