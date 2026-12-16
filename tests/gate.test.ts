@@ -1095,6 +1095,24 @@ const srcBoundaryProbes: Probe[] = [
     "ast",
   ),
   file(
+    "import specifier with backslash-t escape",
+    "src/main.ts",
+    'import "./x\\t/../../lib/s.ts";\n',
+    "ast",
+  ),
+  file(
+    "import specifier with double backslash escape",
+    "src/main.ts",
+    'import ".\\\\..\\\\lib/s.ts";\n',
+    "ast",
+  ),
+  file(
+    "require specifier with double backslash escape",
+    "src/shared/p.ts",
+    'export const m = require("./a\\\\b.ts");\n',
+    "ast",
+  ),
+  file(
     "type-only import with dot-backslash escaping src",
     "src/probe.ts",
     'import type { S } from ".\\\\..\\\\lib/s.ts";\n\nexport type T = S;\n',

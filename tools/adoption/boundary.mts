@@ -132,7 +132,12 @@ function unquote(text: string): string {
 }
 
 function isRelativeSpecifier(specifier: string): boolean {
-  return /^\.\.?(?:$|[\\/])/.test(specifier);
+  return (
+    specifier === "." ||
+    specifier === ".." ||
+    specifier.startsWith("./") ||
+    specifier.startsWith("../")
+  );
 }
 
 function resolvesOutsideSrc(
@@ -140,9 +145,7 @@ function resolvesOutsideSrc(
   file: string,
   specifier: string,
 ): boolean {
-  const resolved = posix.normalize(
-    posix.join(posix.dirname(file), specifier.replaceAll("\\", "/")),
-  );
+  const resolved = posix.normalize(posix.join(posix.dirname(file), specifier));
   if (resolved !== "src" && !resolved.startsWith("src/")) {
     return true;
   }
@@ -305,6 +308,13 @@ export function scanBoundary(
   }
   for (const match of specifierMatches(cwd, entries.scriptFiles)) {
     const specifier = unquote(match.text);
+    if (specifier.includes("\\")) {
+      add(counts, match.file, "backslash-in-specifier");
+      diagnostics.push(
+        `${match.file}:${match.line + 1}: backslash-in-specifier: backslashes are not allowed in specifiers. Write the specifier without escapes or use #features/<name> or #shared/<file> for aliases.`,
+      );
+      continue;
+    }
     if (!isRelativeSpecifier(specifier)) {
       continue;
     }
