@@ -152,9 +152,7 @@ function resolvesOutsideSrc(
   }
   let urlPath: string;
   try {
-    urlPath = fileURLToPath(
-      new URL(specifier, pathToFileURL(join(cwd, file))),
-    );
+    urlPath = fileURLToPath(new URL(specifier, pathToFileURL(join(cwd, file))));
   } catch {
     return true;
   }
