@@ -31,7 +31,7 @@ Suppression comments are prohibited in both modes. In a git repository the check
 
 - One entry per file and rule id, with the number of violations the scan reports today. Counts, not line numbers, so the baseline does not break when unrelated code moves. A baselined file is by definition untouched, so its count is exact.
 - Keys are sorted and the file is written with two-space JSON, so it is stable under Prettier and diffs show only real changes.
-- Only ast-grep diagnostics with severity `error`, plus the boundary diagnostics, are counted in the baseline. Diagnostics with `severity: warning` or lower are printed but never block, in strict mode or in adoption mode; suppression comments, STALE and GROWTH can fail the gate without being baseline counts.
+- Only ast-grep diagnostics with severity `error`, plus the boundary diagnostics, are counted in the baseline. Diagnostics with `severity: warning` or lower are not counted and never block. Strict mode prints them; adoption mode prints them only for files reported as STRICT or NEW (at most 50). Suppression comments, STALE and GROWTH can fail the gate without being baseline counts.
 - Every count is a positive integer; an unknown key, version or shape is an error, not a pass.
 
 Commands:
