@@ -201,6 +201,7 @@ describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
     withRepo(legacy, (repo) => {
       adopted(repo);
       repo.write({
+        "src/legacy/a.ts": cleanA,
         "src/suppressed.ts": "// ast-grep-ignore\nexport const s = 1;\n",
       });
       const before = repo.read(baselineFile);
