@@ -39,3 +39,6 @@ invalid:
   - "const r = (0, require)('../a.ts');"
   - "const r = require.main.require('../a.ts');"
   - "const r = require.resolve('../a.ts');"
+  - 'export const m = require("/tmp/x.ts" as string);'
+  - 'export const m = await import("/tmp/x.ts" satisfies string);'
+  - 'export const m = await import("/tmp/x.ts"!);'
