@@ -125,4 +125,17 @@ describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
         "STRICT src/new-hash.ts: import-hash-specifier x1",
       );
     }));
+
+  test("a new file importing an absolute specifier is strict", () =>
+    withRepo(legacy, (repo) => {
+      adopted(repo);
+      repo.write({
+        "src/new.ts": 'import "/tmp/x.ts";\n',
+      });
+      const result = repo.adoption("scan");
+      expect(result.status).toBe(1);
+      expect(result.text).toContain("STRICT src/new.ts: absolute-specifier x1");
+      expect(result.text).toContain("src/new.ts:1: absolute-specifier");
+      expect(result.text).toContain("/tmp/x.ts");
+    }));
 });

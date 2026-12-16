@@ -79,45 +79,83 @@ function runGit(cwd: string, args: string[]): void {
   }
 }
 
+function createProbeDir(
+  files: Record<string, string>,
+  forceAdd: string[] = [],
+  symlinks: Record<string, string> = {},
+): string {
+  const base = process.env.RUNNER_TEMP ?? tmpdir();
+  const dir = mkdtempSync(join(base, "gate-"));
+  for (const entry of copied) {
+    cpSync(join(root, entry), join(dir, entry), { recursive: true });
+  }
+  symlinkSync(join(root, "node_modules"), join(dir, "node_modules"));
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), content);
+  }
+  for (const [path, target] of Object.entries(symlinks)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    symlinkSync(target, join(dir, path));
+  }
+  if (forceAdd.length > 0) {
+    runGit(dir, ["init", "-q"]);
+    runGit(dir, ["config", "user.email", "test@example.com"]);
+    runGit(dir, ["config", "user.name", "test"]);
+    runGit(dir, ["config", "commit.gpgsign", "false"]);
+    runGit(dir, ["add", "-f", "--", ...forceAdd]);
+    runGit(dir, ["commit", "-q", "-m", "probe"]);
+  }
+  return dir;
+}
+
+function probeEnv(dir: string): NodeJS.ProcessEnv {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !key.startsWith("VITEST")),
+  );
+  env.PATH = `${join(dir, "node_modules", ".bin")}:${process.env.PATH ?? ""}`;
+  env.NO_COLOR = "1";
+  return env;
+}
+
 async function runGate(
   files: Record<string, string>,
   forceAdd: string[] = [],
   symlinks: Record<string, string> = {},
 ): Promise<string | null> {
-  const base = process.env.RUNNER_TEMP ?? tmpdir();
-  const dir = mkdtempSync(join(base, "gate-"));
+  const dir = createProbeDir(files, forceAdd, symlinks);
   try {
-    for (const entry of copied) {
-      cpSync(join(root, entry), join(dir, entry), { recursive: true });
-    }
-    symlinkSync(join(root, "node_modules"), join(dir, "node_modules"));
-    for (const [path, content] of Object.entries(files)) {
-      mkdirSync(dirname(join(dir, path)), { recursive: true });
-      writeFileSync(join(dir, path), content);
-    }
-    for (const [path, target] of Object.entries(symlinks)) {
-      mkdirSync(dirname(join(dir, path)), { recursive: true });
-      symlinkSync(target, join(dir, path));
-    }
-    if (forceAdd.length > 0) {
-      runGit(dir, ["init", "-q"]);
-      runGit(dir, ["config", "user.email", "test@example.com"]);
-      runGit(dir, ["config", "user.name", "test"]);
-      runGit(dir, ["config", "commit.gpgsign", "false"]);
-      runGit(dir, ["add", "-f", "--", ...forceAdd]);
-      runGit(dir, ["commit", "-q", "-m", "probe"]);
-    }
-    const env = Object.fromEntries(
-      Object.entries(process.env).filter(([key]) => !key.startsWith("VITEST")),
-    );
-    env.PATH = `${join(dir, "node_modules", ".bin")}:${process.env.PATH ?? ""}`;
-    env.NO_COLOR = "1";
+    const env = probeEnv(dir);
     for (const step of gateSteps()) {
       if ((await runStep(step.command, dir, env)) !== 0) {
         return step.name;
       }
     }
     return null;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function runAst(files: Record<string, string>): {
+  status: number;
+  text: string;
+} {
+  const dir = createProbeDir(files);
+  try {
+    const step = gateSteps().find((item) => item.name === "ast");
+    if (step === undefined) {
+      throw new Error("missing ast script step");
+    }
+    const result = spawnSync("sh", ["-c", step.command], {
+      cwd: dir,
+      encoding: "utf8",
+      env: probeEnv(dir),
+    });
+    return {
+      status: result.status ?? 1,
+      text: `${result.stdout}${result.stderr}`,
+    };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -1083,6 +1121,36 @@ const srcBoundaryProbes: Probe[] = [
     "ast",
   ),
   file(
+    "absolute import from src root",
+    "src/main.ts",
+    'import "/tmp/x.ts";\n',
+    "ast",
+  ),
+  file(
+    "file URL import from src root",
+    "src/main.ts",
+    'import "file:///tmp/x.ts";\n',
+    "ast",
+  ),
+  file(
+    "data URL import from src root",
+    "src/main.ts",
+    'import "data:text/javascript,export default 1";\n',
+    "ast",
+  ),
+  file(
+    "https URL dynamic import from src root",
+    "src/main.ts",
+    'export const m = await import("https://example.com/x.js");\n',
+    "ast",
+  ),
+  file(
+    "node builtin import in shared passes ast",
+    "src/shared/probe.ts",
+    'import { readFileSync } from "node:fs";\n\nexport const probe = readFileSync;\n',
+    "knip",
+  ),
+  file(
     "relative import with nested parent segments outside src",
     "src/shared/probe.ts",
     'import { s } from "../../lib/s.ts";\n\nexport const probe = s;\n',
@@ -1342,6 +1410,55 @@ describe.concurrent("gate", () => {
       expect(await runGate({})).toBeNull();
     },
   );
+
+  test(
+    "node builtin import in shared passes the gate",
+    { timeout: 120_000 },
+    async () => {
+      expect(
+        await runGate({
+          "src/main.ts":
+            'import { describeDouble } from "#features/example-b";\nimport { probe } from "./shared/probe.ts";\n\nconsole.log(describeDouble(21), probe.name);\n',
+          "src/shared/probe.ts":
+            'import { readFileSync } from "node:fs";\n\nexport const probe = readFileSync;\n',
+        }),
+      ).toBeNull();
+    },
+  );
+
+  const specifierDiagnostics: [string, string, string, string][] = [
+    ["absolute", 'import "/tmp/x.ts";\n', "absolute-specifier", "/tmp/x.ts"],
+    [
+      "file URL",
+      'import "file:///tmp/x.ts";\n',
+      "url-specifier",
+      "file:///tmp/x.ts",
+    ],
+    [
+      "data URL",
+      'import "data:text/javascript,export default 1";\n',
+      "url-specifier",
+      "data:text/javascript,export default 1",
+    ],
+    [
+      "https URL",
+      'export const m = await import("https://example.com/x.js");\n',
+      "url-specifier",
+      "https://example.com/x.js",
+    ],
+  ];
+  for (const [name, source, rule, specifier] of specifierDiagnostics) {
+    test(
+      `${name} specifier fails ast with diagnostics`,
+      { timeout: 120_000 },
+      () => {
+        const result = runAst({ "src/main.ts": source });
+        expect(result.status).toBe(1);
+        expect(result.text).toContain(`src/main.ts:1: ${rule}`);
+        expect(result.text).toContain(specifier);
+      },
+    );
+  }
 
   for (const probe of probes) {
     test(

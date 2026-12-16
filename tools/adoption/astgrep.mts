@@ -271,6 +271,20 @@ export function showDiagnostics(cwd: string, files: string[]): void {
   }
 }
 
+export function showBoundaryDiagnostics(cwd: string, files: string[]): void {
+  if (files.length === 0) {
+    return;
+  }
+  const wanted = new Set(files);
+  const boundary = scanBoundary(cwd, "adoption");
+  for (const diagnostic of boundary.diagnostics) {
+    const separator = diagnostic.indexOf(":");
+    if (separator !== -1 && wanted.has(diagnostic.slice(0, separator))) {
+      process.stderr.write(`${diagnostic}\n`);
+    }
+  }
+}
+
 export function scanPassthrough(cwd: string): number {
   const boundary = scanBoundary(cwd, "strict");
   for (const diagnostic of boundary.diagnostics) {
