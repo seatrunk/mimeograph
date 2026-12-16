@@ -268,7 +268,7 @@ const catchEscapes: [string, string][] = [
     "return with e in a template string",
     "    return { ok: false, error: `${e}` };",
   ],
-  ["return com e.message", "    return { ok: false, error: e.message };"],
+  ["return with e.message", "    return { ok: false, error: e.message };"],
   ["throw console.error(e)", "    throw console.error(e);"],
   [
     "throw new Error with derived cause",
@@ -282,7 +282,7 @@ const catchEscapes: [string, string][] = [
 
 const catchLegit: [string, string][] = [
   ["logs and rethrows with throw e", "    console.error(e);\n    throw e;"],
-  ["throw new Error com cause: e", '    throw new Error("x", { cause: e });'],
+  ["throw new Error with cause: e", '    throw new Error("x", { cause: e });'],
   ["return with error: e", "    return { ok: false, error: e };"],
 ];
 
@@ -327,7 +327,7 @@ const catchAttacksMore: CatchAttack[] = [
 const catchControls: CatchAttack[] = [
   {
     name: "throw new Error with shorthand { cause }",
-    body: '    throw new Error("falhou", { cause });',
+    body: '    throw new Error("failed", { cause });',
     param: "cause",
     failsAt: "knip",
   },
@@ -511,7 +511,7 @@ const extraProbes: Probe[] = [
   file(
     "reference directive disguised as a comment",
     "scripts/probe.spec.ts",
-    "/// <reference comentario disfarcado\nexport const probe = 1;\n",
+    "/// <reference disguised comment\nexport const probe = 1;\n",
     "ast",
   ),
   file(
@@ -622,7 +622,7 @@ const loaderProbes: Probe[] = [
     "ast",
   ),
   file(
-    "useEffect em .js",
+    "useEffect in .js",
     "src/features/example-a/probe.js",
     'import { useEffect } from "react";\n\nuseEffect(() => {});\n',
     "ast",
@@ -726,7 +726,7 @@ const round5Probes: Probe[] = [
     "ast",
   ),
   file(
-    "useEffect via brackets com escape hexadecimal",
+    "useEffect via brackets with hexadecimal escape",
     "src/features/example-a/probe.ts",
     `${hookDeclaration}export const fx = React["use\\x45ffect"];\n`,
     "ast",
@@ -952,7 +952,7 @@ const probes: Probe[] = [
     failsAt,
   })),
   ...catchControls.map(({ name, body, failsAt, param }): Probe => ({
-    name: `catch legitimate: ${name}`,
+    name: `legitimate catch: ${name}`,
     files: { "src/shared/probe.ts": catchProbe(body, param) },
     failsAt,
   })),
