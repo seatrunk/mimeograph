@@ -1,0 +1,62 @@
+id: py-shared-boundaries
+snapshots:
+  "from app.features import example_a\n":
+    labels:
+      - source: "app.features"
+        style: primary
+        start: 5
+        end: 17
+      - source: "from app.features import example_a"
+        style: secondary
+        start: 0
+        end: 34
+  "from app.features.example_a import f\n":
+    labels:
+      - source: "app.features.example_a"
+        style: primary
+        start: 5
+        end: 27
+      - source: "from app.features.example_a import f"
+        style: secondary
+        start: 0
+        end: 36
+  "from app.features.example_a.core import f\n":
+    labels:
+      - source: "app.features.example_a.core"
+        style: primary
+        start: 5
+        end: 32
+      - source: "from app.features.example_a.core import f"
+        style: secondary
+        start: 0
+        end: 41
+  "from app.features.example_a.core import f as g\n":
+    labels:
+      - source: "app.features.example_a.core"
+        style: primary
+        start: 5
+        end: 32
+      - source: "from app.features.example_a.core import f as g"
+        style: secondary
+        start: 0
+        end: 46
+  "import app.features\n":
+    labels:
+      - source: "app.features"
+        style: primary
+        start: 7
+        end: 19
+      - source: "import app.features"
+        style: secondary
+        start: 0
+        end: 19
+  "import app.features.example_a\n":
+    labels:
+      - source: "app.features.example_a"
+        style: primary
+        start: 7
+        end: 29
+      - source: "import app.features.example_a"
+        style: secondary
+        start: 0
+        end: 29

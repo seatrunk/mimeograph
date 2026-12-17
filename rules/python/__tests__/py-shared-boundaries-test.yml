@@ -1,0 +1,14 @@
+id: py-shared-boundaries
+valid:
+  - "from app.shared import t\n"
+  - "from app.shared.example import t\n"
+  - "from .x import y\n"
+  - "from app.features_helper import t\n"
+  - "from app.feature import t\n"
+invalid:
+  - "from app.features import example_a\n"
+  - "from app.features.example_a import f\n"
+  - "from app.features.example_a.core import f\n"
+  - "from app.features.example_a.core import f as g\n"
+  - "import app.features\n"
+  - "import app.features.example_a\n"
