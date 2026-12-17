@@ -3,7 +3,7 @@ language: Python
 severity: error
 message: "Modules in `shared/` cannot import `features` or anything below it. Keep `shared/` independent of features and move feature imports to the composition root or to a feature module."
 files:
-  - "src/**/shared/**"
+  - "src/*/shared/**"
 rule:
   kind: dotted_name
   regex: '^[A-Za-z_][A-Za-z0-9_]*\.features(\.[A-Za-z_][A-Za-z0-9_]*)*$'
@@ -11,4 +11,5 @@ rule:
     any:
       - kind: import_from_statement
       - kind: import_statement
+      - kind: aliased_import
     stopBy: neighbor

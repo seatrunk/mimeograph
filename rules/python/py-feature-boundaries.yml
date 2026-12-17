@@ -15,4 +15,5 @@ rule:
             any:
               - kind: import_from_statement
               - kind: import_statement
+              - kind: aliased_import
             stopBy: neighbor
