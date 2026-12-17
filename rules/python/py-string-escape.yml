@@ -1,0 +1,11 @@
+id: py-string-escape
+language: Python
+severity: error
+message: "In non-raw Python string and bytes literals, accept only the escapes backslash-backslash, backslash-quote, backslash-n, backslash-r, backslash-t and a line continuation; raw literals are not parsed for escapes. Replace any other escape with readable text, a raw literal or one of the allowed escapes."
+files:
+  - "**/*.py"
+  - "**/*.pyi"
+rule:
+  kind: escape_sequence
+  not:
+    regex: '^\\(\\|''|"|n|r|t|\r?\n)$'

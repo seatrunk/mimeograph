@@ -1,0 +1,18 @@
+id: py-feature-boundaries
+language: Python
+severity: error
+message: "Use the layout `<sourceRoot>/<package>/features/<name>/` and `<sourceRoot>/<package>/shared/`. Import another feature only through its root module `<package>.features.<name>`, never an internal module below it. Inside a feature use relative imports with one dot only (`from .x import y`); two or more dots are forbidden in every file. Modules in `shared/` cannot import `features` or anything below it."
+files:
+  - "src/**"
+rule:
+  any:
+    - kind: import_prefix
+      regex: '^\.\.'
+    - kind: dotted_name
+      all:
+        - regex: '^[A-Za-z_][A-Za-z0-9_]*\.features($|(\.[A-Za-z_][A-Za-z0-9_]*){2,}$)'
+        - inside:
+            any:
+              - kind: import_from_statement
+              - kind: import_statement
+            stopBy: neighbor

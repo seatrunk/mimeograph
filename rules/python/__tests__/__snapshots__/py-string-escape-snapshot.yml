@@ -1,0 +1,74 @@
+id: py-string-escape
+snapshots:
+  "s = \"\\0\"\n":
+    labels:
+      - source: "\\0"
+        style: primary
+        start: 5
+        end: 7
+  "s = \"\\101\"\n":
+    labels:
+      - source: "\\101"
+        style: primary
+        start: 5
+        end: 9
+  "s = \"\\N{LATIN SMALL LETTER A}\"\n":
+    labels:
+      - source: "\\N{LATIN SMALL LETTER A}"
+        style: primary
+        start: 5
+        end: 29
+  "s = \"\\U00000041\"\n":
+    labels:
+      - source: "\\U00000041"
+        style: primary
+        start: 5
+        end: 15
+  "s = \"\\a\"\n":
+    labels:
+      - source: "\\a"
+        style: primary
+        start: 5
+        end: 7
+  "s = \"\\b\"\n":
+    labels:
+      - source: "\\b"
+        style: primary
+        start: 5
+        end: 7
+  "s = \"\\f\"\n":
+    labels:
+      - source: "\\f"
+        style: primary
+        start: 5
+        end: 7
+  "s = \"\\u0041\"\n":
+    labels:
+      - source: "\\u0041"
+        style: primary
+        start: 5
+        end: 11
+  "s = \"\\v\"\n":
+    labels:
+      - source: "\\v"
+        style: primary
+        start: 5
+        end: 7
+  "s = \"\\x41\"\n":
+    labels:
+      - source: "\\x41"
+        style: primary
+        start: 5
+        end: 9
+  "s = b\"\\x00\"\n":
+    labels:
+      - source: "\\x00"
+        style: primary
+        start: 6
+        end: 10
+  "s = f\"\\x41{y}\"\n":
+    labels:
+      - source: "\\x41"
+        style: primary
+        start: 6
+        end: 10

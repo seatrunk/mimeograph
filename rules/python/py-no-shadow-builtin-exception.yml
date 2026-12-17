@@ -1,0 +1,119 @@
+id: py-no-shadow-builtin-exception
+language: Python
+severity: error
+message: "Never bind a name that shadows a Python 3.13 built-in exception class. Class, function, variable, parameter, import alias, for target, with alias, except alias, global, nonlocal and type alias bindings all count. The catch-direct-propagation rule trusts these names; use your own name or an alias for the original exception."
+files:
+  - "**/*.py"
+  - "**/*.pyi"
+rule:
+  kind: identifier
+  regex: "^(ArithmeticError|AssertionError|AttributeError|BaseException|BaseExceptionGroup|BlockingIOError|BrokenPipeError|BufferError|BytesWarning|ChildProcessError|ConnectionAbortedError|ConnectionError|ConnectionRefusedError|ConnectionResetError|DeprecationWarning|EOFError|EncodingWarning|EnvironmentError|Exception|ExceptionGroup|FileExistsError|FileNotFoundError|FloatingPointError|FutureWarning|GeneratorExit|IOError|ImportError|ImportWarning|IndentationError|IndexError|InterruptedError|IsADirectoryError|KeyError|KeyboardInterrupt|LookupError|MemoryError|ModuleNotFoundError|NameError|NotADirectoryError|NotImplementedError|OSError|OverflowError|PendingDeprecationWarning|PermissionError|ProcessLookupError|PythonFinalizationError|RecursionError|ReferenceError|ResourceWarning|RuntimeError|RuntimeWarning|StopAsyncIteration|StopIteration|SyntaxError|SyntaxWarning|SystemError|SystemExit|TabError|TimeoutError|TypeError|UnboundLocalError|UnicodeDecodeError|UnicodeEncodeError|UnicodeError|UnicodeTranslateError|UnicodeWarning|UserWarning|ValueError|Warning|ZeroDivisionError|_IncompleteInputError)$"
+  any:
+    - inside:
+        kind: class_definition
+        field: name
+        stopBy: neighbor
+    - inside:
+        kind: function_definition
+        field: name
+        stopBy: neighbor
+    - inside:
+        kind: assignment
+        field: left
+        stopBy: neighbor
+    - inside:
+        kind: augmented_assignment
+        field: left
+        stopBy: neighbor
+    - inside:
+        kind: named_expression
+        field: name
+        stopBy: neighbor
+    - inside:
+        kind: aliased_import
+        field: alias
+        stopBy: neighbor
+    - inside:
+        kind: for_statement
+        field: left
+        stopBy: neighbor
+    - inside:
+        kind: for_in_clause
+        field: left
+        stopBy: neighbor
+    - inside:
+        kind: parameters
+        stopBy: neighbor
+    - inside:
+        kind: lambda_parameters
+        stopBy: neighbor
+    - inside:
+        kind: typed_parameter
+        stopBy: neighbor
+    - inside:
+        kind: default_parameter
+        field: name
+        stopBy: neighbor
+    - inside:
+        kind: typed_default_parameter
+        field: name
+        stopBy: neighbor
+    - inside:
+        kind: global_statement
+        stopBy: neighbor
+    - inside:
+        kind: nonlocal_statement
+        stopBy: neighbor
+    - inside:
+        kind: as_pattern_target
+        stopBy: end
+    - inside:
+        kind: as_pattern
+        field: alias
+        stopBy: neighbor
+    - inside:
+        kind: dotted_name
+        stopBy: neighbor
+        inside:
+          kind: import_from_statement
+          field: name
+          stopBy: neighbor
+    - all:
+        - inside:
+            kind: dotted_name
+            stopBy: neighbor
+            inside:
+              kind: import_statement
+              field: name
+              stopBy: neighbor
+        - nthChild: 1
+    - inside:
+        any:
+          - kind: list_splat_pattern
+          - kind: dictionary_splat_pattern
+        stopBy: neighbor
+        inside:
+          any:
+            - kind: parameters
+            - kind: lambda_parameters
+          stopBy: neighbor
+    - inside:
+        any:
+          - kind: pattern_list
+          - kind: list_pattern
+          - kind: tuple_pattern
+        stopBy: end
+        inside:
+          any:
+            - kind: assignment
+            - kind: for_statement
+            - kind: for_in_clause
+          field: left
+          stopBy: neighbor
+    - inside:
+        kind: type
+        stopBy: neighbor
+        inside:
+          kind: type_alias_statement
+          field: left
+          stopBy: neighbor

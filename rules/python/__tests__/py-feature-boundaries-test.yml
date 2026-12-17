@@ -1,0 +1,18 @@
+id: py-feature-boundaries
+valid:
+  - "from app.features.example_b import f\n"
+  - "import app.features.example_b\n"
+  - "from .x import y\n"
+  - "from . import y\n"
+  - "from app.shared import t\n"
+  - "from app.features.example_b import f as g\n"
+invalid:
+  - "from app.features.example_b.core import f\n"
+  - "from app.features.example_b.core import f as g\n"
+  - "import app.features.example_b.core\n"
+  - "from app.features import example_b\n"
+  - "import app.features\n"
+  - "from ..shared import t\n"
+  - "from ...shared import t\n"
+  - "from .. import t\n"
+  - "from app.features.example_b.core.sub import f\n"
