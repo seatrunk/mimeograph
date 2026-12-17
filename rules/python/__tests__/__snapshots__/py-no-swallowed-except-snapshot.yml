@@ -6,11 +6,27 @@ snapshots:
         style: primary
         start: 0
         end: 47
+      - source: "contextlib"
+        style: secondary
+        start: 5
+        end: 15
+      - source: "suppress"
+        style: secondary
+        start: 39
+        end: 47
   "from contextlib import suppress\n":
     labels:
       - source: "from contextlib import suppress"
         style: primary
         start: 0
+        end: 31
+      - source: "contextlib"
+        style: secondary
+        start: 5
+        end: 15
+      - source: "suppress"
+        style: secondary
+        start: 23
         end: 31
   "from contextlib import suppress as s\n":
     labels:
@@ -18,11 +34,27 @@ snapshots:
         style: primary
         start: 0
         end: 36
+      - source: "contextlib"
+        style: secondary
+        start: 5
+        end: 15
+      - source: "suppress"
+        style: secondary
+        start: 23
+        end: 31
   "import contextlib\nwith contextlib.suppress(ValueError):\n    pass\n":
     labels:
       - source: "contextlib.suppress"
         style: primary
         start: 23
+        end: 42
+      - source: "contextlib"
+        style: secondary
+        start: 23
+        end: 33
+      - source: "suppress"
+        style: secondary
+        start: 34
         end: 42
   "try:\n    f()\nexcept Exception:\n    pass\n":
     labels:

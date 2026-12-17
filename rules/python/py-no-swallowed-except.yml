@@ -41,18 +41,10 @@ utils:
           field: module_name
           kind: dotted_name
           regex: "^contextlib$"
-      - any:
-          - has:
-              field: name
-              kind: dotted_name
-              regex: "^suppress$"
-          - has:
-              field: name
-              kind: aliased_import
-              has:
-                field: name
-                kind: dotted_name
-                regex: "^suppress$"
+      - has:
+          stopBy: end
+          kind: dotted_name
+          regex: "^suppress$"
   suppress-attribute:
     kind: attribute
     all:
