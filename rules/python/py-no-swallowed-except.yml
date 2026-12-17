@@ -11,6 +11,7 @@ utils:
     all:
       - has:
           field: value
+          regex: '[\s\S]'
       - any:
           - has:
               kind: block
