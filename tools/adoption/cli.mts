@@ -2,11 +2,12 @@ import { init, scan, update } from "./core/adoption.mts";
 import { readConfig } from "./core/config.mts";
 import type { LanguagePack } from "./core/pack.mts";
 import { defaults, suppressionAdvice } from "./defaults.mts";
+import pythonPack from "./packs/python/index.mts";
 import typescriptPack from "./packs/typescript/index.mts";
 
 const usage = "usage: cli.mts scan | init | update";
 
-const availablePacks: readonly LanguagePack[] = [typescriptPack];
+const availablePacks: readonly LanguagePack[] = [typescriptPack, pythonPack];
 
 function loadPacks(ids: readonly string[]): LanguagePack[] {
   return ids.map((id) => {

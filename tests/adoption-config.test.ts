@@ -32,6 +32,41 @@ describe.concurrent("adoption configuration", { timeout: 120_000 }, () => {
       },
     ));
 
+  test("the python pack can be selected alone", () =>
+    withRepo(
+      {
+        "mimeograph.json": JSON.stringify({
+          version: 1,
+          sourceRoot: "src",
+          packs: ["python"],
+        }),
+        "src/clean.py": "x = 1\n",
+      },
+      (repo) => {
+        const result = repo.adoption("scan");
+        expect(result.status).toBe(0);
+        expect(result.text).not.toContain("mimeograph.json");
+      },
+    ));
+
+  test("typescript and python can be selected together", () =>
+    withRepo(
+      {
+        ...clean,
+        "mimeograph.json": JSON.stringify({
+          version: 1,
+          sourceRoot: "src",
+          packs: ["typescript", "python"],
+        }),
+        "src/clean.py": "x = 1\n",
+      },
+      (repo) => {
+        const result = repo.adoption("scan");
+        expect(result.status).toBe(0);
+        expect(result.text).not.toContain("mimeograph.json");
+      },
+    ));
+
   const invalid: [string, string, string][] = [
     [
       "an unknown key",
@@ -119,7 +154,7 @@ describe.concurrent("adoption configuration", { timeout: 120_000 }, () => {
       JSON.stringify({
         version: 1,
         sourceRoot: "src",
-        packs: ["python"],
+        packs: ["unknown-pack"],
       }),
       "packs",
     ],
