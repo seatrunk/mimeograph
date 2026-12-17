@@ -235,8 +235,8 @@ function mergeCounts(target: Counts, source: Counts): void {
 }
 
 export function scan(ctx: PackContext): ScanResult {
-  const boundary = scanBoundary(ctx);
   if (ctx.mode === "strict") {
+    const boundary = scanBoundary(ctx);
     return {
       counts: boundary.counts,
       diagnostics: boundary.diagnostics,
@@ -252,6 +252,7 @@ export function scan(ctx: PackContext): ScanResult {
       mergeCounts(counts, scanBatch(ctx, group));
     }
   }
+  const boundary = scanBoundary(ctx);
   mergeCounts(counts, boundary.counts);
   return {
     counts,
