@@ -77,7 +77,7 @@ function expectedBaseline(
     [`${root}/shared/node_modules`]: { "symlink-in-src": 1 },
     [`${root}/shared/use-feature.ts`]: { "shared-no-features": 1 },
     [`${root}/url.ts`]: { "url-specifier": 1 },
-    "tools/probe.ts": { "no-comments": 1 },
+    "outside/comment.ts": { "no-comments": 1 },
   };
 }
 
@@ -85,7 +85,7 @@ function addLinks(repo: TestRepo, root: string): void {
   repo.write({
     "outside/bad.ts": swallowedCatch,
     "outside/clean.ts": "export const outsideClean = 1;\n",
-    "tools/probe.ts": "// repo wide\nexport const probe = 1;\n",
+    "outside/comment.ts": "// repo wide\nexport const comment = 1;\n",
   });
   repo.link(`${root}/link.ts`, "../outside/clean.ts");
   repo.link(`${root}/shared/node_modules`, "../../outside");
