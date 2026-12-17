@@ -3,7 +3,9 @@ language: Python
 severity: error
 message: "Modules in `shared/` cannot import `features` or anything below it. Keep `shared/` independent of features and move feature imports to the composition root or to a feature module."
 files:
-  - "src/[!/]*/shared/**"
+  - "src/*/shared/**"
+ignores:
+  - "src/*/*/shared/**"
 rule:
   any:
     - kind: dotted_name
