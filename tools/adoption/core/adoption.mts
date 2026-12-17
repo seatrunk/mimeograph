@@ -103,7 +103,7 @@ function reportSuppressions(
 }
 
 function diagnosticMentionsFile(diagnostic: string, file: string): boolean {
-  return diagnostic.includes(`${file}:`);
+  return diagnostic.startsWith(`${file}:`);
 }
 
 function printProblemDiagnostics(
@@ -160,8 +160,18 @@ export async function scan(options: CommandOptions): Promise<number> {
     for (const diagnostic of result.diagnostics) {
       process.stderr.write(`${diagnostic}\n`);
     }
-    if (result.status !== 0) {
-      return result.status;
+    let status = result.status ?? 0;
+    for (const pack of options.packs) {
+      if (pack.passthrough === undefined) {
+        continue;
+      }
+      const packStatus = await pack.passthrough(ctx);
+      if (packStatus !== 0 && status === 0) {
+        status = packStatus;
+      }
+    }
+    if (status !== 0) {
+      return status;
     }
     return result.counts.size > 0 ? 1 : 0;
   }
@@ -193,6 +203,9 @@ export async function scan(options: CommandOptions): Promise<number> {
     .map((problem) => problem.file)
     .filter((file, index, all) => all.indexOf(file) === index)
     .slice(0, 50);
+  for (const pack of options.packs) {
+    await pack.showDiagnostics?.(ctx, problemFiles);
+  }
   printProblemDiagnostics(scanned.diagnostics, problemFiles);
   if (grown.length === 0 && problems.length === 0) {
     out("adoption: ok");

@@ -8,6 +8,7 @@ import type { PackContext } from "../../core/pack.mts";
 interface BoundaryResult {
   counts: Counts;
   diagnostics: string[];
+  links: string[];
 }
 
 interface Entries {
@@ -351,5 +352,5 @@ export function scanBoundary(ctx: PackContext): BoundaryResult {
     );
   }
   diagnostics.sort();
-  return { counts, diagnostics };
+  return { counts, diagnostics, links: entries.links };
 }

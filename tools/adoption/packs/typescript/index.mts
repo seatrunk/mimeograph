@@ -1,6 +1,8 @@
 import type { LanguagePack } from "../../core/pack.mts";
 import {
+  passthrough as passthroughAstgrep,
   scan as scanAstgrep,
+  showDiagnostics as showNativeDiagnostics,
   suppressions as findSuppressions,
 } from "./astgrep.mts";
 
@@ -13,7 +15,6 @@ const extensions = [
   ".jsx",
   ".mjs",
   ".cjs",
-  "",
 ];
 
 const ruleIds = [
@@ -41,6 +42,8 @@ const pack: LanguagePack = {
   scan: (ctx) => scanAstgrep(ctx),
   suppressions: (ctx) => findSuppressions(ctx),
   ruleIds: () => ruleIds,
+  passthrough: (ctx) => passthroughAstgrep(ctx),
+  showDiagnostics: (ctx, files) => showNativeDiagnostics(ctx, files),
 };
 
 export default pack;

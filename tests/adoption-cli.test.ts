@@ -1,6 +1,22 @@
 import { spawnSync } from "node:child_process";
+import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { adopted, baselineFile, legacy, withRepo } from "./adoption-repo.ts";
+
+function runAdoption(repo: {
+  dir: string;
+  env(extra: Record<string, string>): NodeJS.ProcessEnv;
+}): { status: number | null; stdout: string; stderr: string } {
+  return spawnSync(
+    "node",
+    [
+      "--disable-warning=ExperimentalWarning",
+      join(repo.dir, "tools/adoption/cli.mts"),
+      "scan",
+    ],
+    { cwd: repo.dir, encoding: "utf8", env: repo.env({}) },
+  );
+}
 
 describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
   test("without a baseline it is the plain strict scan", () =>
@@ -9,6 +25,16 @@ describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
       expect(result.status).toBe(1);
       expect(result.text).toContain("no-comments");
       expect(result.text).not.toContain("adoption:");
+    }));
+
+  test("strict mode passes native ast-grep diagnostics to stdout", () =>
+    withRepo(legacy, (repo) => {
+      const result = runAdoption(repo);
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain("error[no-comments]");
+      expect(result.stdout).toContain("┌─ src/legacy/a.ts:1:1");
+      expect(result.stderr).toContain("error(s) found in code.");
+      expect(result.stderr).not.toContain("┌─");
     }));
 
   test("without a baseline a clean repository passes", () =>
@@ -81,6 +107,19 @@ describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
       const committed = repo.adoption("scan");
       expect(committed.status).toBe(1);
       expect(committed.text).toContain("STRICT src/new.ts");
+    }));
+
+  test("adoption mode shows native ast-grep diagnostics on stdout", () =>
+    withRepo(legacy, (repo) => {
+      adopted(repo);
+      repo.write({ "src/new.ts": "// nope\nexport const n = 1;\n" });
+      const result = runAdoption(repo);
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain("STRICT src/new.ts: no-comments x1");
+      expect(result.stdout).toContain("error[no-comments]");
+      expect(result.stdout).toContain("┌─ src/new.ts:1:1");
+      expect(result.stderr).toContain("error(s) found in code.");
+      expect(result.stderr).not.toContain("┌─");
     }));
 
   test("a new clean file passes", () =>
@@ -181,6 +220,22 @@ describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
         expect(result.text).toContain(
           "STRICT src/legacy/import.ts: import-literal-specifier x1",
         );
+      },
+    ));
+
+  test("a diagnostic for another file that mentions a problem path is not printed", () =>
+    withRepo(
+      {
+        ...legacy,
+        "src/legacy/mention.ts": 'import "/src/other.ts:1";\n',
+      },
+      (repo) => {
+        adopted(repo);
+        repo.write({ "src/other.ts": "// nope\nexport const other = 1;\n" });
+        const result = repo.adoption("scan");
+        expect(result.status).toBe(1);
+        expect(result.text).toContain("STRICT src/other.ts: no-comments x1");
+        expect(result.text).not.toContain("src/legacy/mention.ts");
       },
     ));
 

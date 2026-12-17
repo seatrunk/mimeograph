@@ -15,6 +15,7 @@ export interface ScanResult {
   readonly counts: Counts;
   readonly diagnostics: readonly string[];
   readonly status?: number;
+  readonly uncheckedFiles?: readonly string[];
 }
 
 export interface LanguagePack {
@@ -25,6 +26,11 @@ export interface LanguagePack {
     ctx: PackContext,
   ): readonly string[] | Promise<readonly string[]>;
   ruleIds(): readonly string[];
+  passthrough?(ctx: PackContext): number | Promise<number>;
+  showDiagnostics?(
+    ctx: PackContext,
+    files: readonly string[],
+  ): void | Promise<void>;
 }
 
 export interface CollectedScan {
@@ -63,8 +69,11 @@ function validateFile(
 function validateScanResult(pack: LanguagePack, result: ScanResult): void {
   const extensions = declaredExtensions(pack);
   const rules = new Set(pack.ruleIds());
+  const unchecked = new Set(result.uncheckedFiles ?? []);
   for (const [file, rulesForFile] of result.counts) {
-    validateFile(pack, extensions, file, "file");
+    if (!unchecked.has(file)) {
+      validateFile(pack, extensions, file, "file");
+    }
     for (const rule of rulesForFile.keys()) {
       if (!rules.has(rule)) {
         throw new Error(

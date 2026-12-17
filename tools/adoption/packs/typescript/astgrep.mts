@@ -37,26 +37,9 @@ const walkArgs = [
 
 const batchSize = 200;
 
-interface ViolationEntry {
-  file: string;
-  ruleId: string;
-  severity?: unknown;
-  message?: unknown;
-  range?: unknown;
-  lines?: unknown;
-}
-
-interface BatchResult {
-  counts: Counts;
-  diagnostics: string[];
-  status: number;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isViolation(value: unknown): value is ViolationEntry {
+function isViolation(
+  value: unknown,
+): value is { file: string; ruleId: string; severity?: unknown } {
   return (
     typeof value === "object" &&
     value !== null &&
@@ -95,55 +78,7 @@ function normalizePath(path: string): string {
   return path.replace(/^\.\//, "");
 }
 
-function rangePosition(
-  value: unknown,
-  field: "start" | "end",
-  part: "line" | "column",
-  fallback: number,
-): number {
-  if (!isRecord(value)) {
-    return fallback;
-  }
-  const position = value[field];
-  if (!isRecord(position)) {
-    return fallback;
-  }
-  const number = position[part];
-  return typeof number === "number" ? number : fallback;
-}
-
-function formatDiagnostic(entry: ViolationEntry): string {
-  const file = normalizePath(entry.file);
-  const severity =
-    typeof entry.severity === "string" ? entry.severity : "error";
-  const message = typeof entry.message === "string" ? entry.message : "";
-  const line = rangePosition(entry.range, "start", "line", 0) + 1;
-  const column = rangePosition(entry.range, "start", "column", 0) + 1;
-  const endLine = rangePosition(entry.range, "end", "line", line - 1) + 1;
-  const endColumn = rangePosition(entry.range, "end", "column", column - 1) + 1;
-  const header = `${severity}[${entry.ruleId}]: ${message}`;
-  const location = `  ┌─ ${file}:${line}:${column}`;
-  const text = typeof entry.lines === "string" ? entry.lines : "";
-  if (text === "") {
-    return `${header}\n${location}`;
-  }
-  const firstLine = text.split("\n")[0] ?? "";
-  const start = Math.max(0, column - 1);
-  const rawWidth =
-    endLine === line ? endColumn - column : firstLine.length - start;
-  const width = Math.min(
-    Math.max(1, rawWidth),
-    Math.max(1, firstLine.length - start),
-  );
-  const pointer = `${" ".repeat(start)}${"^".repeat(width)}`;
-  return `${header}\n${location}\n  │\n${line} │ ${firstLine}\n  │ ${pointer}`;
-}
-
-function parseStream(
-  output: string,
-  counts: Counts,
-  diagnostics: string[],
-): void {
+function parseStream(output: string, counts: Counts): void {
   for (const line of output.split("\n")) {
     if (line.trim() === "") {
       continue;
@@ -155,7 +90,6 @@ function parseStream(
     if (entry.severity === undefined || entry.severity === "error") {
       add(counts, normalizePath(entry.file), entry.ruleId);
     }
-    diagnostics.push(formatDiagnostic(entry));
   }
 }
 
@@ -264,7 +198,7 @@ export async function suppressions(ctx: PackContext): Promise<string[]> {
   return [...found].sort();
 }
 
-function scanBatch(ctx: PackContext, files: string[] | null): BatchResult {
+function scanBatch(ctx: PackContext, files: string[] | null): Counts {
   const args = ["scan", "--json=stream", ...walkArgs];
   if (files !== null) {
     args.push(...files.map((file) => `./${file}`));
@@ -278,25 +212,16 @@ function scanBatch(ctx: PackContext, files: string[] | null): BatchResult {
     throw new Error("could not run ast-grep", { cause: result.error });
   }
   if (result.status !== 0 && result.status !== 1) {
-    if (ctx.mode === "strict") {
-      const stderr = result.stderr.trim();
-      return {
-        counts: new Map(),
-        diagnostics: stderr === "" ? [] : [stderr],
-        status: result.status ?? 1,
-      };
-    }
     throw new Error(`ast-grep scan failed: ${result.stderr.trim()}`);
   }
   const counts: Counts = new Map();
-  const diagnostics: string[] = [];
-  parseStream(result.stdout, counts, diagnostics);
-  if (ctx.mode !== "strict" && result.status === 1 && counts.size === 0) {
+  parseStream(result.stdout, counts);
+  if (result.status === 1 && counts.size === 0) {
     throw new Error(
       `ast-grep reported errors but no violations: ${result.stderr.trim()}`,
     );
   }
-  return { counts, diagnostics, status: result.status ?? 0 };
+  return counts;
 }
 
 function mergeCounts(target: Counts, source: Counts): void {
@@ -310,31 +235,78 @@ function mergeCounts(target: Counts, source: Counts): void {
 }
 
 export function scan(ctx: PackContext): ScanResult {
+  const boundary = scanBoundary(ctx);
+  if (ctx.mode === "strict") {
+    return {
+      counts: boundary.counts,
+      diagnostics: boundary.diagnostics,
+      uncheckedFiles: boundary.links,
+    };
+  }
   const files = sourceFiles(ctx);
   const counts: Counts = new Map();
-  const astDiagnostics: string[] = [];
-  let status = 0;
-  const collectBatch = (group: string[] | null): void => {
-    const result = scanBatch(ctx, group);
-    mergeCounts(counts, result.counts);
-    astDiagnostics.push(...result.diagnostics);
-    if (result.status !== 0 && status === 0) {
-      status = result.status;
-    }
-  };
-  const boundary = ctx.mode === "strict" ? scanBoundary(ctx) : null;
   if (files === null) {
-    collectBatch(null);
+    mergeCounts(counts, scanBatch(ctx, null));
   } else {
     for (const group of batch(files)) {
-      collectBatch(group);
+      mergeCounts(counts, scanBatch(ctx, group));
     }
   }
-  const scannedBoundary = boundary ?? scanBoundary(ctx);
-  mergeCounts(counts, scannedBoundary.counts);
-  const diagnostics =
-    ctx.mode === "strict"
-      ? [...scannedBoundary.diagnostics, ...astDiagnostics]
-      : [...astDiagnostics, ...scannedBoundary.diagnostics];
-  return { counts, diagnostics, status };
+  mergeCounts(counts, boundary.counts);
+  return {
+    counts,
+    diagnostics: boundary.diagnostics,
+    uncheckedFiles: boundary.links,
+  };
+}
+
+export function passthrough(ctx: PackContext): number {
+  const files = sourceFiles(ctx);
+  if (files === null) {
+    const result = spawnSync("ast-grep", ["scan", ...walkArgs], {
+      cwd: ctx.root,
+      stdio: "inherit",
+    });
+    if (result.error) {
+      throw new Error("could not run ast-grep", { cause: result.error });
+    }
+    return result.status ?? 1;
+  }
+  if (files.length === 0) {
+    return 0;
+  }
+  let status = 0;
+  for (const group of batch(files)) {
+    const result = spawnSync(
+      "ast-grep",
+      ["scan", ...walkArgs, ...group.map((file) => `./${file}`)],
+      {
+        cwd: ctx.root,
+        stdio: "inherit",
+      },
+    );
+    if (result.error) {
+      throw new Error("could not run ast-grep", { cause: result.error });
+    }
+    if (result.status !== 0 && status === 0) {
+      status = result.status ?? 1;
+    }
+  }
+  return status;
+}
+
+export function showDiagnostics(
+  ctx: PackContext,
+  files: readonly string[],
+): void {
+  if (files.length > 0) {
+    spawnSync(
+      "ast-grep",
+      ["scan", ...walkArgs, ...files.map((file) => `./${file}`)],
+      {
+        cwd: ctx.root,
+        stdio: "inherit",
+      },
+    );
+  }
 }
