@@ -18,6 +18,46 @@ snapshots:
         style: primary
         start: 5
         end: 7
+  "from app import (features)\n":
+    labels:
+      - source: "features"
+        style: primary
+        start: 17
+        end: 25
+      - source: "from app import (features)"
+        style: secondary
+        start: 0
+        end: 26
+  "from app import features\n":
+    labels:
+      - source: "features"
+        style: primary
+        start: 16
+        end: 24
+      - source: "from app import features"
+        style: secondary
+        start: 0
+        end: 24
+  "from app import features as ff\n":
+    labels:
+      - source: "features"
+        style: primary
+        start: 16
+        end: 24
+      - source: "features as ff"
+        style: secondary
+        start: 16
+        end: 30
+  "from app import shared, features\n":
+    labels:
+      - source: "features"
+        style: primary
+        start: 24
+        end: 32
+      - source: "from app import shared, features"
+        style: secondary
+        start: 0
+        end: 32
   "from app.features import example_b\n":
     labels:
       - source: "app.features"
