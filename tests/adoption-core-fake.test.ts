@@ -13,14 +13,10 @@ import fakePack from "./fixtures/packs/fake/index.mts";
 
 const baselineFile = "adoption/baseline.json";
 
-const coreUrl = new URL(
-  "../tools/adoption/core/adoption.mts",
-  import.meta.url,
-).href;
-const fakePackUrl = new URL(
-  "./fixtures/packs/fake/index.mts",
-  import.meta.url,
-).href;
+const coreUrl = new URL("../tools/adoption/core/adoption.mts", import.meta.url)
+  .href;
+const fakePackUrl = new URL("./fixtures/packs/fake/index.mts", import.meta.url)
+  .href;
 
 const runner = [
   `import { init, scan, update } from ${JSON.stringify(coreUrl)};`,
