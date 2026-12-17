@@ -3,6 +3,7 @@ import { createInterface } from "node:readline";
 import { add, type Counts } from "../../core/baseline.mts";
 import type { PackContext, ScanResult } from "../../core/pack.mts";
 import { scanBoundary } from "./boundary.mts";
+import { configArgs, withRuleConfig } from "./rules.mts";
 
 const walkArgs = [
   "--no-ignore",
@@ -198,8 +199,12 @@ export async function suppressions(ctx: PackContext): Promise<string[]> {
   return [...found].sort();
 }
 
-function scanBatch(ctx: PackContext, files: string[] | null): Counts {
-  const args = ["scan", "--json=stream", ...walkArgs];
+function scanBatch(
+  ctx: PackContext,
+  files: string[] | null,
+  config: string | null,
+): Counts {
+  const args = ["scan", "--json=stream", ...configArgs(config), ...walkArgs];
   if (files !== null) {
     args.push(...files.map((file) => `./${file}`));
   }
@@ -245,12 +250,16 @@ export function scan(ctx: PackContext): ScanResult {
   }
   const files = sourceFiles(ctx);
   const counts: Counts = new Map();
-  if (files === null) {
-    mergeCounts(counts, scanBatch(ctx, null));
-  } else {
-    for (const group of batch(files)) {
-      mergeCounts(counts, scanBatch(ctx, group));
-    }
+  if (files === null || files.length > 0) {
+    withRuleConfig(ctx, (config) => {
+      if (files === null) {
+        mergeCounts(counts, scanBatch(ctx, null, config));
+        return;
+      }
+      for (const group of batch(files)) {
+        mergeCounts(counts, scanBatch(ctx, group, config));
+      }
+    });
   }
   const boundary = scanBoundary(ctx);
   mergeCounts(counts, boundary.counts);
@@ -262,52 +271,71 @@ export function scan(ctx: PackContext): ScanResult {
 }
 
 export function passthrough(ctx: PackContext): number {
-  const files = sourceFiles(ctx);
-  if (files === null) {
-    const result = spawnSync("ast-grep", ["scan", ...walkArgs], {
-      cwd: ctx.root,
-      stdio: "inherit",
-    });
-    if (result.error) {
-      throw new Error("could not run ast-grep", { cause: result.error });
+  return withRuleConfig(ctx, (config) => {
+    const files = sourceFiles(ctx);
+    if (files === null) {
+      const result = spawnSync(
+        "ast-grep",
+        ["scan", ...configArgs(config), ...walkArgs],
+        {
+          cwd: ctx.root,
+          stdio: "inherit",
+        },
+      );
+      if (result.error) {
+        throw new Error("could not run ast-grep", { cause: result.error });
+      }
+      return result.status ?? 1;
     }
-    return result.status ?? 1;
-  }
-  if (files.length === 0) {
-    return 0;
-  }
-  let status = 0;
-  for (const group of batch(files)) {
-    const result = spawnSync(
-      "ast-grep",
-      ["scan", ...walkArgs, ...group.map((file) => `./${file}`)],
-      {
-        cwd: ctx.root,
-        stdio: "inherit",
-      },
-    );
-    if (result.error) {
-      throw new Error("could not run ast-grep", { cause: result.error });
+    if (files.length === 0) {
+      return 0;
     }
-    if (result.status !== 0 && status === 0) {
-      status = result.status ?? 1;
+    let status = 0;
+    for (const group of batch(files)) {
+      const result = spawnSync(
+        "ast-grep",
+        [
+          "scan",
+          ...configArgs(config),
+          ...walkArgs,
+          ...group.map((file) => `./${file}`),
+        ],
+        {
+          cwd: ctx.root,
+          stdio: "inherit",
+        },
+      );
+      if (result.error) {
+        throw new Error("could not run ast-grep", { cause: result.error });
+      }
+      if (result.status !== 0 && status === 0) {
+        status = result.status ?? 1;
+      }
     }
-  }
-  return status;
+    return status;
+  });
 }
 
 export function showDiagnostics(
   ctx: PackContext,
   files: readonly string[],
 ): void {
-  if (files.length > 0) {
+  if (files.length === 0) {
+    return;
+  }
+  withRuleConfig(ctx, (config) => {
     spawnSync(
       "ast-grep",
-      ["scan", ...walkArgs, ...files.map((file) => `./${file}`)],
+      [
+        "scan",
+        ...configArgs(config),
+        ...walkArgs,
+        ...files.map((file) => `./${file}`),
+      ],
       {
         cwd: ctx.root,
         stdio: "inherit",
       },
     );
-  }
+  });
 }
