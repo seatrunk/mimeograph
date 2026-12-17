@@ -1,0 +1,242 @@
+id: py-no-shadow-builtin-exception
+snapshots:
+  "(ValueError := 1)\n":
+    labels:
+      - source: "ValueError"
+        style: primary
+        start: 1
+        end: 11
+      - source: "ValueError := 1"
+        style: secondary
+        start: 1
+        end: 16
+  "TimeoutError = 1\n":
+    labels:
+      - source: "TimeoutError"
+        style: primary
+        start: 0
+        end: 12
+      - source: "TimeoutError = 1"
+        style: secondary
+        start: 0
+        end: 16
+  "a, TimeoutError = x\n":
+    labels:
+      - source: "TimeoutError"
+        style: primary
+        start: 3
+        end: 15
+      - source: "a, TimeoutError = x"
+        style: secondary
+        start: 0
+        end: 19
+      - source: "a, TimeoutError"
+        style: secondary
+        start: 0
+        end: 15
+  "async def KeyError():\n    pass\n":
+    labels:
+      - source: "KeyError"
+        style: primary
+        start: 10
+        end: 18
+      - source: "async def KeyError():\n    pass"
+        style: secondary
+        start: 0
+        end: 30
+  "class A:\n    ValueError = 1\n":
+    labels:
+      - source: "ValueError"
+        style: primary
+        start: 13
+        end: 23
+      - source: "ValueError = 1"
+        style: secondary
+        start: 13
+        end: 27
+  "class ValueError(Exception):\n    pass\n":
+    labels:
+      - source: "ValueError"
+        style: primary
+        start: 6
+        end: 16
+      - source: "class ValueError(Exception):\n    pass"
+        style: secondary
+        start: 0
+        end: 37
+  "def KeyError():\n    pass\n":
+    labels:
+      - source: "KeyError"
+        style: primary
+        start: 4
+        end: 12
+      - source: "def KeyError():\n    pass"
+        style: secondary
+        start: 0
+        end: 24
+  "def f():\n    global ValueError\n":
+    labels:
+      - source: "ValueError"
+        style: primary
+        start: 20
+        end: 30
+      - source: "global ValueError"
+        style: secondary
+        start: 13
+        end: 30
+  "def f(*ImportError):\n    pass\n":
+    labels:
+      - source: "ImportError"
+        style: primary
+        start: 7
+        end: 18
+      - source: "(*ImportError)"
+        style: secondary
+        start: 5
+        end: 19
+      - source: "*ImportError"
+        style: secondary
+        start: 6
+        end: 18
+  "def f(ImportError):\n    pass\n":
+    labels:
+      - source: "ImportError"
+        style: primary
+        start: 6
+        end: 17
+      - source: "(ImportError)"
+        style: secondary
+        start: 5
+        end: 18
+  "def f(ImportError: ValueError):\n    pass\n":
+    labels:
+      - source: "ImportError"
+        style: primary
+        start: 6
+        end: 17
+      - source: "ImportError: ValueError"
+        style: secondary
+        start: 6
+        end: 29
+  "def f(ImportError: int = 1):\n    pass\n":
+    labels:
+      - source: "ImportError"
+        style: primary
+        start: 6
+        end: 17
+      - source: "ImportError: int = 1"
+        style: secondary
+        start: 6
+        end: 26
+  "f = lambda ImportError: 1\n":
+    labels:
+      - source: "ImportError"
+        style: primary
+        start: 11
+        end: 22
+      - source: "ImportError"
+        style: secondary
+        start: 11
+        end: 22
+  "for TimeoutError in xs:\n    pass\n":
+    labels:
+      - source: "TimeoutError"
+        style: primary
+        start: 4
+        end: 16
+      - source: "for TimeoutError in xs:\n    pass"
+        style: secondary
+        start: 0
+        end: 32
+  "from x import OSError\n":
+    labels:
+      - source: "OSError"
+        style: primary
+        start: 14
+        end: 21
+      - source: "from x import OSError"
+        style: secondary
+        start: 0
+        end: 21
+      - source: "OSError"
+        style: secondary
+        start: 14
+        end: 21
+  "from x import y as OSError\n":
+    labels:
+      - source: "OSError"
+        style: primary
+        start: 19
+        end: 26
+      - source: "y as OSError"
+        style: secondary
+        start: 14
+        end: 26
+  "import OSError\n":
+    labels:
+      - source: "OSError"
+        style: primary
+        start: 7
+        end: 14
+      - source: "import OSError"
+        style: secondary
+        start: 0
+        end: 14
+      - source: "OSError"
+        style: secondary
+        start: 7
+        end: 14
+  "import x as OSError\n":
+    labels:
+      - source: "OSError"
+        style: primary
+        start: 12
+        end: 19
+      - source: "x as OSError"
+        style: secondary
+        start: 7
+        end: 19
+  "try:\n    f()\nexcept E as BaseException:\n    pass\n":
+    labels:
+      - source: "BaseException"
+        style: primary
+        start: 25
+        end: 38
+      - source: "BaseException"
+        style: secondary
+        start: 25
+        end: 38
+  "type TimeoutError = int\n":
+    labels:
+      - source: "TimeoutError"
+        style: primary
+        start: 5
+        end: 17
+      - source: "type TimeoutError = int"
+        style: secondary
+        start: 0
+        end: 23
+      - source: "TimeoutError"
+        style: secondary
+        start: 5
+        end: 17
+  "with x() as (OSError, ValueError):\n    pass\n":
+    labels:
+      - source: "OSError"
+        style: primary
+        start: 13
+        end: 20
+      - source: "(OSError, ValueError)"
+        style: secondary
+        start: 12
+        end: 33
+  "with x() as OSError:\n    pass\n":
+    labels:
+      - source: "OSError"
+        style: primary
+        start: 12
+        end: 19
+      - source: "OSError"
+        style: secondary
+        start: 12
+        end: 19
