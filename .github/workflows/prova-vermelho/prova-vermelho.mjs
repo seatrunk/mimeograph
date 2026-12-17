@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const root = process.cwd();
 
@@ -49,7 +50,7 @@ function parseArgs() {
   };
 }
 
-function exemption(labels, body) {
+export function exemption(labels, body) {
   const hasLabel = labels.includes("sem-vermelho");
   const lines = body.split(/\r?\n/);
   const line = lines.find((entry) => entry.startsWith("Sem vermelho:"));
@@ -67,6 +68,23 @@ function exemption(labels, body) {
   return { status: "none" };
 }
 
+export function parseNameStatus(output) {
+  const files = [];
+  for (const line of output.split("\n")) {
+    if (!line.trim()) {
+      continue;
+    }
+    const parts = line.split("\t");
+    const status = parts[0][0];
+    if (status === "R" || status === "C") {
+      files.push({ status, path: parts[2], oldPath: parts[1] });
+    } else {
+      files.push({ status, path: parts[1] });
+    }
+  }
+  return files;
+}
+
 function changedFiles(base, head) {
   const output = run([
     "diff",
@@ -76,24 +94,30 @@ function changedFiles(base, head) {
     head,
     "--",
   ]);
-  const files = [];
-  for (const line of output.split("\n")) {
-    if (!line.trim()) {
-      continue;
-    }
-    const parts = line.split("\t");
-    const status = parts[0][0];
-    const path = status === "R" || status === "C" ? parts[2] : parts[1];
-    files.push({ status, path });
-  }
-  return files;
+  return parseNameStatus(output);
 }
 
-function parseDiffLines(base, head, path, status) {
-  if (status === "A") {
-    return { all: true, lines: new Set() };
-  }
-  const output = run(["diff", "--unified=0", base, head, "--", path]);
+function isProductionPath(path) {
+  return (
+    path.startsWith("tools/") ||
+    path.startsWith("rules/") ||
+    path.startsWith("src/")
+  );
+}
+
+export function productionFiles(files) {
+  return files.filter(
+    (file) =>
+      isProductionPath(file.path) ||
+      (file.oldPath !== undefined && isProductionPath(file.oldPath)),
+  );
+}
+
+export function shouldRunProof(files) {
+  return productionFiles(files).length > 0;
+}
+
+export function parseHunks(output) {
   const lines = new Set();
   for (const line of output.split("\n")) {
     if (!line.startsWith("@@ ")) {
@@ -114,7 +138,15 @@ function parseDiffLines(base, head, path, status) {
       lines.add(newStart);
     }
   }
-  return { all: false, lines };
+  return lines;
+}
+
+function parseDiffLines(base, head, path, status) {
+  if (status === "A") {
+    return { all: true, lines: new Set() };
+  }
+  const output = run(["diff", "--unified=0", base, head, "--", path]);
+  return { all: false, lines: parseHunks(output) };
 }
 
 function tokenize(source) {
@@ -309,7 +341,7 @@ function matchingParen(tokens, openIndex) {
   return tokens.length - 1;
 }
 
-function parseTests(source) {
+export function parseTests(source) {
   const tokens = tokenize(source);
   const tests = [];
   for (let index = 0; index < tokens.length; index += 1) {
@@ -367,7 +399,7 @@ function parseTests(source) {
   return tests;
 }
 
-function isScoped(test, diff, status) {
+export function isScoped(test, diff, status) {
   if (diff.all || status === "A") {
     return true;
   }
@@ -388,37 +420,59 @@ function normalizePath(baseDir, path) {
   return relative(baseDir, resolve(baseDir, path)).split(sep).join("/");
 }
 
-function evaluate(results, baseDir, scopedByFile) {
+export function evaluate(results, baseDir, scopedByFile) {
   const byFile = new Map();
   for (const fileResult of results.testResults ?? []) {
     byFile.set(normalizePath(baseDir, fileResult.name), fileResult);
   }
   const passedOnBase = [];
+  const unmeasured = [];
+  const loadFailures = [];
+  let matched = 0;
+  let measuredScoped = 0;
+  let loadFailedTests = 0;
   for (const [file, tests] of scopedByFile) {
     const fileResult = byFile.get(file);
     if (!fileResult) {
+      for (const test of tests) {
+        unmeasured.push({ file, name: test.name });
+      }
       continue;
     }
     const assertions = fileResult.assertionResults ?? [];
     if (assertions.length === 0) {
+      if (fileResult.status === "failed") {
+        loadFailures.push({ file, count: tests.length });
+        loadFailedTests += tests.length;
+      } else {
+        for (const test of tests) {
+          unmeasured.push({ file, name: test.name });
+        }
+      }
       continue;
     }
     for (const test of tests) {
-      let matched;
+      let matchedAssertions;
       if (test.each) {
         const pattern = eachPattern(test.name);
-        matched = assertions.filter((assertion) =>
+        matchedAssertions = assertions.filter((assertion) =>
           pattern.test(assertion.title),
         );
       } else {
-        matched = assertions.filter(
+        matchedAssertions = assertions.filter(
           (assertion) =>
             assertion.title === test.name ||
             assertion.fullName === test.name ||
             (assertion.fullName ?? "").endsWith(` ${test.name}`),
         );
       }
-      for (const assertion of matched) {
+      if (matchedAssertions.length === 0) {
+        unmeasured.push({ file, name: test.name });
+        continue;
+      }
+      measuredScoped += 1;
+      matched += matchedAssertions.length;
+      for (const assertion of matchedAssertions) {
         if (assertion.status === "passed") {
           passedOnBase.push({
             file,
@@ -428,7 +482,15 @@ function evaluate(results, baseDir, scopedByFile) {
       }
     }
   }
-  return passedOnBase;
+  return {
+    passedOnBase,
+    unmeasured,
+    loadFailures,
+    matched,
+    measuredScoped,
+    loadFailedTests,
+    ok: passedOnBase.length === 0 && unmeasured.length === 0,
+  };
 }
 
 async function main() {
@@ -441,13 +503,7 @@ async function main() {
   ]);
   const base = run(["merge-base", `origin/${baseRef}`, headSha]).trim();
   const files = changedFiles(base, headSha);
-  const production = files.filter(
-    (file) =>
-      file.path.startsWith("tools/") ||
-      file.path.startsWith("rules/") ||
-      file.path.startsWith("src/"),
-  );
-  if (production.length === 0) {
+  if (!shouldRunProof(files)) {
     console.log("No production changes; proof skipped.");
     return;
   }
@@ -523,17 +579,36 @@ async function main() {
       );
     }
     const report = JSON.parse(readFileSync(reportPath, "utf8"));
-    const passedOnBase = evaluate(report, baseDir, scopedByFile);
+    const result = evaluate(report, baseDir, scopedByFile);
     const total = [...scopedByFile.values()].reduce(
       (sum, tests) => sum + tests.length,
       0,
     );
     console.log(`Scoped tests: ${total} across ${scopedByFile.size} file(s).`);
-    if (passedOnBase.length > 0) {
-      console.log("Tests that passed on the base:");
-      for (const entry of passedOnBase) {
+    console.log(
+      `Matched scoped tests on base: ${result.measuredScoped}/${total}; matched assertions: ${result.matched}.`,
+    );
+    for (const failure of result.loadFailures) {
+      console.log(
+        `Base load failure counts all scoped tests as failing: ${failure.file} (${failure.count} test(s)).`,
+      );
+    }
+    let failed = false;
+    if (result.unmeasured.length > 0) {
+      console.log("Scoped tests without a matching assertion on the base:");
+      for (const entry of result.unmeasured) {
         console.log(`- ${entry.file} :: ${entry.name}`);
       }
+      failed = true;
+    }
+    if (result.passedOnBase.length > 0) {
+      console.log("Tests that passed on the base:");
+      for (const entry of result.passedOnBase) {
+        console.log(`- ${entry.file} :: ${entry.name}`);
+      }
+      failed = true;
+    }
+    if (failed) {
       process.exitCode = 1;
       return;
     }
@@ -549,4 +624,9 @@ async function main() {
   }
 }
 
-await main();
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(resolve(process.argv[1])).href
+) {
+  await main();
+}
