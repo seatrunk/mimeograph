@@ -191,7 +191,7 @@ function tokenize(source) {
       const quote = char;
       let cursor = index + 1;
       let value = "";
-      let startLine = line;
+      const startLine = line;
       while (cursor < source.length) {
         const current = source[cursor];
         if (current === "\\") {
@@ -251,7 +251,7 @@ function tokenize(source) {
     ) {
       let cursor = index + 1;
       let inClass = false;
-      let startLine = line;
+      const startLine = line;
       while (cursor < source.length) {
         const current = source[cursor];
         if (current === "\\") {
@@ -442,8 +442,11 @@ async function main() {
   ]);
   const base = run(["merge-base", `origin/${baseRef}`, headSha]).trim();
   const files = changedFiles(base, headSha);
-  const production = files.filter((file) =>
-    /^(tools|rules|src)\//.test(file.path),
+  const production = files.filter(
+    (file) =>
+      file.path.startsWith("tools/") ||
+      file.path.startsWith("rules/") ||
+      file.path.startsWith("src/"),
   );
   if (production.length === 0) {
     console.log("No production changes; proof skipped.");
@@ -478,7 +481,9 @@ async function main() {
     console.log("No changed or new tests; proof passed.");
     return;
   }
-  const changedTests = files.filter((file) => /^tests\//.test(file.path));
+  const changedTests = files.filter((file) =>
+    file.path.startsWith("tests/"),
+  );
   const workRoot = mkdtempSync(join(tmpdir(), "prova-vermelho-"));
   const baseDir = join(workRoot, "base");
   try {
