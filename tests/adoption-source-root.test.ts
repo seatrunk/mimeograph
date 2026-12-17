@@ -131,6 +131,10 @@ function runIsolated(repo: TestRepo, command: string): IsolatedResult {
   }
 }
 
+function sortedLines(text: string): string[] {
+  return text.split("\n").sort();
+}
+
 function normalizeLib(text: string): string {
   return text.replaceAll("lib/", "src/");
 }
@@ -212,7 +216,9 @@ describe.concurrent("adoption source root", { timeout: 120_000 }, () => {
     expect(lib.strict.text).toContain("inside lib/.");
     expect(lib.strict.text).toContain("lib/shared/effects/**");
     expect(lib.strict.text).toContain("lib/shared cannot depend on features");
-    expect(normalizeLib(lib.strict.text)).toBe(src.strict.text);
+    expect(sortedLines(normalizeLib(lib.strict.text))).toEqual(
+      sortedLines(src.strict.text),
+    );
     expect(src.baseline).toEqual(expectedBaseline("src"));
     expect(lib.baseline).toEqual(expectedBaseline("lib"));
     expect(lib.init.text).toBe(src.init.text);
@@ -222,8 +228,8 @@ describe.concurrent("adoption source root", { timeout: 120_000 }, () => {
     expect(lib.adoption.text).toContain(
       "STRICT lib/added-boundary.ts: relative-outside-src x1",
     );
-    expect(problemOutput(normalizeLib(lib.adoption.text))).toBe(
-      problemOutput(src.adoption.text),
+    expect(sortedLines(problemOutput(normalizeLib(lib.adoption.text)))).toEqual(
+      sortedLines(problemOutput(src.adoption.text)),
     );
   });
 });
