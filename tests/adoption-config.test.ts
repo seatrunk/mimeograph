@@ -123,16 +123,8 @@ describe.concurrent("adoption configuration", { timeout: 120_000 }, () => {
       }),
       "packs",
     ],
-    [
-      "invalid JSON",
-      "{",
-      "valid JSON",
-    ],
-    [
-      "a non-object JSON value",
-      "[]",
-      "JSON object",
-    ],
+    ["invalid JSON", "{", "valid JSON"],
+    ["a non-object JSON value", "[]", "JSON object"],
   ];
 
   test.each(invalid)(

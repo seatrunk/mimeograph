@@ -48,9 +48,7 @@ function validateSourceRoot(
   }
   const value = data.sourceRoot;
   if (typeof value !== "string" || value === "") {
-    throw configError(
-      '"sourceRoot" must be a single relative POSIX directory',
-    );
+    throw configError('"sourceRoot" must be a single relative POSIX directory');
   }
   if (
     value.startsWith("/") ||
@@ -76,9 +74,7 @@ function validateSourceRoot(
       throw configError(`"sourceRoot" directory "${value}" does not exist`);
     }
     if (info.isSymbolicLink()) {
-      throw configError(
-        `"sourceRoot" "${value}" must not be a symbolic link`,
-      );
+      throw configError(`"sourceRoot" "${value}" must not be a symbolic link`);
     }
     if (!info.isDirectory()) {
       throw configError(`"sourceRoot" "${value}" must be a directory`);
