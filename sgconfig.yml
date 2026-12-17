@@ -1,7 +1,10 @@
 ruleDirs:
   - rules/core
   - rules/second-error
-  - rules/python
+  - rules/python/py-no-comments.yml
+  - rules/python/py-no-docstrings.yml
+  - rules/python/py-no-swallowed-except.yml
+  - rules/python/py-import-literal.yml
 utilDirs:
   - rules/utils
 testConfigs:
