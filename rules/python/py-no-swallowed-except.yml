@@ -7,8 +7,10 @@ files:
   - "**/*.pyi"
 utils:
   allowed-except:
-    kind: except_clause
     all:
+      - any:
+          - kind: except_clause
+          - kind: except_group_clause
       - has:
           field: value
           regex: '[\s\S]'
@@ -58,7 +60,9 @@ utils:
           regex: "^suppress$"
 rule:
   any:
-    - kind: except_clause
+    - any:
+        - kind: except_clause
+        - kind: except_group_clause
       not:
         matches: allowed-except
     - matches: contextlib-import

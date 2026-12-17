@@ -21,3 +21,5 @@ invalid:
   - "try:\n    f()\nexcept ValueError as e:\n    if cond:\n        raise\n"
   - "try:\n    f()\nexcept ValueError:\n    return e\n"
   - "try:\n    f()\nexcept ValueError as e:\n    return\n"
+  - "try:\n    f()\nexcept* ValueError:\n    pass\n"
+  - "try:\n    f()\nexcept* ValueError as e:\n    log(e)\n"
