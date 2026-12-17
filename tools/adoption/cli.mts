@@ -1,4 +1,5 @@
 import { init, scan, update } from "./core/adoption.mts";
+import { readConfig } from "./core/config.mts";
 import type { LanguagePack } from "./core/pack.mts";
 import { defaults, suppressionAdvice } from "./defaults.mts";
 import typescriptPack from "./packs/typescript/index.mts";
@@ -21,28 +22,33 @@ function out(line: string): void {
   process.stdout.write(`${line}\n`);
 }
 
-const config = {
-  sourceRoot: defaults.sourceRoot,
-  suppressionAdvice,
-};
-
 async function main(
   args: string[],
   env: Record<string, string | undefined>,
 ): Promise<number> {
   const command = args[0];
-  const packs = loadPacks(defaults.packs);
+  if (command !== "scan" && command !== "init" && command !== "update") {
+    out(usage);
+    return 2;
+  }
+  const cwd = process.cwd();
+  const repositoryConfig = readConfig({
+    root: cwd,
+    availablePacks: availablePacks.map((pack) => pack.id),
+    defaults,
+  });
+  const packs = loadPacks(repositoryConfig.packs);
+  const config = {
+    sourceRoot: repositoryConfig.sourceRoot,
+    suppressionAdvice,
+  };
   if (command === "scan") {
-    return await scan({ cwd: process.cwd(), env, config, packs });
+    return await scan({ cwd, env, config, packs });
   }
   if (command === "init") {
-    return await init({ cwd: process.cwd(), env, config, packs });
+    return await init({ cwd, env, config, packs });
   }
-  if (command === "update") {
-    return await update({ cwd: process.cwd(), env, config, packs });
-  }
-  out(usage);
-  return 2;
+  return await update({ cwd, env, config, packs });
 }
 
 try {
