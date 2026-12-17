@@ -1,10 +1,15 @@
 ruleDirs:
   - rules/core
   - rules/second-error
+  - rules/python/py-no-comments.yml
+  - rules/python/py-no-docstrings.yml
+  - rules/python/py-no-swallowed-except.yml
+  - rules/python/py-import-literal.yml
 utilDirs:
   - rules/utils
 testConfigs:
   - testDir: rules/__tests__
+  - testDir: rules/python/__tests__
 languageGlobs:
   tsx:
     - "*.ts"
@@ -14,3 +19,6 @@ languageGlobs:
     - "*.mjs"
     - "*.cjs"
     - "*.jsx"
+  python:
+    - "*.py"
+    - "*.pyi"

@@ -1,0 +1,13 @@
+id: py-no-docstrings
+language: Python
+severity: error
+message: "A statement cannot be only a string literal, including module, class and function docstrings and loose strings; plain, concatenated, f-string and bytes literals are all forbidden. Keep only executable statements in the body and let a test or a clear name document the behavior."
+files:
+  - "**/*.py"
+  - "**/*.pyi"
+rule:
+  kind: expression_statement
+  has:
+    any:
+      - kind: string
+      - kind: concatenated_string

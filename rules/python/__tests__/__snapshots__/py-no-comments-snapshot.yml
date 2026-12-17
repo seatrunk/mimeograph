@@ -1,0 +1,74 @@
+id: py-no-comments
+snapshots:
+  "# ! not shebang\n":
+    labels:
+      - source: "# ! not shebang"
+        style: primary
+        start: 0
+        end: 15
+  "# ast-grep-ignore\n":
+    labels:
+      - source: "# ast-grep-ignore"
+        style: primary
+        start: 0
+        end: 17
+  "# coding: latin-1\n":
+    labels:
+      - source: "# coding: latin-1"
+        style: primary
+        start: 0
+        end: 17
+  "# fmt: off\n":
+    labels:
+      - source: "# fmt: off"
+        style: primary
+        start: 0
+        end: 10
+  "# pragma: no cover\n":
+    labels:
+      - source: "# pragma: no cover"
+        style: primary
+        start: 0
+        end: 18
+  "# pyright: strict\n":
+    labels:
+      - source: "# pyright: strict"
+        style: primary
+        start: 0
+        end: 17
+  "#!/usr/bin/env python3\n# -*- coding: utf-8 -*-\n# third line\n":
+    labels:
+      - source: "# third line"
+        style: primary
+        start: 47
+        end: 59
+  "x = 1\n#!/usr/bin/env python3\n":
+    labels:
+      - source: "#!/usr/bin/env python3"
+        style: primary
+        start: 6
+        end: 28
+  "x = 1\ny = 2\n# comment on line 3\n":
+    labels:
+      - source: "# comment on line 3"
+        style: primary
+        start: 12
+        end: 31
+  "x = 1  # noqa\n":
+    labels:
+      - source: "# noqa"
+        style: primary
+        start: 7
+        end: 13
+  "x = 1  #! inline\n":
+    labels:
+      - source: "#! inline"
+        style: primary
+        start: 7
+        end: 16
+  "x = f()  # type: ignore\n":
+    labels:
+      - source: "# type: ignore"
+        style: primary
+        start: 9
+        end: 23

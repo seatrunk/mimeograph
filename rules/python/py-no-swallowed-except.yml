@@ -1,0 +1,65 @@
+id: py-no-swallowed-except
+language: Python
+severity: error
+message: "A typed `except` or `except*` block is accepted only when the block directly contains `raise` in any form or `return e` for the name bound by `as e`. Catch a specific exception and propagate it instead of swallowing it; do not write bare `except:` or use `contextlib.suppress` (including `from contextlib import suppress`)."
+files:
+  - "**/*.py"
+  - "**/*.pyi"
+utils:
+  allowed-except:
+    kind: except_clause
+    all:
+      - has:
+          field: value
+          regex: '[\s\S]'
+      - any:
+          - has:
+              kind: block
+              has:
+                kind: raise_statement
+          - all:
+              - has:
+                  field: value
+                  kind: as_pattern
+                  has:
+                    field: alias
+                    kind: as_pattern_target
+                    has:
+                      kind: identifier
+                      pattern: $ERR
+              - has:
+                  kind: block
+                  has:
+                    kind: return_statement
+                    has:
+                      kind: identifier
+                      pattern: $ERR
+  contextlib-import:
+    kind: import_from_statement
+    all:
+      - has:
+          field: module_name
+          kind: dotted_name
+          regex: "^contextlib$"
+      - has:
+          stopBy: end
+          kind: dotted_name
+          regex: "^suppress$"
+  suppress-attribute:
+    kind: attribute
+    all:
+      - has:
+          field: object
+          kind: identifier
+          regex: "^contextlib$"
+      - has:
+          field: attribute
+          kind: identifier
+          regex: "^suppress$"
+rule:
+  any:
+    - kind: except_clause
+      not:
+        matches: allowed-except
+    - matches: contextlib-import
+    - matches: suppress-attribute

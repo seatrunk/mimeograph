@@ -1,0 +1,16 @@
+id: py-no-docstrings
+valid:
+  - "x = 1\n"
+  - "def f():\n    x = 1\n    return x\n"
+  - "s = \"not loose\"\n"
+  - "x = 1\n\"a\" + \"b\"\n"
+  - "x = (\"a\")\n"
+invalid:
+  - "\"\"\"module doc\"\"\"\nx = 1\n"
+  - "class A:\n    \"\"\"class doc\"\"\"\n"
+  - "def f():\n    \"\"\"def doc\"\"\"\n    return 1\n"
+  - "async def f():\n    \"\"\"async doc\"\"\"\n    return 1\n"
+  - "def f():\n    x = 1\n    \"loose\"\n    return x\n"
+  - "def f():\n    \"first\" \"second\"\n"
+  - "def f():\n    f\"loose {x}\"\n"
+  - "def f():\n    b\"loose\"\n"
