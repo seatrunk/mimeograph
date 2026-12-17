@@ -249,7 +249,7 @@ It must end with `b1-done`. Any other line:
 - `not-a-repo-root`, `no-package-json`, `other-package-manager:...`: stop, change nothing, tell the human that this repository is not supported yet (path B needs a Node project with `package.json`, pnpm, and the directory being the git root).
 - `no-commits`: this is a new project, not an existing one. Tell the human and go back to step 1 with path A.
 - `dirty-tree`: stop and ask the human to commit or stash their work. Do not do it for them.
-- `no-src-root`: stop, change nothing and explain to the human that `$TARGET/src` is not a directory: the catch, boundary, import, escape and `useEffect` rules only apply to files under `src/**` at the repository root. If the human moves the code into `src/` and commits, run step B1 again; do not move files for them.
+- `no-src-root`: explain to the human that `$TARGET/src` is not a directory: the catch, boundary, import, escape and `useEffect` rules apply under the source root, which defaults to `src/` at the repository root. Ask the human "Em que pasta fica o código-fonte?"; if the answer is another existing directory, stop, do not move files, and continue with the optional step B3a. If the human moves the code into `src/` and commits, run step B1 again; do not move files for them.
 - `exists:pnpm-workspace.yaml`: allowed, step B4 handles it.
 - `exists:` of `sgconfig.yml`, `rules`, `tools/adoption` or `adoption`: if `sgconfig.yml`, `rules/core/no-comments.yml`, `tools/adoption/cli.mts` all exist, this is a previous run of this guide: skip B3 and continue at B4 (each later step has a **Skip if**). Otherwise those names belong to the repository: stop and ask the human.
 
@@ -258,10 +258,12 @@ It must end with `b1-done`. Any other line:
 **Skip if** `git -C "$TARGET" branch --show-current` already prints `chore/mimeograph-adoption`.
 
 ```sh
-git -C "$TARGET" switch -c chore/mimeograph-adoption
+: "${TARGET:?TARGET is not set: ask the human}" \
+  && if [ -e "$TARGET/mimeograph.json" ]; then echo "refused: $TARGET/mimeograph.json already exists: ask the human before touching it" >&2; false; fi \
+  && git -C "$TARGET" switch -c chore/mimeograph-adoption
 ```
 
-If the branch name is taken, stop and ask the human for another one.
+If it prints `refused: ... already exists`, stop and ask the human: a `mimeograph.json` from before the adoption is not overwritten. If the branch name is taken, stop and ask the human for another name.
 
 Check: `git -C "$TARGET" branch --show-current` prints the new branch name.
 
@@ -284,6 +286,22 @@ test -z "$(git -C "$TARGET" status --porcelain | grep -v -e '^?? sgconfig.yml$' 
 ```
 
 The first prints `ok`. The second prints `only-new-paths` and exits 0: the only changes are the new paths. If it prints nothing, something else changed: stop and tell the human.
+
+### Step B3a. Optional: configure `mimeograph.json`
+
+**Skip if** the code lives in `$TARGET/src` or `$TARGET/mimeograph.json` already exists.
+
+Only do this step when step B1 printed `no-src-root` or the human says the code is not under `src/`. Ask the human: "Em que pasta fica o código-fonte?" Use the folder they name as `SOURCE_ROOT`: a single relative POSIX path that exists as a directory at the repository root, without `..`, a leading or trailing slash, and not a symlink. Create `$TARGET/mimeograph.json` with that folder as `sourceRoot`:
+
+```json
+{
+  "version": 1,
+  "sourceRoot": "lib",
+  "packs": ["typescript"]
+}
+```
+
+Replace `lib` with the answer. Do not change any other file in this step. If the repository uses `#features/*` or `#shared/*` imports, tell the human those aliases in `package.json` must point at the configured folder (for example `"#features/*": "./lib/features/*/index.ts"` and `"#shared/*": "./lib/shared/*"`); do not edit `package.json` for them without asking the human first.
 
 ### Step B4. Add the dependency and the scripts
 
@@ -325,7 +343,7 @@ cd "${TARGET:?TARGET is not set}" && test -x node_modules/.bin/ast-grep && node 
 git -C "$TARGET" status --porcelain
 ```
 
-The first prints the five scripts. The second lists only: `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml` (new or edited), `sgconfig.yml`, `rules/`, `tools/adoption/`. Anything else, stop and tell the human.
+The first prints the five scripts. The second lists only: `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml` (new or edited), `sgconfig.yml`, `rules/`, `tools/adoption/`, and `mimeograph.json` if step B3a created it. Anything else, stop and tell the human.
 
 ### Step B5. Record the baseline
 
@@ -388,7 +406,7 @@ Mimeograph adopted in <TARGET> on branch chore/mimeograph-adoption.
 - pnpm ast: ok (exit 0); the probe with a comment in a new file failed as STRICT and was removed
 - your own checks: <pnpm check result, or "no check script before">
 - git: nothing staged, nothing committed, nothing pushed, no remote
-- changed: new sgconfig.yml, rules/, tools/adoption/, adoption/baseline.json, pnpm-workspace.yaml (if created); edited package.json, pnpm-lock.yaml
+- changed: new sgconfig.yml, rules/, tools/adoption/, adoption/baseline.json, pnpm-workspace.yaml (if created), mimeograph.json (if step B3a created it); edited package.json, pnpm-lock.yaml
 - CI: not touched. It needs Node 24 or newer, actions/checkout with fetch-depth: 0, and pnpm check (or pnpm ast && pnpm ast:test)
 - needs you: review the diff, commit on the branch, open the PR, change CI, protect rules/, sgconfig.yml, tools/adoption/ and adoption/ with CODEOWNERS and branch protection
 ```
