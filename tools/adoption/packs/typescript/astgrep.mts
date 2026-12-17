@@ -1,8 +1,8 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createInterface } from "node:readline";
-import { add, type Counts } from "./baseline.mts";
+import { add, type Counts } from "../../core/baseline.mts";
+import type { PackContext, ScanResult } from "../../core/pack.mts";
 import { scanBoundary } from "./boundary.mts";
-import { listFiles } from "./git.mts";
 
 const walkArgs = [
   "--no-ignore",
@@ -93,12 +93,11 @@ function parseStream(output: string, counts: Counts): void {
   }
 }
 
-function sourceFiles(cwd: string): string[] | null {
-  const files = listFiles(cwd);
-  if (files === null) {
+function sourceFiles(ctx: PackContext): string[] | null {
+  if (ctx.files === null) {
     return null;
   }
-  return files.filter(isScriptPath);
+  return ctx.files.filter(isScriptPath);
 }
 
 function batch<T>(items: T[]): T[][] {
@@ -181,39 +180,31 @@ function querySuppressions(
   });
 }
 
-export async function suppressionFiles(cwd: string): Promise<string[]> {
-  const files = sourceFiles(cwd);
+export async function suppressions(ctx: PackContext): Promise<string[]> {
+  const files = sourceFiles(ctx);
   if (files !== null && files.length === 0) {
     return [];
   }
   const found = new Set<string>();
   for (const kind of ["comment", "html_comment"]) {
     if (files === null) {
-      await querySuppressions(cwd, kind, null, found);
+      await querySuppressions(ctx.root, kind, null, found);
     } else {
       for (const group of batch(files)) {
-        await querySuppressions(cwd, kind, group, found);
+        await querySuppressions(ctx.root, kind, group, found);
       }
     }
   }
   return [...found].sort();
 }
 
-export function reportSuppressions(files: string[]): void {
-  for (const file of files) {
-    process.stderr.write(
-      `${file}: suppression is prohibited: remove the ast-grep-ignore comment and fix the rule violation.\n`,
-    );
-  }
-}
-
-function scanBatch(cwd: string, files: string[] | null): Counts {
+function scanBatch(ctx: PackContext, files: string[] | null): Counts {
   const args = ["scan", "--json=stream", ...walkArgs];
   if (files !== null) {
     args.push(...files.map((file) => `./${file}`));
   }
   const result = spawnSync("ast-grep", args, {
-    cwd,
+    cwd: ctx.root,
     encoding: "utf8",
     maxBuffer: 1024 * 1024 * 1024,
   });
@@ -243,68 +234,47 @@ function mergeCounts(target: Counts, source: Counts): void {
   }
 }
 
-export function scanCounts(cwd: string): Counts {
-  const files = sourceFiles(cwd);
+export function scan(ctx: PackContext): ScanResult {
+  if (ctx.mode === "strict") {
+    const boundary = scanBoundary(ctx);
+    return {
+      counts: boundary.counts,
+      diagnostics: boundary.diagnostics,
+      uncheckedFiles: boundary.links,
+    };
+  }
+  const files = sourceFiles(ctx);
   const counts: Counts = new Map();
   if (files === null) {
-    mergeCounts(counts, scanBatch(cwd, null));
+    mergeCounts(counts, scanBatch(ctx, null));
   } else {
     for (const group of batch(files)) {
-      mergeCounts(counts, scanBatch(cwd, group));
+      mergeCounts(counts, scanBatch(ctx, group));
     }
   }
-  const boundary = scanBoundary(cwd, files === null ? "strict" : "adoption");
+  const boundary = scanBoundary(ctx);
   mergeCounts(counts, boundary.counts);
-  return counts;
+  return {
+    counts,
+    diagnostics: boundary.diagnostics,
+    uncheckedFiles: boundary.links,
+  };
 }
 
-export function showDiagnostics(cwd: string, files: string[]): void {
-  if (files.length > 0) {
-    spawnSync(
-      "ast-grep",
-      ["scan", ...walkArgs, ...files.map((file) => `./${file}`)],
-      {
-        cwd,
-        stdio: "inherit",
-      },
-    );
-  }
-}
-
-export function showBoundaryDiagnostics(cwd: string, files: string[]): void {
-  if (files.length === 0) {
-    return;
-  }
-  const wanted = new Set(files);
-  const boundary = scanBoundary(cwd, "adoption");
-  for (const diagnostic of boundary.diagnostics) {
-    const separator = diagnostic.indexOf(":");
-    if (separator !== -1 && wanted.has(diagnostic.slice(0, separator))) {
-      process.stderr.write(`${diagnostic}\n`);
-    }
-  }
-}
-
-export function scanPassthrough(cwd: string): number {
-  const boundary = scanBoundary(cwd, "strict");
-  for (const diagnostic of boundary.diagnostics) {
-    process.stderr.write(`${diagnostic}\n`);
-  }
-  const boundaryStatus = boundary.counts.size > 0 ? 1 : 0;
-  const files = sourceFiles(cwd);
+export function passthrough(ctx: PackContext): number {
+  const files = sourceFiles(ctx);
   if (files === null) {
     const result = spawnSync("ast-grep", ["scan", ...walkArgs], {
-      cwd,
+      cwd: ctx.root,
       stdio: "inherit",
     });
     if (result.error) {
       throw new Error("could not run ast-grep", { cause: result.error });
     }
-    const status = result.status ?? 1;
-    return status !== 0 ? status : boundaryStatus;
+    return result.status ?? 1;
   }
   if (files.length === 0) {
-    return boundaryStatus;
+    return 0;
   }
   let status = 0;
   for (const group of batch(files)) {
@@ -312,7 +282,7 @@ export function scanPassthrough(cwd: string): number {
       "ast-grep",
       ["scan", ...walkArgs, ...group.map((file) => `./${file}`)],
       {
-        cwd,
+        cwd: ctx.root,
         stdio: "inherit",
       },
     );
@@ -323,5 +293,21 @@ export function scanPassthrough(cwd: string): number {
       status = result.status ?? 1;
     }
   }
-  return status !== 0 ? status : boundaryStatus;
+  return status;
+}
+
+export function showDiagnostics(
+  ctx: PackContext,
+  files: readonly string[],
+): void {
+  if (files.length > 0) {
+    spawnSync(
+      "ast-grep",
+      ["scan", ...walkArgs, ...files.map((file) => `./${file}`)],
+      {
+        cwd: ctx.root,
+        stdio: "inherit",
+      },
+    );
+  }
 }

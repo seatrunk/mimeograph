@@ -1,12 +1,17 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, test } from "vitest";
+import { scan } from "../tools/adoption/core/adoption.mts";
 import {
   growth,
   parseBaseline,
   serializeBaseline,
   shrink,
   type Counts,
-} from "../tools/adoption/baseline.mts";
-import { evaluate } from "../tools/adoption/evaluate.mts";
+} from "../tools/adoption/core/baseline.mts";
+import { evaluate } from "../tools/adoption/core/evaluate.mts";
+import type { LanguagePack } from "../tools/adoption/core/pack.mts";
 
 function counts(spec: Record<string, Record<string, number>>): Counts {
   return new Map(
@@ -22,6 +27,67 @@ function flat(value: Counts): Record<string, Record<string, number>> {
     [...value].map(([file, rules]) => [file, Object.fromEntries(rules)]),
   );
 }
+
+function fakePack(
+  id: string,
+  ruleIds: string[],
+  files: Record<string, Record<string, number>>,
+): LanguagePack {
+  return {
+    id,
+    extensions: [".ts"],
+    scan: () => ({ counts: counts(files), diagnostics: [] }),
+    suppressions: () => [],
+    ruleIds: () => ruleIds,
+  };
+}
+
+async function scanWithPacks(packs: LanguagePack[]): Promise<number> {
+  const dir = mkdtempSync(join(tmpdir(), "adoption-core-"));
+  try {
+    return await scan({
+      cwd: dir,
+      env: {},
+      config: { sourceRoot: "src" },
+      packs,
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+describe("pack contract", () => {
+  test("rejects a rule id that is not in ruleIds()", async () => {
+    await expect(
+      scanWithPacks([
+        fakePack("alpha", ["known"], { "src/a.ts": { unknown: 1 } }),
+      ]),
+    ).rejects.toThrow(
+      'pack "alpha" returned rule id "unknown" not in ruleIds()',
+    );
+  });
+
+  test("rejects a file whose extension is not in extensions", async () => {
+    await expect(
+      scanWithPacks([
+        fakePack("alpha", ["known"], { "src/a.py": { known: 1 } }),
+      ]),
+    ).rejects.toThrow(
+      'pack "alpha" returned file "src/a.py" with extension .py not in extensions',
+    );
+  });
+
+  test("rejects a rule id declared by another active pack", async () => {
+    await expect(
+      scanWithPacks([
+        fakePack("alpha", ["shared-rule"], {}),
+        fakePack("beta", ["shared-rule"], {}),
+      ]),
+    ).rejects.toThrow(
+      'pack "beta" declares rule id "shared-rule" already declared by pack "alpha"',
+    );
+  });
+});
 
 describe("baseline format", () => {
   test("serializes sorted and stable, and parses back to the same counts", () => {

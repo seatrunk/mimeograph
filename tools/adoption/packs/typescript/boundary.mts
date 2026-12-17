@@ -2,12 +2,13 @@ import { spawnSync } from "node:child_process";
 import { lstatSync, readdirSync } from "node:fs";
 import { join, posix, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { add, type Counts } from "./baseline.mts";
-import { listPaths } from "./git.mts";
+import { add, type Counts } from "../../core/baseline.mts";
+import type { PackContext } from "../../core/pack.mts";
 
 interface BoundaryResult {
   counts: Counts;
   diagnostics: string[];
+  links: string[];
 }
 
 interface Entries {
@@ -147,11 +148,12 @@ function isUrlSpecifier(specifier: string): boolean {
 
 function resolvesOutsideSrc(
   cwd: string,
+  sourceRoot: string,
   file: string,
   specifier: string,
 ): boolean {
   const resolved = posix.normalize(posix.join(posix.dirname(file), specifier));
-  if (resolved !== "src" && !resolved.startsWith("src/")) {
+  if (resolved !== sourceRoot && !resolved.startsWith(`${sourceRoot}/`)) {
     return true;
   }
   let urlPath: string;
@@ -161,19 +163,21 @@ function resolvesOutsideSrc(
     return true;
   }
   const relativePath = relative(cwd, urlPath).replaceAll("\\", "/");
-  return relativePath !== "src" && !relativePath.startsWith("src/");
+  return (
+    relativePath !== sourceRoot && !relativePath.startsWith(`${sourceRoot}/`)
+  );
 }
 
-function walkSrc(cwd: string): Entries {
+function walkSrc(cwd: string, sourceRoot: string): Entries {
   const scriptFiles: string[] = [];
   const links: string[] = [];
-  const root = join(cwd, "src");
+  const root = join(cwd, sourceRoot);
   const rootInfo = lstatSync(root, { throwIfNoEntry: false });
   if (rootInfo === undefined) {
     return { scriptFiles, links };
   }
   if (rootInfo.isSymbolicLink()) {
-    links.push("src");
+    links.push(sourceRoot);
     return { scriptFiles, links };
   }
   if (!rootInfo.isDirectory()) {
@@ -206,19 +210,20 @@ function walkSrc(cwd: string): Entries {
       }
     }
   };
-  visit("src", false);
+  visit(sourceRoot, false);
   return { scriptFiles: scriptFiles.sort(), links: links.sort() };
 }
 
-function adoptionEntries(cwd: string): Entries {
-  const paths = listPaths(cwd);
-  if (paths === null) {
-    return walkSrc(cwd);
-  }
+function adoptionEntries(
+  cwd: string,
+  sourceRoot: string,
+  paths: string[],
+): Entries {
   const scriptFiles: string[] = [];
   const links: string[] = [];
+  const prefix = `${sourceRoot}/`;
   for (const path of paths) {
-    if (path !== "src" && !path.startsWith("src/")) {
+    if (path !== sourceRoot && !path.startsWith(prefix)) {
       continue;
     }
     const info = lstatSync(join(cwd, path), { throwIfNoEntry: false });
@@ -298,20 +303,21 @@ function specifierMatches(cwd: string, files: string[]): SpecifierMatch[] {
   return matches;
 }
 
-export function scanBoundary(
-  cwd: string,
-  mode: "strict" | "adoption",
-): BoundaryResult {
-  const entries = mode === "strict" ? walkSrc(cwd) : adoptionEntries(cwd);
+export function scanBoundary(ctx: PackContext): BoundaryResult {
+  const entries =
+    ctx.mode === "strict" || ctx.paths === null
+      ? walkSrc(ctx.root, ctx.sourceRoot)
+      : adoptionEntries(ctx.root, ctx.sourceRoot, ctx.paths);
   const counts: Counts = new Map();
   const diagnostics: string[] = [];
+  const sourcePath = `${ctx.sourceRoot}/`;
   for (const file of entries.links) {
     add(counts, file, "symlink-in-src");
     diagnostics.push(
-      `${file}: symlink-in-src: symbolic links are not allowed inside src/. Move the real file into src/ and import it with a normal path.`,
+      `${file}: symlink-in-src: symbolic links are not allowed inside ${sourcePath}. Move the real file into ${sourcePath} and import it with a normal path.`,
     );
   }
-  for (const match of specifierMatches(cwd, entries.scriptFiles)) {
+  for (const match of specifierMatches(ctx.root, entries.scriptFiles)) {
     const specifier = unquote(match.text);
     if (specifier.includes("\\")) {
       add(counts, match.file, "backslash-in-specifier");
@@ -323,7 +329,7 @@ export function scanBoundary(
     if (specifier.startsWith("/")) {
       add(counts, match.file, "absolute-specifier");
       diagnostics.push(
-        `${match.file}:${match.line + 1}: absolute-specifier: absolute specifier "${specifier}" is not allowed. Use #features/<name> or #shared/<file> for aliases, or keep relative imports inside src/.`,
+        `${match.file}:${match.line + 1}: absolute-specifier: absolute specifier "${specifier}" is not allowed. Use #features/<name> or #shared/<file> for aliases, or keep relative imports inside ${sourcePath}.`,
       );
       continue;
     }
@@ -337,14 +343,14 @@ export function scanBoundary(
     if (!isRelativeSpecifier(specifier)) {
       continue;
     }
-    if (!resolvesOutsideSrc(cwd, match.file, specifier)) {
+    if (!resolvesOutsideSrc(ctx.root, ctx.sourceRoot, match.file, specifier)) {
       continue;
     }
     add(counts, match.file, "relative-outside-src");
     diagnostics.push(
-      `${match.file}:${match.line + 1}: relative-outside-src: relative specifier "${specifier}" resolves outside src/. Use #features/<name> or #shared/<file> for aliases, or keep relative imports inside src/.`,
+      `${match.file}:${match.line + 1}: relative-outside-src: relative specifier "${specifier}" resolves outside ${sourcePath}. Use #features/<name> or #shared/<file> for aliases, or keep relative imports inside ${sourcePath}.`,
     );
   }
   diagnostics.sort();
-  return { counts, diagnostics };
+  return { counts, diagnostics, links: entries.links };
 }

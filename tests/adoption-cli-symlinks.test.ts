@@ -56,6 +56,44 @@ describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
       );
     }));
 
+  test("symlinks in src with any extension are strict with their extension kept", () =>
+    withRepo(legacy, (repo) => {
+      adopted(repo);
+      repo.write({
+        "lib/logo.png": "png\n",
+        "lib/data.json": "{}\n",
+        "lib/assets/clean.ts": "export const clean = 1;\n",
+      });
+      repo.link("src/logo.png", "../lib/logo.png");
+      repo.link("src/data.json", "../lib/data.json");
+      repo.link("src/assets.v2", "../lib/assets");
+      const result = repo.adoption("scan");
+      expect(result.status).toBe(1);
+      expect(result.text).toContain("STRICT src/logo.png: symlink-in-src x1");
+      expect(result.text).toContain("STRICT src/data.json: symlink-in-src x1");
+      expect(result.text).toContain("STRICT src/assets.v2: symlink-in-src x1");
+    }));
+
+  test("init and update count symlinks in src with any extension", () =>
+    withRepo(legacy, (repo) => {
+      repo.write({
+        "lib/logo.png": "png\n",
+        "lib/data.json": "{}\n",
+        "lib/assets/clean.ts": "export const clean = 1;\n",
+      });
+      repo.link("src/logo.png", "../lib/logo.png");
+      repo.link("src/data.json", "../lib/data.json");
+      repo.link("src/assets.v2", "../lib/assets");
+      const init = repo.adoption("init");
+      expect(init.status).toBe(0);
+      expect(repo.baseline()["src/logo.png"]).toEqual({ "symlink-in-src": 1 });
+      expect(repo.baseline()["src/data.json"]).toEqual({ "symlink-in-src": 1 });
+      expect(repo.baseline()["src/assets.v2"]).toEqual({ "symlink-in-src": 1 });
+      const update = repo.adoption("update");
+      expect(update.status).toBe(0);
+      expect(repo.baseline()["src/assets.v2"]).toEqual({ "symlink-in-src": 1 });
+    }));
+
   test("a new relative import inside src is not a boundary violation", () =>
     withRepo(legacy, (repo) => {
       adopted(repo);
