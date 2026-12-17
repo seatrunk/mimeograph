@@ -152,6 +152,43 @@ describe("INSTALL.md path B", () => {
     }
   });
 
+  test("B2 refuses an existing mimeograph.json", () => {
+    const dir = repoWith({
+      "package.json": "{}\n",
+      "src/index.ts": "export {};\n",
+      "mimeograph.json": JSON.stringify({
+        version: 1,
+        sourceRoot: "src",
+        packs: ["typescript"],
+      }),
+    });
+    try {
+      const result = runBlock(
+        blockAfter(section("Step B2."), "**Skip if**"),
+        dir,
+      );
+      expect(result.status).not.toBe(0);
+      expect(result.err).toContain("already exists");
+      const branch = spawnSync("git", ["branch", "--show-current"], {
+        cwd: dir,
+        encoding: "utf8",
+      });
+      expect(branch.stdout.trim()).toBe("main");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("B3a documents the optional mimeograph.json step", () => {
+    const body = section("Step B3a.");
+    expect(body).toContain("mimeograph.json");
+    expect(body).toContain("Em que pasta fica o código-fonte?");
+    expect(body).toContain('"version": 1');
+    expect(body).toContain('"sourceRoot"');
+    expect(body).toContain('"packs"');
+    expect(body).toContain("lib");
+  });
+
   const copyCage = (dir: string): void => {
     for (const entry of ["sgconfig.yml", "rules"]) {
       cpSync(join(root, entry), join(dir, entry), { recursive: true });
@@ -203,6 +240,24 @@ describe("INSTALL.md path B", () => {
     expect(section("Step B5.")).toContain("remember the branch");
     expect(section("Step B6.")).toContain("ADOPTION_BASE=<branch>");
     expect(section("Step B7.")).toContain("ADOPTION_BASE=<branch> pnpm check");
+  });
+});
+
+describe("adoption documentation", () => {
+  test("docs/adoption.md has Configuration and Language packs", () => {
+    const text = readFileSync(join(root, "docs/adoption.md"), "utf8");
+    expect(text).toContain("\n## Configuration\n");
+    expect(text).toContain("\n## Language packs\n");
+    expect(text).toContain("sourceRoot");
+    expect(text).toContain("ruleIds()");
+    expect(text).toContain("extensions");
+  });
+
+  test("INSTALL.md and README.md mention mimeograph.json and packs", () => {
+    const install = readFileSync(join(root, "INSTALL.md"), "utf8");
+    expect(install).toContain("mimeograph.json");
+    const readme = readFileSync(join(root, "README.md"), "utf8");
+    expect(readme).toContain("tools/adoption/packs/");
   });
 });
 

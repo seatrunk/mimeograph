@@ -6,6 +6,41 @@ How to put the cage on a repository that already has code, without fixing everyt
 
 Adoption mode applies to the ast-grep rules in `rules/` (comments, swallowed `catch`, `useEffect`, feature boundaries, computed import specifiers and the rest) and to the boundary check for specifiers and symlinks under `src/`. The swallowed catch, feature boundary, import, escape and `useEffect` rules only match files under `src/**` at the repository root; files elsewhere are outside their scope. Only `no-comments` applies across the repository. Suppression comments (`ast-grep-ignore`) are prohibited in both modes. It does not impose the template's Prettier, Oxlint, `tsconfig.json`, knip or Vitest probes on an existing repository; that repository keeps its own tooling. `pnpm ast` is the only command whose behavior changes.
 
+## Configuration
+
+The adoption tool reads an optional `mimeograph.json` at the repository root:
+
+```json
+{
+  "version": 1,
+  "sourceRoot": "src",
+  "packs": ["typescript"]
+}
+```
+
+Without the file, those defaults apply and the behavior is unchanged. With the file:
+
+- `version` must be `1`.
+- `sourceRoot` is a single relative POSIX directory: no leading or trailing slash, no backslash, no `.` or `..` segment; it must exist and must not be a symbolic link. The ast-grep rules, the boundary and symlink checks and `relative-outside-src` (whose message uses the configured folder name) apply to that folder, and matching files outside it are not examined by those rules. `no-comments` still applies to the whole repository. The rules in `rules/` are not edited: for a `sourceRoot` other than `src`, the tool prepares a rewritten copy of `sgconfig.yml` and `rules/` inside `os.tmpdir()` for the run and removes it afterwards.
+- `packs` is a non-empty list of known pack ids, with no repeats. The CLI currently provides the `typescript` pack.
+- A missing field, an unknown key, a `version` other than `1` or any value outside these rules is a configuration error: the command exits 2 with a message naming the field, never a pass.
+
+The `#features` and `#shared` aliases remain the repository's responsibility in its own `package.json`; point them at the configured source root when it is not `src/`.
+
+## Language packs
+
+A language pack is a module at `tools/adoption/packs/<id>/index.mts` whose default export provides:
+
+- `id`: text equal to the folder name.
+- `extensions`: closed list of the extensions the pack examines.
+- `scan(ctx)`: returns the counts per file and rule (the baseline shape) plus the diagnostics to print.
+- `suppressions(ctx)`: returns the files with a prohibited suppression comment.
+- `ruleIds()`: closed list of the rule ids `scan` may return.
+
+The `ctx` gives the repository root, the configured source root, the git file list the core already computed and the scan mode; the pack does not call git itself. The core rejects, with an error, a pack that returns a rule id outside `ruleIds()`, returns a file whose extension is outside `extensions`, or declares a rule id that another active pack also declares. Each rule id belongs to one active pack, so the baseline keeps plain rule ids with no pack prefix.
+
+The CLI loads the packs listed in `mimeograph.json` from `tools/adoption/packs/` (currently only `typescript`) and passes them to the core; tests may pass another pack directly to the core API. The `typescript` pack covers `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs`.
+
 ## Modes
 
 - **Strict** (no `adoption/baseline.json`): `pnpm ast` runs the ast-grep scan plus the boundary and suppression checks, and error diagnostics fail (warnings are printed). This is the template's default and what a new project gets.

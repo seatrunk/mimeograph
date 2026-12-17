@@ -38,6 +38,8 @@ Delete `src/features/example-a`, `src/features/example-b` and `docs/features/exa
 
 Adoption mode puts the ast-grep rules on a repository that already has code: new and changed files are held to the full rules, the violations already there are recorded in a committed `adoption/baseline.json`, and that baseline can only shrink. Tell the agent the same sentence and pick path B in [INSTALL.md](./INSTALL.md). The design is in [docs/adoption.md](./docs/adoption.md).
 
+Language packs live in `tools/adoption/packs/` (the built-in pack is `typescript`), and an optional `mimeograph.json` selects the source root and active packs.
+
 ## CI runner
 
 `.github/workflows/ci.yml` runs on pushes to `main` and on pull requests, with read-only repository permissions. A new run on the same ref cancels the one in progress. It has one job, `check`, on `ubuntu-latest` with a 10-minute timeout. The job checks out the full history (`fetch-depth: 0`), installs the pnpm version from `packageManager`, sets up Node from `.nvmrc`, runs `pnpm install --frozen-lockfile` and then `pnpm check`.
