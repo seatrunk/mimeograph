@@ -19,10 +19,12 @@ rule:
             stopBy: neighbor
     - kind: dotted_name
       regex: '^features$'
-      inside:
-        any:
-          - kind: import_from_statement
+      any:
+        - inside:
+            kind: import_from_statement
             field: name
-          - kind: aliased_import
+            stopBy: neighbor
+        - inside:
+            kind: aliased_import
             field: name
-        stopBy: neighbor
+            stopBy: neighbor
