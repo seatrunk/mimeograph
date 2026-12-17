@@ -110,20 +110,20 @@ snapshots:
         style: primary
         start: 0
         end: 23
-      - source: ""
+      - source: "importlib"
         style: secondary
         start: 5
-        end: 5
+        end: 14
   "from importlib import import_module\n":
     labels:
       - source: "from importlib import import_module"
         style: primary
         start: 0
         end: 35
-      - source: ""
+      - source: "importlib"
         style: secondary
         start: 5
-        end: 5
+        end: 14
   "from runpy import run_module\n":
     labels:
       - source: "from runpy import run_module"
