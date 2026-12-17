@@ -151,9 +151,7 @@ export async function scan(options: CommandOptions): Promise<number> {
       throw new Error("run this from the root of the git repository");
     }
     const ctx = makeContext(cwd, options.config, "strict");
-    const suppressed = await collectSuppressions(ctx, options.packs);
-    if (suppressed.length > 0) {
-      reportSuppressions(suppressed, options.config);
+    if (await rejectSuppressions(ctx, options)) {
       return 1;
     }
     const result = await collectScan(ctx, options.packs);

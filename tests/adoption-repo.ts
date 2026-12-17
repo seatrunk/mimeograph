@@ -17,13 +17,21 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect } from "vitest";
+import { afterAll, expect } from "vitest";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 export const baselineFile = "adoption/baseline.json";
 
 const baseTemplates = new Map<string, string>();
 const adoptedTemplates = new Map<string, string>();
+const templateDirs = new Set<string>();
+
+afterAll(() => {
+  for (const directory of templateDirs) {
+    rmSync(directory, { recursive: true, force: true });
+  }
+  templateDirs.clear();
+});
 
 function templateKey(files: Record<string, string>, branch: string): string {
   const entries = Object.entries(files).sort(([a], [b]) =>
@@ -53,6 +61,7 @@ function copyTree(source: string, destination: string): void {
 
 function snapshot(dir: string): string {
   const parent = mkdtempSync(join(tmpdir(), "adoption-template-"));
+  templateDirs.add(parent);
   const copy = join(parent, "repo");
   copyTree(dir, copy);
   return copy;
