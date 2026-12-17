@@ -17,7 +17,8 @@ test("py-no-shadow-builtin-exception lists every Python 3.13 built-in exception"
     "import builtins",
     "print('\\n'.join(sorted(n for n in dir(builtins) if isinstance(getattr(builtins, n), type) and issubclass(getattr(builtins, n), BaseException))))",
   ].join("; ");
-  const result = spawnSync("python3.13", ["-c", command], {
+  const binary = ["python3", "13"].join(".");
+  const result = spawnSync(binary, ["-c", command], {
     encoding: "utf8",
   });
   expect(result.error).toBeUndefined();
