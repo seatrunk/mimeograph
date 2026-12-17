@@ -1,0 +1,179 @@
+id: py-import-literal
+language: Python
+severity: error
+message: 'Dynamic loading only accepts `import importlib` without an alias and `importlib.import_module("name")` with exactly one plain string literal argument. Do not use `from importlib ...`, aliases, computed names, `__import__`, `exec`, `eval`, `compile`, `getattr` or `setattr` with a computed name on `importlib` or `builtins`, `runpy` or `builtins`.'
+files:
+  - "**/*.py"
+  - "**/*.pyi"
+utils:
+  plain-string:
+    kind: string
+    all:
+      - has:
+          kind: string_start
+          regex: '^["'']+$'
+      - not:
+          has:
+            kind: interpolation
+  allowed-import-module-call:
+    kind: call
+    all:
+      - has:
+          field: function
+          kind: attribute
+          all:
+            - has:
+                field: object
+                kind: identifier
+                regex: "^importlib$"
+            - has:
+                field: attribute
+                kind: identifier
+                regex: "^import_module$"
+      - has:
+          field: arguments
+          kind: argument_list
+          all:
+            - has:
+                nthChild: 1
+                matches: plain-string
+            - not:
+                has:
+                  nthChild: 2
+  dynamic-builtin-name:
+    kind: identifier
+    regex: "^(__import__|exec|eval|compile)$"
+  module-reaching:
+    any:
+      - kind: identifier
+        regex: "^(importlib|builtins)$"
+      - kind: attribute
+        regex: '^(importlib|builtins)(\.[A-Za-z_][A-Za-z0-9_]*)*$'
+  getattr-nonliteral:
+    kind: call
+    all:
+      - has:
+          field: function
+          any:
+            - kind: identifier
+              regex: "^(getattr|setattr)$"
+            - kind: attribute
+              all:
+                - has:
+                    field: object
+                    kind: identifier
+                    regex: "^builtins$"
+                - has:
+                    field: attribute
+                    kind: identifier
+                    regex: "^(getattr|setattr)$"
+      - has:
+          field: arguments
+          kind: argument_list
+          all:
+            - has:
+                nthChild: 1
+                matches: module-reaching
+            - has:
+                nthChild: 2
+                not:
+                  matches: plain-string
+rule:
+  any:
+    - kind: import_statement
+      all:
+        - has:
+            stopBy: end
+            any:
+              - kind: dotted_name
+                regex: '^(importlib|runpy|builtins)(\.|$)'
+              - kind: aliased_import
+                has:
+                  field: name
+                  kind: dotted_name
+                  regex: '^(importlib|runpy|builtins)(\.|$)'
+        - not:
+            all:
+              - has:
+                  field: name
+                  kind: dotted_name
+                  regex: "^importlib$"
+              - not:
+                  has:
+                    field: name
+                    kind: aliased_import
+              - not:
+                  has:
+                    nthChild: 2
+    - kind: import_from_statement
+      has:
+        field: module_name
+        kind: dotted_name
+        regex: '^(importlib|runpy|builtins)(\.|$)'
+    - kind: call
+      all:
+        - has:
+            field: function
+            kind: attribute
+            all:
+              - has:
+                  field: object
+                  kind: identifier
+                  regex: "^importlib$"
+              - has:
+                  field: attribute
+                  kind: identifier
+                  regex: "^import_module$"
+        - not:
+            matches: allowed-import-module-call
+    - kind: attribute
+      all:
+        - has:
+            field: object
+            kind: identifier
+            regex: "^importlib$"
+        - has:
+            field: attribute
+            kind: identifier
+            regex: "^import_module$"
+        - not:
+            inside:
+              kind: call
+              field: function
+              stopBy: neighbor
+    - kind: call
+      has:
+        field: function
+        any:
+          - matches: dynamic-builtin-name
+          - kind: attribute
+            all:
+              - has:
+                  field: object
+                  kind: identifier
+                  regex: "^builtins$"
+              - has:
+                  field: attribute
+                  matches: dynamic-builtin-name
+    - all:
+        - matches: dynamic-builtin-name
+        - not:
+            any:
+              - inside:
+                  kind: call
+                  field: function
+                  stopBy: neighbor
+              - inside:
+                  kind: attribute
+                  field: attribute
+                  stopBy: neighbor
+              - inside:
+                  any:
+                    - kind: function_definition
+                    - kind: class_definition
+                  field: name
+                  stopBy: neighbor
+              - inside:
+                  kind: dotted_name
+                  stopBy: neighbor
+    - matches: getattr-nonliteral

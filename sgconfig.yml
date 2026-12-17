@@ -1,10 +1,12 @@
 ruleDirs:
   - rules/core
   - rules/second-error
+  - rules/python
 utilDirs:
   - rules/utils
 testConfigs:
   - testDir: rules/__tests__
+  - testDir: rules/python/__tests__
 languageGlobs:
   tsx:
     - "*.ts"
@@ -14,3 +16,6 @@ languageGlobs:
     - "*.mjs"
     - "*.cjs"
     - "*.jsx"
+  python:
+    - "*.py"
+    - "*.pyi"

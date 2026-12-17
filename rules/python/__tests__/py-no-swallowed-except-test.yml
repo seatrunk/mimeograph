@@ -1,0 +1,23 @@
+id: py-no-swallowed-except
+valid:
+  - "try:\n    f()\nexcept ValueError:\n    raise\n"
+  - "try:\n    f()\nexcept ValueError as e:\n    raise RuntimeError() from e\n"
+  - "try:\n    f()\nexcept ValueError as e:\n    return e\n"
+  - "try:\n    f()\nexcept Exception: raise\n"
+  - "try:\n    f()\nexcept* ValueError as e:\n    raise\n"
+  - "try:\n    f()\nexcept ValueError as e:\n    log(e)\n    raise\n"
+  - "from contextlib import contextmanager\n"
+  - "import contextlib\n"
+invalid:
+  - "try:\n    f()\nexcept:\n    raise\n"
+  - "try:\n    f()\nexcept Exception:\n    pass\n"
+  - "try:\n    f()\nexcept ValueError as e:\n    log(e)\n"
+  - "from contextlib import suppress\n"
+  - "from contextlib import suppress as s\n"
+  - "from contextlib import contextmanager, suppress\n"
+  - "import contextlib\nwith contextlib.suppress(ValueError):\n    pass\n"
+  - "try:\n    f()\nexcept ValueError as e:\n    return other\n"
+  - "try:\n    f()\nexcept ValueError as e:\n    return e.strip()\n"
+  - "try:\n    f()\nexcept ValueError as e:\n    if cond:\n        raise\n"
+  - "try:\n    f()\nexcept ValueError:\n    return e\n"
+  - "try:\n    f()\nexcept ValueError as e:\n    return\n"

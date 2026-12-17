@@ -1,0 +1,176 @@
+id: py-import-literal
+snapshots:
+  "__import__(\"x\")\n":
+    labels:
+      - source: '__import__("x")'
+        style: primary
+        start: 0
+        end: 15
+  "builtins.eval(\"x\")\n":
+    labels:
+      - source: 'builtins.eval("x")'
+        style: primary
+        start: 0
+        end: 18
+  "builtins.getattr(importlib, n)\n":
+    labels:
+      - source: "builtins.getattr(importlib, n)"
+        style: primary
+        start: 0
+        end: 30
+  "compile(\"x\", \"f\", \"exec\")\n":
+    labels:
+      - source: 'compile("x", "f", "exec")'
+        style: primary
+        start: 0
+        end: 25
+  "eval(\"x\")\n":
+    labels:
+      - source: 'eval("x")'
+        style: primary
+        start: 0
+        end: 9
+  "exec(\"x\")\n":
+    labels:
+      - source: 'exec("x")'
+        style: primary
+        start: 0
+        end: 9
+  "f = eval\n":
+    labels:
+      - source: "eval"
+        style: primary
+        start: 4
+        end: 8
+  "from builtins import eval\n":
+    labels:
+      - source: "from builtins import eval"
+        style: primary
+        start: 0
+        end: 25
+  "from importlib import *\n":
+    labels:
+      - source: "from importlib import *"
+        style: primary
+        start: 0
+        end: 23
+  "from importlib import import_module\n":
+    labels:
+      - source: "from importlib import import_module"
+        style: primary
+        start: 0
+        end: 35
+  "from runpy import run_module\n":
+    labels:
+      - source: "from runpy import run_module"
+        style: primary
+        start: 0
+        end: 28
+  "getattr(builtins, n)\n":
+    labels:
+      - source: "getattr(builtins, n)"
+        style: primary
+        start: 0
+        end: 20
+  "getattr(importlib, n)\n":
+    labels:
+      - source: "getattr(importlib, n)"
+        style: primary
+        start: 0
+        end: 21
+  "import builtins\n":
+    labels:
+      - source: "import builtins"
+        style: primary
+        start: 0
+        end: 15
+  "import importlib\nf = importlib.import_module\n":
+    labels:
+      - source: "importlib.import_module"
+        style: primary
+        start: 21
+        end: 44
+  "import importlib\nimportlib.import_module(\"a\" + \"b\")\n":
+    labels:
+      - source: 'importlib.import_module("a" + "b")'
+        style: primary
+        start: 17
+        end: 51
+  "import importlib\nimportlib.import_module(\"a\", b)\n":
+    labels:
+      - source: 'importlib.import_module("a", b)'
+        style: primary
+        start: 17
+        end: 48
+  "import importlib\nimportlib.import_module(f\"a\")\n":
+    labels:
+      - source: 'importlib.import_module(f"a")'
+        style: primary
+        start: 17
+        end: 46
+  "import importlib\nimportlib.import_module(name=\"a\")\n":
+    labels:
+      - source: 'importlib.import_module(name="a")'
+        style: primary
+        start: 17
+        end: 50
+  "import importlib as il\n":
+    labels:
+      - source: "import importlib as il"
+        style: primary
+        start: 0
+        end: 22
+  "import importlib, os\n":
+    labels:
+      - source: "import importlib, os"
+        style: primary
+        start: 0
+        end: 20
+  "import importlib.util\n":
+    labels:
+      - source: "import importlib.util"
+        style: primary
+        start: 0
+        end: 21
+  "import runpy\n":
+    labels:
+      - source: "import runpy"
+        style: primary
+        start: 0
+        end: 12
+  "importlib.import_module(\"a\" + b)\n":
+    labels:
+      - source: 'importlib.import_module("a" + b)'
+        style: primary
+        start: 0
+        end: 32
+  "importlib.import_module()\n":
+    labels:
+      - source: "importlib.import_module()"
+        style: primary
+        start: 0
+        end: 25
+  "importlib.import_module(n)\n":
+    labels:
+      - source: "importlib.import_module(n)"
+        style: primary
+        start: 0
+        end: 26
+  "importlib.import_module(r\"a.b\")\n":
+    labels:
+      - source: 'importlib.import_module(r"a.b")'
+        style: primary
+        start: 0
+        end: 31
+  "setattr(builtins, n, 1)\n":
+    labels:
+      - source: "setattr(builtins, n, 1)"
+        style: primary
+        start: 0
+        end: 23
+  "setattr(importlib, n, value)\n":
+    labels:
+      - source: "setattr(importlib, n, value)"
+        style: primary
+        start: 0
+        end: 28

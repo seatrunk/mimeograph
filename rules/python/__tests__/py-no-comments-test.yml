@@ -1,0 +1,20 @@
+id: py-no-comments
+valid:
+  - "#!/usr/bin/env python3\n"
+  - "#!/usr/bin/env python3\n# -*- coding: utf-8 -*-\nx = 1\n"
+  - "# -*- coding: utf-8 -*-\nx = 1\n"
+  - "x = 1\n# -*- coding: utf-8 -*-\n"
+  - "x = 1\ns = '# not a comment'\n"
+invalid:
+  - "# coding: latin-1\n"
+  - "x = 1  # noqa\n"
+  - "x = f()  # type: ignore\n"
+  - "x = 1\ny = 2\n# comment on line 3\n"
+  - "# pyright: strict\n"
+  - "# fmt: off\n"
+  - "# pragma: no cover\n"
+  - "# ast-grep-ignore\n"
+  - "x = 1  #! inline\n"
+  - "#!/usr/bin/env python3\n# -*- coding: utf-8 -*-\n# third line\n"
+  - "# ! not shebang\n"
+  - "x = 1\n#!/usr/bin/env python3\n"
