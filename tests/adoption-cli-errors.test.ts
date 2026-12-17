@@ -183,6 +183,20 @@ describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
       },
     ));
 
+  test("scan refuses a suppression without a baseline", () =>
+    withRepo(
+      {
+        ...legacy,
+        "src/suppressed.ts": "// ast-grep-ignore\nexport const s = 1;\n",
+      },
+      (repo) => {
+        const result = repo.adoption("scan");
+        expect(result.status).toBe(1);
+        expect(result.text).toContain("suppression is prohibited");
+        expect(repo.exists(baselineFile)).toBe(false);
+      },
+    ));
+
   test("init refuses a suppression without creating a baseline", () =>
     withRepo(
       {
@@ -209,6 +223,18 @@ describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
       expect(result.status).toBe(1);
       expect(result.text).toContain("suppression is prohibited");
       expect(repo.read(baselineFile)).toBe(before);
+    }));
+
+  test("a boundary diagnostic keeps its line for a file name containing a colon", () =>
+    withRepo(legacy, (repo) => {
+      adopted(repo);
+      repo.write({
+        "src/a:b.ts": 'import "/tmp/x.ts";\n',
+      });
+      const result = repo.adoption("scan");
+      expect(result.status).toBe(1);
+      expect(result.text).toContain("STRICT src/a:b.ts: absolute-specifier x1");
+      expect(result.text).toContain("src/a:b.ts:1: absolute-specifier");
     }));
 
   test("an unknown command prints the usage", () =>
