@@ -15,7 +15,7 @@ rule:
           - kind: aliased_import
         stopBy: neighbor
     - kind: dotted_name
-      regex: '^features$'
+      regex: "^features$"
       any:
         - all:
             - inside:
