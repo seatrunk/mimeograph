@@ -1,8 +1,8 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createInterface } from "node:readline";
-import { add, type Counts } from "./baseline.mts";
+import { add, type Counts } from "../../core/baseline.mts";
+import type { PackContext, ScanResult } from "../../core/pack.mts";
 import { scanBoundary } from "./boundary.mts";
-import { listFiles } from "./git.mts";
 
 const walkArgs = [
   "--no-ignore",
@@ -37,9 +37,26 @@ const walkArgs = [
 
 const batchSize = 200;
 
-function isViolation(
-  value: unknown,
-): value is { file: string; ruleId: string; severity?: unknown } {
+interface ViolationEntry {
+  file: string;
+  ruleId: string;
+  severity?: unknown;
+  message?: unknown;
+  range?: unknown;
+  lines?: unknown;
+}
+
+interface BatchResult {
+  counts: Counts;
+  diagnostics: string[];
+  status: number;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isViolation(value: unknown): value is ViolationEntry {
   return (
     typeof value === "object" &&
     value !== null &&
@@ -78,7 +95,55 @@ function normalizePath(path: string): string {
   return path.replace(/^\.\//, "");
 }
 
-function parseStream(output: string, counts: Counts): void {
+function rangePosition(
+  value: unknown,
+  field: "start" | "end",
+  part: "line" | "column",
+  fallback: number,
+): number {
+  if (!isRecord(value)) {
+    return fallback;
+  }
+  const position = value[field];
+  if (!isRecord(position)) {
+    return fallback;
+  }
+  const number = position[part];
+  return typeof number === "number" ? number : fallback;
+}
+
+function formatDiagnostic(entry: ViolationEntry): string {
+  const file = normalizePath(entry.file);
+  const severity =
+    typeof entry.severity === "string" ? entry.severity : "error";
+  const message = typeof entry.message === "string" ? entry.message : "";
+  const line = rangePosition(entry.range, "start", "line", 0) + 1;
+  const column = rangePosition(entry.range, "start", "column", 0) + 1;
+  const endLine = rangePosition(entry.range, "end", "line", line - 1) + 1;
+  const endColumn = rangePosition(entry.range, "end", "column", column - 1) + 1;
+  const header = `${severity}[${entry.ruleId}]: ${message}`;
+  const location = `  ┌─ ${file}:${line}:${column}`;
+  const text = typeof entry.lines === "string" ? entry.lines : "";
+  if (text === "") {
+    return `${header}\n${location}`;
+  }
+  const firstLine = text.split("\n")[0] ?? "";
+  const start = Math.max(0, column - 1);
+  const rawWidth =
+    endLine === line ? endColumn - column : firstLine.length - start;
+  const width = Math.min(
+    Math.max(1, rawWidth),
+    Math.max(1, firstLine.length - start),
+  );
+  const pointer = `${" ".repeat(start)}${"^".repeat(width)}`;
+  return `${header}\n${location}\n  │\n${line} │ ${firstLine}\n  │ ${pointer}`;
+}
+
+function parseStream(
+  output: string,
+  counts: Counts,
+  diagnostics: string[],
+): void {
   for (const line of output.split("\n")) {
     if (line.trim() === "") {
       continue;
@@ -90,15 +155,15 @@ function parseStream(output: string, counts: Counts): void {
     if (entry.severity === undefined || entry.severity === "error") {
       add(counts, normalizePath(entry.file), entry.ruleId);
     }
+    diagnostics.push(formatDiagnostic(entry));
   }
 }
 
-function sourceFiles(cwd: string): string[] | null {
-  const files = listFiles(cwd);
-  if (files === null) {
+function sourceFiles(ctx: PackContext): string[] | null {
+  if (ctx.files === null) {
     return null;
   }
-  return files.filter(isScriptPath);
+  return ctx.files.filter(isScriptPath);
 }
 
 function batch<T>(items: T[]): T[][] {
@@ -181,39 +246,31 @@ function querySuppressions(
   });
 }
 
-export async function suppressionFiles(cwd: string): Promise<string[]> {
-  const files = sourceFiles(cwd);
+export async function suppressions(ctx: PackContext): Promise<string[]> {
+  const files = sourceFiles(ctx);
   if (files !== null && files.length === 0) {
     return [];
   }
   const found = new Set<string>();
   for (const kind of ["comment", "html_comment"]) {
     if (files === null) {
-      await querySuppressions(cwd, kind, null, found);
+      await querySuppressions(ctx.root, kind, null, found);
     } else {
       for (const group of batch(files)) {
-        await querySuppressions(cwd, kind, group, found);
+        await querySuppressions(ctx.root, kind, group, found);
       }
     }
   }
   return [...found].sort();
 }
 
-export function reportSuppressions(files: string[]): void {
-  for (const file of files) {
-    process.stderr.write(
-      `${file}: suppression is prohibited: remove the ast-grep-ignore comment and fix the rule violation.\n`,
-    );
-  }
-}
-
-function scanBatch(cwd: string, files: string[] | null): Counts {
+function scanBatch(ctx: PackContext, files: string[] | null): BatchResult {
   const args = ["scan", "--json=stream", ...walkArgs];
   if (files !== null) {
     args.push(...files.map((file) => `./${file}`));
   }
   const result = spawnSync("ast-grep", args, {
-    cwd,
+    cwd: ctx.root,
     encoding: "utf8",
     maxBuffer: 1024 * 1024 * 1024,
   });
@@ -221,16 +278,25 @@ function scanBatch(cwd: string, files: string[] | null): Counts {
     throw new Error("could not run ast-grep", { cause: result.error });
   }
   if (result.status !== 0 && result.status !== 1) {
+    if (ctx.mode === "strict") {
+      const stderr = result.stderr.trim();
+      return {
+        counts: new Map(),
+        diagnostics: stderr === "" ? [] : [stderr],
+        status: result.status ?? 1,
+      };
+    }
     throw new Error(`ast-grep scan failed: ${result.stderr.trim()}`);
   }
   const counts: Counts = new Map();
-  parseStream(result.stdout, counts);
-  if (result.status === 1 && counts.size === 0) {
+  const diagnostics: string[] = [];
+  parseStream(result.stdout, counts, diagnostics);
+  if (ctx.mode !== "strict" && result.status === 1 && counts.size === 0) {
     throw new Error(
       `ast-grep reported errors but no violations: ${result.stderr.trim()}`,
     );
   }
-  return counts;
+  return { counts, diagnostics, status: result.status ?? 0 };
 }
 
 function mergeCounts(target: Counts, source: Counts): void {
@@ -243,85 +309,32 @@ function mergeCounts(target: Counts, source: Counts): void {
   }
 }
 
-export function scanCounts(cwd: string): Counts {
-  const files = sourceFiles(cwd);
+export function scan(ctx: PackContext): ScanResult {
+  const files = sourceFiles(ctx);
   const counts: Counts = new Map();
+  const astDiagnostics: string[] = [];
+  let status = 0;
+  const collectBatch = (group: string[] | null): void => {
+    const result = scanBatch(ctx, group);
+    mergeCounts(counts, result.counts);
+    astDiagnostics.push(...result.diagnostics);
+    if (result.status !== 0 && status === 0) {
+      status = result.status;
+    }
+  };
+  const boundary = ctx.mode === "strict" ? scanBoundary(ctx) : null;
   if (files === null) {
-    mergeCounts(counts, scanBatch(cwd, null));
+    collectBatch(null);
   } else {
     for (const group of batch(files)) {
-      mergeCounts(counts, scanBatch(cwd, group));
+      collectBatch(group);
     }
   }
-  const boundary = scanBoundary(cwd, files === null ? "strict" : "adoption");
-  mergeCounts(counts, boundary.counts);
-  return counts;
-}
-
-export function showDiagnostics(cwd: string, files: string[]): void {
-  if (files.length > 0) {
-    spawnSync(
-      "ast-grep",
-      ["scan", ...walkArgs, ...files.map((file) => `./${file}`)],
-      {
-        cwd,
-        stdio: "inherit",
-      },
-    );
-  }
-}
-
-export function showBoundaryDiagnostics(cwd: string, files: string[]): void {
-  if (files.length === 0) {
-    return;
-  }
-  const wanted = new Set(files);
-  const boundary = scanBoundary(cwd, "adoption");
-  for (const diagnostic of boundary.diagnostics) {
-    const separator = diagnostic.indexOf(":");
-    if (separator !== -1 && wanted.has(diagnostic.slice(0, separator))) {
-      process.stderr.write(`${diagnostic}\n`);
-    }
-  }
-}
-
-export function scanPassthrough(cwd: string): number {
-  const boundary = scanBoundary(cwd, "strict");
-  for (const diagnostic of boundary.diagnostics) {
-    process.stderr.write(`${diagnostic}\n`);
-  }
-  const boundaryStatus = boundary.counts.size > 0 ? 1 : 0;
-  const files = sourceFiles(cwd);
-  if (files === null) {
-    const result = spawnSync("ast-grep", ["scan", ...walkArgs], {
-      cwd,
-      stdio: "inherit",
-    });
-    if (result.error) {
-      throw new Error("could not run ast-grep", { cause: result.error });
-    }
-    const status = result.status ?? 1;
-    return status !== 0 ? status : boundaryStatus;
-  }
-  if (files.length === 0) {
-    return boundaryStatus;
-  }
-  let status = 0;
-  for (const group of batch(files)) {
-    const result = spawnSync(
-      "ast-grep",
-      ["scan", ...walkArgs, ...group.map((file) => `./${file}`)],
-      {
-        cwd,
-        stdio: "inherit",
-      },
-    );
-    if (result.error) {
-      throw new Error("could not run ast-grep", { cause: result.error });
-    }
-    if (result.status !== 0 && status === 0) {
-      status = result.status ?? 1;
-    }
-  }
-  return status !== 0 ? status : boundaryStatus;
+  const scannedBoundary = boundary ?? scanBoundary(ctx);
+  mergeCounts(counts, scannedBoundary.counts);
+  const diagnostics =
+    ctx.mode === "strict"
+      ? [...scannedBoundary.diagnostics, ...astDiagnostics]
+      : [...astDiagnostics, ...scannedBoundary.diagnostics];
+  return { counts, diagnostics, status };
 }

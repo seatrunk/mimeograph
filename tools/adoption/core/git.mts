@@ -70,7 +70,7 @@ export function tryTopLevel(cwd: string): string | null {
   );
 }
 
-export function listPaths(cwd: string): string[] | null {
+export function listPaths(cwd: string, sourceRoot: string): string[] | null {
   if (tryTopLevel(cwd) === null) {
     return null;
   }
@@ -87,7 +87,7 @@ export function listPaths(cwd: string): string[] | null {
     if (!parts.includes("node_modules")) {
       return true;
     }
-    if (name !== "src" && !name.startsWith("src/")) {
+    if (name !== sourceRoot && !name.startsWith(`${sourceRoot}/`)) {
       return false;
     }
     const info = lstatSync(join(cwd, name), { throwIfNoEntry: false });
@@ -95,8 +95,11 @@ export function listPaths(cwd: string): string[] | null {
   });
 }
 
-export function listFiles(cwd: string): string[] | null {
-  const listed = listPaths(cwd);
+export function listFiles(
+  cwd: string,
+  sourceRoot: string,
+  listed: string[] | null = listPaths(cwd, sourceRoot),
+): string[] | null {
   if (listed === null) {
     return null;
   }
