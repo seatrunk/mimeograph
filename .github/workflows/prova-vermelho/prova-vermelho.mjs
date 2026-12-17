@@ -60,7 +60,8 @@ function exemption(labels, body) {
   if (hasLabel) {
     return {
       status: "fail",
-      message: "Label sem-vermelho requires a PR body line: Sem vermelho: <reason>",
+      message:
+        "Label sem-vermelho requires a PR body line: Sem vermelho: <reason>",
     };
   }
   return { status: "none" };
@@ -380,9 +381,7 @@ function isScoped(test, diff, status) {
 
 function eachPattern(name) {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(
-    `^${escaped.replace(/%[sdifjoOp#]/g, ".*")}$`,
-  );
+  return new RegExp(`^${escaped.replace(/%[sdifjoOp#]/g, ".*")}$`);
 }
 
 function normalizePath(baseDir, path) {
@@ -463,8 +462,7 @@ async function main() {
     return;
   }
   const testFiles = files.filter(
-    (file) =>
-      /^tests\/.*\.test\.ts$/.test(file.path) && file.status !== "D",
+    (file) => /^tests\/.*\.test\.ts$/.test(file.path) && file.status !== "D",
   );
   const scopedByFile = new Map();
   for (const file of testFiles) {
@@ -481,9 +479,7 @@ async function main() {
     console.log("No changed or new tests; proof passed.");
     return;
   }
-  const changedTests = files.filter((file) =>
-    file.path.startsWith("tests/"),
-  );
+  const changedTests = files.filter((file) => file.path.startsWith("tests/"));
   const workRoot = mkdtempSync(join(tmpdir(), "prova-vermelho-"));
   const baseDir = join(workRoot, "base");
   try {
@@ -497,7 +493,11 @@ async function main() {
       mkdirSync(dirname(destination), { recursive: true });
       writeFileSync(destination, gitShow(headSha, file.path));
     }
-    symlinkSync(join(root, "node_modules"), join(baseDir, "node_modules"), "dir");
+    symlinkSync(
+      join(root, "node_modules"),
+      join(baseDir, "node_modules"),
+      "dir",
+    );
     const reportPath = join(workRoot, "vitest.json");
     const vitest = join(root, "node_modules/.bin/vitest");
     const runResult = spawnSync(
@@ -528,9 +528,7 @@ async function main() {
       (sum, tests) => sum + tests.length,
       0,
     );
-    console.log(
-      `Scoped tests: ${total} across ${scopedByFile.size} file(s).`,
-    );
+    console.log(`Scoped tests: ${total} across ${scopedByFile.size} file(s).`);
     if (passedOnBase.length > 0) {
       console.log("Tests that passed on the base:");
       for (const entry of passedOnBase) {
