@@ -1,0 +1,85 @@
+id: go-no-shadow-predeclared
+language: Go
+severity: error
+message: "Do not declare a name that shadows a Go 1.27 predeclared identifier. Rename the declaration to a descriptive identifier that is not predeclared; use `_` for an unused result or binding."
+files:
+  - "**/*.go"
+utils:
+  predeclared-name:
+    regex: "^(any|append|bool|byte|cap|clear|close|comparable|complex|complex128|complex64|copy|delete|error|false|float32|float64|imag|int|int16|int32|int64|int8|iota|len|make|max|min|new|nil|panic|print|println|real|recover|rune|string|true|uint|uint16|uint32|uint64|uint8|uintptr)$"
+  range-binding:
+    all:
+      - kind: range_clause
+      - regex: "^[^=:]*:="
+  receive-binding:
+    all:
+      - kind: receive_statement
+      - regex: "^[^=:]*:="
+rule:
+  any:
+    - all:
+        - kind: identifier
+        - matches: predeclared-name
+        - any:
+            - inside:
+                kind: function_declaration
+                field: name
+            - inside:
+                kind: var_spec
+                field: name
+            - inside:
+                kind: const_spec
+                field: name
+            - inside:
+                kind: parameter_declaration
+                field: name
+            - inside:
+                kind: variadic_parameter_declaration
+                field: name
+            - inside:
+                kind: type_parameter_declaration
+                field: name
+            - inside:
+                kind: short_var_declaration
+                field: left
+                stopBy: end
+            - inside:
+                matches: range-binding
+                field: left
+                stopBy: end
+            - inside:
+                kind: type_switch_statement
+                field: alias
+                stopBy: end
+            - inside:
+                matches: receive-binding
+                field: left
+                stopBy: end
+    - all:
+        - kind: type_identifier
+        - matches: predeclared-name
+        - any:
+            - inside:
+                kind: type_spec
+                field: name
+            - inside:
+                kind: type_alias
+                field: name
+    - all:
+        - kind: field_identifier
+        - matches: predeclared-name
+        - inside:
+            kind: method_declaration
+            field: name
+    - all:
+        - kind: package_identifier
+        - matches: predeclared-name
+        - inside:
+            kind: import_spec
+            field: name
+    - all:
+        - kind: label_name
+        - matches: predeclared-name
+        - inside:
+            kind: labeled_statement
+            field: label
