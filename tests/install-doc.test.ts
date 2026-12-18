@@ -297,6 +297,30 @@ describe("INSTALL.md path B Python", () => {
     expect(body).toContain("pnpm install");
   });
 
+  test("B4 asks for .gitignore before installing on a Python repository", () => {
+    const b4 = section("Step B4.");
+    expect(b4).toContain(
+      "ask the human whether you may create `$TARGET/.gitignore` or add `node_modules/` to the existing one",
+    );
+    expect(b4).toContain(
+      "`.gitignore` (if created or edited on a Python repository)",
+    );
+    const b7 = section("Step B7.");
+    expect(b7).toContain(".gitignore (if created or edited)");
+  });
+
+  test("B3a requires the python pack even when package.json exists", () => {
+    const b3a = section("Step B3a.");
+    expect(b3a).toContain(
+      "even when the code lives in `src/` and `package.json` already exists",
+    );
+    expect(b3a).toContain('"packs": ["typescript", "python"]');
+    const b6 = section("Step B6.");
+    expect(b6).toContain(
+      "any Python repository, with or without `package.json`",
+    );
+  });
+
   test("B6 uses a Python probe when the python pack is selected", () => {
     const body = section("Step B6.");
     expect(body).toContain("mimeograph-probe.py");
@@ -326,6 +350,32 @@ describe("INSTALL.md path C", () => {
   test("does not duplicate rules, pack or core inside templates/python", () => {
     expect(existsSync(join(root, "templates/python/rules"))).toBe(false);
     expect(existsSync(join(root, "templates/python/tools"))).toBe(false);
+  });
+
+  test("path C allows step 3 and resumes at step C2", () => {
+    const step1 = section("Step 1.", "##");
+    expect(step1).toContain("Do not use steps 4 to 9");
+    expect(step1).not.toContain("Do not use steps 3 to 9");
+    const c1 = section("Step C1.");
+    expect(c1).toContain("Run only step 3");
+    expect(c1).toContain("continue at step C2");
+  });
+
+  test("C2 writes NAME into package.json and renames no Python paths", () => {
+    const c2 = section("Step C2.");
+    expect(c2).toContain("pkg.name = process.argv[2]");
+    expect(c2).toContain(
+      "Do not rename `pyproject.toml`, `uv.lock` or `src/app`",
+    );
+    const c4 = section("Step C4.");
+    expect(c4).not.toContain("renamed");
+  });
+
+  test("C1 accepts a previous run after a failed C3", () => {
+    const c1 = section("Step C1.");
+    expect(c1).toContain("previous run");
+    expect(c1).toContain("with `not-empty` plus the project name");
+    expect(c1).toContain("then step C3");
   });
 });
 

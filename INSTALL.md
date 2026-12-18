@@ -29,7 +29,7 @@ Ask the human which one they want:
 
 If the answer is **B**: do step 2, then follow **Path B** (steps B1 to B7, after step 9). Do not use steps 3 to 9: they copy the whole template and delete files, which is only right for a new project.
 
-If the answer is **C**: do step 2 with the extra `uv --version` check, then follow **Path C** (after Path B). Do not use steps 3 to 9: they copy and strip the TypeScript template, not the Python one.
+If the answer is **C**: do step 2 with the extra `uv --version` check, then follow **Path C** (after Path B). Do not use steps 4 to 9: they copy and strip the TypeScript template, not the Python one.
 
 If the human only says "install it" and the current directory already has files or a `.git`, ask; do not assume.
 
@@ -249,6 +249,7 @@ test "$(git -C "$TARGET" rev-parse --show-toplevel 2>/dev/null)" = "$(cd "$TARGE
 git -C "$TARGET" rev-parse --verify -q HEAD >/dev/null || echo no-commits
 test -z "$(git -C "$TARGET" status --porcelain)" || echo dirty-tree
 test -f "$TARGET/package.json" || echo no-package-json
+if [ -f "$TARGET/pyproject.toml" ] || find "$TARGET" -path "$TARGET/.git" -prune -o -name '*.py' -print -quit | grep -q .; then echo python-repo; fi
 test -d "$TARGET/src" || echo no-src-root
 for f in package-lock.json yarn.lock bun.lock bun.lockb; do test ! -e "$TARGET/$f" || echo "other-package-manager:$f"; done
 for p in sgconfig.yml rules tools/adoption adoption pnpm-workspace.yaml; do test ! -e "$TARGET/$p" || echo "exists:$p"; done
@@ -259,6 +260,7 @@ It must end with `b1-done`. Any other line:
 
 - `not-a-repo-root`, `other-package-manager:...`: stop, change nothing, tell the human that this repository is not supported yet (path B needs a Node project with `package.json` or a Python project, pnpm, and the directory being the git root).
 - `no-package-json`: allowed only when this is an existing Python repository (for example it has `pyproject.toml` or Python source files). Continue with path B: step B3a makes `mimeograph.json` mandatory with `"packs": ["python"]`, and step B3b creates a minimal `package.json` after asking the human. If it is not a Python repository, stop, change nothing and tell the human that the repository is not supported yet (path B needs a Node project with `package.json` or a Python project, pnpm, and the directory being the git root).
+- `python-repo`: the repository has `pyproject.toml` or Python source files. It is an existing Python repository even if it also has `package.json`: continue with path B, step B3a is mandatory and includes the `python` pack, and step B6 uses the Python probe.
 - `no-commits`: this is a new project, not an existing one. Tell the human and go back to step 1 with path A.
 - `dirty-tree`: stop and ask the human to commit or stash their work. Do not do it for them.
 - `no-src-root`: explain to the human that `$TARGET/src` is not a directory: the catch, boundary, import, escape and `useEffect` rules apply under the source root, which defaults to `src/` at the repository root. Ask the human "Em que pasta fica o código-fonte?"; if the answer is another existing directory, do not move files and continue to B3a. If the human moves the code into `src/` and commits, run step B1 again; do not move files for them.
@@ -301,9 +303,9 @@ The first prints `ok`. The second prints `only-new-paths` and exits 0: the only 
 
 ### Step B3a. Configure `mimeograph.json`
 
-**Skip if** `$TARGET/mimeograph.json` already exists, or the code lives in `$TARGET/src` and `$TARGET/package.json` exists. When step B1 printed `no-package-json` (a Python repository), `mimeograph.json` is mandatory even if the code lives in `src/`, and it must select `"packs": ["python"]`; you must not skip this step.
+**Skip if** `$TARGET/mimeograph.json` already exists, or the repository is not a Python repository and the code lives in `$TARGET/src` and `$TARGET/package.json` exists. When step B1 printed `no-package-json` or `python-repo` (a Python repository), `mimeograph.json` is mandatory even when the code lives in `src/` and `package.json` already exists, and it must select `"packs": ["python"]`; you must not skip this step on a Python repository.
 
-Only do this step when step B1 printed `no-src-root` or `no-package-json`, or the human says the code is not under `src/`. If the code is not under `src/`, ask the human: "Em que pasta fica o código-fonte?" Use the folder they name as `SOURCE_ROOT`, or `src` when the code is already under `src`: a single relative POSIX path that exists as a directory at the repository root, without `..`, a leading or trailing slash, and not a symlink. Create `$TARGET/mimeograph.json` with that folder as `sourceRoot`:
+Only do this step when step B1 printed `no-src-root`, `no-package-json` or `python-repo`, or the human says the code is not under `src/`. If the code is not under `src/`, ask the human: "Em que pasta fica o código-fonte?" Use the folder they name as `SOURCE_ROOT`, or `src` when the code is already under `src`: a single relative POSIX path that exists as a directory at the repository root, without `..`, a leading or trailing slash, and not a symlink. Create `$TARGET/mimeograph.json` with that folder as `sourceRoot`:
 
 ```json
 {
@@ -313,7 +315,7 @@ Only do this step when step B1 printed `no-src-root` or `no-package-json`, or th
 }
 ```
 
-Replace `lib` with the answer. For a Python repository without `package.json`, replace `["typescript"]` with `["python"]`; `"packs": ["python"]` is mandatory, not optional. Do not change any other file in this step. If the repository uses `#features/*` or `#shared/*` imports, tell the human those aliases in `package.json` must point at the configured folder (for example `"#features/*": "./lib/features/*/index.ts"` and `"#shared/*": "./lib/shared/*"`); do not edit `package.json` for them without asking the human first.
+Replace `lib` with the answer. Every Python repository must keep `"python"` in `packs`: replace `["typescript"]` with `["python"]` for a Python-only repository, or use `"packs": ["typescript", "python"]` when the repository also has TypeScript code (`tsconfig.json` or `.ts`/`.tsx` files); `"packs": ["python"]` is mandatory, not optional, even when `package.json` exists. Do not change any other file in this step. If the repository uses `#features/*` or `#shared/*` imports, tell the human those aliases in `package.json` must point at the configured folder (for example `"#features/*": "./lib/features/*/index.ts"` and `"#shared/*": "./lib/shared/*"`); do not edit `package.json` for them without asking the human first.
 
 ### Step B3b. Create a minimal `package.json` for a Python repository
 
@@ -354,6 +356,7 @@ This edits files that existed before you started (and the minimal `package.json`
 2. Add `@ast-grep/cli` to `devDependencies` with `pnpm add -D`, which also updates `pnpm-lock.yaml`. If it is already in `devDependencies` (the minimal `package.json` from step B3b), run `pnpm install` instead so pnpm installs it and creates `pnpm-lock.yaml`.
 3. Add the missing scripts from the block below to `package.json`, and nothing else in it. On the minimal Python `package.json`, `ast`, `adoption:init` and `adoption:update` already match these values, so only `ast:test` is missing. If any of the names `ast`, `ast:test`, `adoption:init`, `adoption:update` already exists with a different value, stop and ask.
 4. `check`: if there is no `check` script, add `"check": "pnpm ast && pnpm ast:test"`. If there is one, append ` && pnpm ast && pnpm ast:test` to its value.
+5. On a Python repository (the minimal `package.json` from step B3b), if `.gitignore` does not contain `node_modules/`, ask the human whether you may create `$TARGET/.gitignore` or add `node_modules/` to the existing one, before running the install below, and do it only after a yes. Without it, `pnpm install` leaves `node_modules/` untracked and the check below lists it in `git status --porcelain`. If the human says no, stop.
 
 ```yaml
 allowBuilds:
@@ -391,7 +394,7 @@ cd "${TARGET:?TARGET is not set}" && test -x node_modules/.bin/ast-grep && node 
 git -C "$TARGET" status --porcelain
 ```
 
-The first prints the five scripts. The second lists only: `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml` (new or edited), `sgconfig.yml`, `rules/`, `tools/adoption/`, and `mimeograph.json` if step B3a created it. Anything else, stop and tell the human.
+The first prints the five scripts. The second lists only: `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml` (new or edited), `.gitignore` (if created or edited on a Python repository), `sgconfig.yml`, `rules/`, `tools/adoption/`, and `mimeograph.json` if step B3a created it. Anything else, stop and tell the human.
 
 ### Step B5. Record the baseline
 
@@ -415,7 +418,7 @@ cd "${TARGET:?TARGET is not set}" && pnpm ast && pnpm ast:test
 
 A new file with a comment must fail, and the repository's old violations must not. If step B5 needed `ADOPTION_BASE=<branch>`, put the same `ADOPTION_BASE=<branch>` in front of every `pnpm ast` below; without it the commands fail with exit 2 because the base is unknown. Use only the branch the human gave you in step B5.
 
-If `mimeograph.json` selects the `python` pack (the Python repository without `package.json` from step B3b), use the Python probe:
+If `mimeograph.json` selects the `python` pack (any Python repository, with or without `package.json`), use the Python probe:
 
 ```sh
 cd "${TARGET:?TARGET is not set}" && printf '# probe\nx = 1\n' > mimeograph-probe.py && pnpm ast; echo "exit=$?"
@@ -468,7 +471,7 @@ Mimeograph adopted in <TARGET> on branch chore/mimeograph-adoption.
 - pnpm ast: ok (exit 0); the probe with a comment in a new file failed as STRICT and was removed
 - your own checks: <pnpm check result, or "no check script before">
 - git: nothing staged, nothing committed, nothing pushed, no remote
-- changed: new sgconfig.yml, rules/, tools/adoption/, adoption/baseline.json, pnpm-workspace.yaml (if created), mimeograph.json (if step B3a created it); edited package.json, pnpm-lock.yaml
+- changed: new sgconfig.yml, rules/, tools/adoption/, adoption/baseline.json, pnpm-workspace.yaml (if created), .gitignore (if created or edited), mimeograph.json (if step B3a created it); edited package.json, pnpm-lock.yaml
 - CI: not touched. It needs Node 24 or newer, actions/checkout with fetch-depth: 0, and pnpm check (or pnpm ast && pnpm ast:test)
 - needs you: review the diff, commit on the branch, open the PR, change CI, protect rules/, sgconfig.yml, tools/adoption/ and adoption/ with CODEOWNERS and branch protection
 ```
@@ -485,9 +488,9 @@ The hard rules above apply. Before overwriting or deleting any file that existed
 
 Run step 2 with the extra `uv --version` check: path C requires git, Node 24 or newer, pnpm and uv. If anything is missing, stop and ask the human how they want it installed (hard rule 2).
 
-Then run step 3 to choose the project name (`NAME`) and target directory (`TARGET`), with the same empty-target check. If the target is not empty, stop and ask the human before overwriting anything.
+Then run only step 3 to choose the project name (`NAME`) and target directory (`TARGET`), with the same empty-target check; ignore its `continue with step 4` lines and continue at step C2. If the target is not empty, accept it only when step 3 recognizes a previous run of this guide (`$TARGET/sgconfig.yml` exists and its `node` command prints `$NAME`), in which case continue with step C2, whose **Skip if** skips the copy, and then step C3. Otherwise stop and ask the human before overwriting anything.
 
-Check: step 2 prints versions for `git`, `pnpm` and `uv` and `true` from `node`; step 3 ends with `ok-empty` or `ok-git-only`.
+Check: step 2 prints versions for `git`, `pnpm` and `uv` and `true` from `node`; step 3 ends with `ok-empty`, `ok-git-only`, or with `not-empty` plus the project name from the `node` command for a previous run.
 
 ### Step C2. Copy the Python template and the cage
 
@@ -505,6 +508,7 @@ This copies only the contents of `templates/python/` to the root of the new proj
   && STAGE="$(mktemp -d)" \
   && git -C "$TARGET" archive FETCH_HEAD templates/python tools/adoption rules/python | tar -x -C "$STAGE" \
   && cp -R "$STAGE/templates/python/." "$TARGET/" \
+  && node -e "const fs = require('node:fs'); const p = process.argv[1]; const pkg = JSON.parse(fs.readFileSync(p, 'utf8')); pkg.name = process.argv[2]; fs.writeFileSync(p, JSON.stringify(pkg, null, 2) + '\n');" "$TARGET/package.json" "$NAME" \
   && mkdir -p "$TARGET/tools" "$TARGET/rules" \
   && cp -R "$STAGE/tools/adoption" "$TARGET/tools/adoption" \
   && cp -R "$STAGE/rules/python" "$TARGET/rules/python" \
@@ -512,15 +516,16 @@ This copies only the contents of `templates/python/` to the root of the new proj
   && echo copy-ok
 ```
 
-Use the branch or tag the human names in place of `HEAD`; otherwise take the default branch. If `git fetch` fails because the repository is private or you have no access, stop and tell the human; do not ask for tokens (hard rule 3). If the target already belongs to a different repository root, stop and ask the human.
+Use the branch or tag the human names in place of `HEAD`; otherwise take the default branch. If `git fetch` fails because the repository is private or you have no access, stop and tell the human; do not ask for tokens (hard rule 3). If the target already belongs to a different repository root, stop and ask the human. After copying, the script writes `$NAME` into the `"name"` field of `$TARGET/package.json`. Do not rename `pyproject.toml`, `uv.lock` or `src/app`: their Python package name stays `app`.
 
 Check:
 
 ```sh
 test -f "$TARGET/pyproject.toml" && test -f "$TARGET/sgconfig.yml" && test -f "$TARGET/rules/python/py-no-comments.yml" && test -f "$TARGET/tools/adoption/cli.mts" && test -f "$TARGET/tools/adoption/packs/python/index.mts" && test ! -e "$TARGET/templates" && test ! -e "$TARGET/rules/core" && test -z "$(git -C "$TARGET" diff --cached --name-only)" && echo ok
+node -p "JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8')).name" "$TARGET/package.json"
 ```
 
-It must print `ok`: the template files are at the root, the cage is in `rules/python/` and `tools/adoption/`, and nothing is staged.
+It must print `ok`: the template files are at the root, the cage is in `rules/python/` and `tools/adoption/`, and nothing is staged. The second command prints `$NAME`.
 
 ### Step C3. Install dependencies and run the gate
 
