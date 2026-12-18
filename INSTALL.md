@@ -249,7 +249,7 @@ test "$(git -C "$TARGET" rev-parse --show-toplevel 2>/dev/null)" = "$(cd "$TARGE
 git -C "$TARGET" rev-parse --verify -q HEAD >/dev/null || echo no-commits
 test -z "$(git -C "$TARGET" status --porcelain)" || echo dirty-tree
 test -f "$TARGET/package.json" || echo no-package-json
-if [ -f "$TARGET/pyproject.toml" ] || find "$TARGET" -path "$TARGET/.git" -prune -o -name '*.py' -print -quit | grep -q .; then echo python-repo; fi
+test -z "$(git -C "$TARGET" ls-files -- pyproject.toml '*.py' 2>/dev/null)" || echo python-repo
 test -d "$TARGET/src" || echo no-src-root
 for f in package-lock.json yarn.lock bun.lock bun.lockb; do test ! -e "$TARGET/$f" || echo "other-package-manager:$f"; done
 for p in sgconfig.yml rules tools/adoption adoption pnpm-workspace.yaml; do test ! -e "$TARGET/$p" || echo "exists:$p"; done
@@ -259,8 +259,8 @@ echo b1-done
 It must end with `b1-done`. Any other line:
 
 - `not-a-repo-root`, `other-package-manager:...`: stop, change nothing, tell the human that this repository is not supported yet (path B needs a Node project with `package.json` or a Python project, pnpm, and the directory being the git root).
-- `no-package-json`: allowed only when this is an existing Python repository (for example it has `pyproject.toml` or Python source files). Continue with path B: step B3a makes `mimeograph.json` mandatory with `"packs": ["python"]`, and step B3b creates a minimal `package.json` after asking the human. If it is not a Python repository, stop, change nothing and tell the human that the repository is not supported yet (path B needs a Node project with `package.json` or a Python project, pnpm, and the directory being the git root).
-- `python-repo`: the repository has `pyproject.toml` or Python source files. It is an existing Python repository even if it also has `package.json`: continue with path B, step B3a is mandatory and includes the `python` pack, and step B6 uses the Python probe.
+- `no-package-json`: allowed only when this is an existing Python repository (for example it has a tracked `pyproject.toml` or tracked Python source files). Continue with path B: step B3a makes `mimeograph.json` mandatory with `"packs": ["python"]`, and step B3b creates a minimal `package.json` after asking the human. If it is not a Python repository, stop, change nothing and tell the human that the repository is not supported yet (path B needs a Node project with `package.json` or a Python project, pnpm, and the directory being the git root).
+- `python-repo`: the repository has a tracked `pyproject.toml` at the root or tracked Python source files; untracked and ignored files such as `node_modules/` or `.venv/` are not counted. It is an existing Python repository even if it also has `package.json`: continue with path B, step B3a is mandatory and includes the `python` pack, and step B6 uses the Python probe.
 - `no-commits`: this is a new project, not an existing one. Tell the human and go back to step 1 with path A.
 - `dirty-tree`: stop and ask the human to commit or stash their work. Do not do it for them.
 - `no-src-root`: explain to the human that `$TARGET/src` is not a directory: the catch, boundary, import, escape and `useEffect` rules apply under the source root, which defaults to `src/` at the repository root. Ask the human "Em que pasta fica o código-fonte?"; if the answer is another existing directory, do not move files and continue to B3a. If the human moves the code into `src/` and commits, run step B1 again; do not move files for them.
@@ -356,7 +356,7 @@ This edits files that existed before you started (and the minimal `package.json`
 2. Add `@ast-grep/cli` to `devDependencies` with `pnpm add -D`, which also updates `pnpm-lock.yaml`. If it is already in `devDependencies` (the minimal `package.json` from step B3b), run `pnpm install` instead so pnpm installs it and creates `pnpm-lock.yaml`.
 3. Add the missing scripts from the block below to `package.json`, and nothing else in it. On the minimal Python `package.json`, `ast`, `adoption:init` and `adoption:update` already match these values, so only `ast:test` is missing. If any of the names `ast`, `ast:test`, `adoption:init`, `adoption:update` already exists with a different value, stop and ask.
 4. `check`: if there is no `check` script, add `"check": "pnpm ast && pnpm ast:test"`. If there is one, append ` && pnpm ast && pnpm ast:test` to its value.
-5. On a Python repository (the minimal `package.json` from step B3b), if `.gitignore` does not contain `node_modules/`, ask the human whether you may create `$TARGET/.gitignore` or add `node_modules/` to the existing one, before running the install below, and do it only after a yes. Without it, `pnpm install` leaves `node_modules/` untracked and the check below lists it in `git status --porcelain`. If the human says no, stop.
+5. On a Python repository (with or without a previous `package.json`), if `.gitignore` does not contain `node_modules/`, ask the human whether you may create `$TARGET/.gitignore` or add `node_modules/` to the existing one, before running the install below, and do it only after a yes. Without it, `pnpm install` leaves `node_modules/` untracked and the check below lists it in `git status --porcelain`. If the human says no, stop.
 
 ```yaml
 allowBuilds:

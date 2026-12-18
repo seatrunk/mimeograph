@@ -326,6 +326,51 @@ describe("INSTALL.md path B Python", () => {
     expect(body).toContain("mimeograph-probe.py");
     expect(body).toContain("STRICT mimeograph-probe.py: py-no-comments x1");
   });
+
+  test(
+    "B1 does not flag a TypeScript repository with Python files in node_modules",
+    () => {
+      const dir = repoWith({
+        "package.json": "{}\n",
+        "src/index.ts": "export {};\n",
+        ".gitignore": "node_modules/\n",
+      });
+      try {
+        mkdirSync(join(dir, "node_modules/flatted"), { recursive: true });
+        writeFileSync(
+          join(dir, "node_modules/flatted/__init__.py"),
+          "x = 1\n",
+        );
+        const result = runBlock(
+          blockAfter(section("Step B1."), "Ask the human"),
+          dir,
+        );
+        expect(result.status).toBe(0);
+        expect(result.out).not.toContain("python-repo");
+        expect(result.out).toBe("b1-done\n");
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  test("B1 flags a repository with tracked Python files", () => {
+    const dir = repoWith({
+      "package.json": "{}\n",
+      "src/index.ts": "export {};\n",
+      "src/tool.py": "x = 1\n",
+    });
+    try {
+      const result = runBlock(
+        blockAfter(section("Step B1."), "Ask the human"),
+        dir,
+      );
+      expect(result.status).toBe(0);
+      expect(result.out).toBe("python-repo\nb1-done\n");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("INSTALL.md path C", () => {
