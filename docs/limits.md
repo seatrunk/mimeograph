@@ -11,8 +11,8 @@ What the cage declaredly does not catch. Source: [AGENTS.md](../AGENTS.md), the 
 
 ## Coverage
 
-- The ast-grep rules run on `src/**`, except `no-comments`, which runs on every TS/JS file in the repository. By design, `tools/` and `tests/` are outside the catch, boundary and import rules; only `no-comments` applies there.
-- Only TS/JS comments are blocked. Comments in YAML, JSON, Markdown and other files are not.
+- For the `typescript` pack, the ast-grep rules run on `src/**`, except `no-comments`, which runs on every TS/JS file in the repository. By design, `tools/` and `tests/` are outside the catch, boundary and import rules; only `no-comments` applies there. In the `python` pack, `py-import-literal`, `py-no-comments`, `py-no-docstrings`, `py-no-shadow-builtin-exception`, `py-no-swallowed-except` and `py-string-escape` run on `.py` and `.pyi` files across the repository, while `py-feature-boundaries` and `py-shared-boundaries` only run under `src/**` (or the configured `sourceRoot`).
+- In the `typescript` pack, only TS/JS comments are blocked. In the `python` pack, `py-no-comments` blocks comments in `.py` and `.pyi` files (only a `#!` shebang on line 1 and the exact `# -*- coding: utf-8 -*-` line on line 1 or 2 are allowed). Comments in YAML, JSON, Markdown and other files are not.
 - Prettier checks the file types it supports; other files (for example SVG) are not formatted or checked.
 
 ## Python
@@ -21,7 +21,7 @@ The Python rules are in `rules/python/` and are run by the `python` pack in `too
 
 - `getattr` with a literal name: `py-import-literal` only rejects `getattr` and `setattr` when the first argument is `importlib` or `builtins` (or an attribute below them) and the second argument is not a plain string literal. `getattr` with a literal name, such as `getattr(importlib, "import_module")`, passes, and the rule does not inspect what the returned attribute does. Calls on other first arguments are not examined.
 - `importlib.import_module` of a literal module that exists: a call with exactly one plain string literal argument is accepted. The rule does not resolve the module name, check that the module exists or apply the feature boundary rules to it, so the literal name of an existing module outside the allowed layout can be loaded with `importlib.import_module` without the boundary checks that apply to `import` statements.
-- Code inside `.ipynb` notebooks and files without a `.py` or `.pyi` extension: the `python` pack declares only `.py` and `.pyi` in `extensions` and filters its file list to those extensions, and the Python rules declare `**/*.py` and `**/*.pyi` file globs. `.ipynb` and other files are not examined by the Python rules or the suppression check. The symlink check (`py-symlink-in-src`) is separate and walks the source root regardless of extension.
+- Code inside `.ipynb` notebooks and files without a `.py` or `.pyi` extension: the `python` pack declares only `.py` and `.pyi` in `extensions` and filters its file list to those extensions, and six Python rules declare `**/*.py` and `**/*.pyi` file globs, while `py-feature-boundaries` declares `src/**` and `py-shared-boundaries` declares `src/*/shared/**` with an ignore for `src/*/*/shared/**`. Those two boundary rules only apply under the configured `sourceRoot`: when it is not `src`, the pack rewrites `src/` in their `files`, `ignores` and `message` fields. `.ipynb` and other files are not examined by the Python rules or the suppression check. The symlink check (`py-symlink-in-src`) is separate and checks the source root regardless of extension: in strict mode it walks the source root, while in adoption mode (`adoptionLinks`) it only examines source-root paths listed by git (`git ls-files -co --exclude-standard`), so an untracked gitignored symlink is not seen.
 
 ## Process rules are not mechanical
 
