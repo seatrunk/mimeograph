@@ -34,11 +34,13 @@ pnpm check
 
 Delete `src/features/example-a`, `src/features/example-b` and `docs/features/example-flow.md` when you have your first real feature. Run `pnpm check` before every commit; CI runs the same command.
 
+For a new Python project, use the template in [templates/python](./templates/python) and follow path C in [INSTALL.md](./INSTALL.md).
+
 ## Existing repositories
 
 Adoption mode puts the ast-grep rules on a repository that already has code: new and changed files are held to the full rules, the violations already there are recorded in a committed `adoption/baseline.json`, and that baseline can only shrink. Tell the agent the same sentence and pick path B in [INSTALL.md](./INSTALL.md). The design is in [docs/adoption.md](./docs/adoption.md).
 
-Language packs live in `tools/adoption/packs/` (the built-in pack is `typescript`), and an optional `mimeograph.json` selects the source root and active packs.
+Language packs live in `tools/adoption/packs/` (the built-in packs are `typescript` and `python`), and an optional `mimeograph.json` selects the source root and active packs.
 
 ## CI runner
 
