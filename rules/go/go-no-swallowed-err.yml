@@ -456,16 +456,14 @@ rule:
             has:
               nthChild:
                 position: "n+9"
-                ofRule:
-                  matches: discard
+              matches: discard
         - has:
             field: right
             kind: expression_list
             has:
               nthChild:
                 position: "n+9"
-                ofRule:
-                  matches: call
+              matches: call
     - kind: var_spec
       all:
         - not:
@@ -495,8 +493,7 @@ rule:
             has:
               nthChild:
                 position: "n+9"
-                ofRule:
-                  matches: call
+              matches: call
     - kind: call_expression
       has:
         field: function

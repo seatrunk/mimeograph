@@ -180,6 +180,54 @@ snapshots:
         style: secondary
         start: 32
         end: 42
+  "package a\n\nfunc f() {\n\t((_)) = f()\n}\n":
+    labels:
+      - source: "((_)) = f()"
+        style: primary
+        start: 23
+        end: 34
+      - source: "_"
+        style: secondary
+        start: 25
+        end: 26
+      - source: "(_)"
+        style: secondary
+        start: 24
+        end: 27
+      - source: "((_))"
+        style: secondary
+        start: 23
+        end: 28
+      - source: "((_))"
+        style: secondary
+        start: 23
+        end: 28
+      - source: "f()"
+        style: secondary
+        start: 31
+        end: 34
+      - source: "f()"
+        style: secondary
+        start: 31
+        end: 34
+  "package a\n\nfunc f() {\n\t((recover))()\n}\n":
+    labels:
+      - source: "((recover))()"
+        style: primary
+        start: 23
+        end: 36
+      - source: "recover"
+        style: secondary
+        start: 25
+        end: 32
+      - source: "(recover)"
+        style: secondary
+        start: 24
+        end: 33
+      - source: "((recover))"
+        style: secondary
+        start: 23
+        end: 34
   "package a\n\nfunc f() {\n\t(_) = f()\n}\n":
     labels:
       - source: "(_) = f()"
@@ -219,6 +267,32 @@ snapshots:
       - source: "(recover)"
         style: secondary
         start: 23
+        end: 32
+  "package a\n\nfunc f() {\n\t_ = (f())\n}\n":
+    labels:
+      - source: "_ = (f())"
+        style: primary
+        start: 23
+        end: 32
+      - source: "_"
+        style: secondary
+        start: 23
+        end: 24
+      - source: "_"
+        style: secondary
+        start: 23
+        end: 24
+      - source: "f()"
+        style: secondary
+        start: 28
+        end: 31
+      - source: "(f())"
+        style: secondary
+        start: 27
+        end: 32
+      - source: "(f())"
+        style: secondary
+        start: 27
         end: 32
   "package a\n\nfunc f() {\n\t_, x = f(), 1\n}\n":
     labels:
@@ -360,6 +434,10 @@ snapshots:
         style: secondary
         start: 34
         end: 37
+      - source: "(nil)"
+        style: secondary
+        start: 33
+        end: 38
       - source: "err != (nil)"
         style: secondary
         start: 26
@@ -530,6 +608,66 @@ snapshots:
         style: secondary
         start: 34
         end: 37
+  "package a\n\nfunc f() {\n\tx, _ := (f())\n}\n":
+    labels:
+      - source: "x, _ := (f())"
+        style: primary
+        start: 23
+        end: 36
+      - source: "_"
+        style: secondary
+        start: 26
+        end: 27
+      - source: "x, _"
+        style: secondary
+        start: 23
+        end: 27
+      - source: "f()"
+        style: secondary
+        start: 32
+        end: 35
+      - source: "(f())"
+        style: secondary
+        start: 31
+        end: 36
+      - source: "(f())"
+        style: secondary
+        start: 31
+        end: 36
+  "package a\n\nfunc f() {\n\tx, _ = 1, (f())\n}\n":
+    labels:
+      - source: "x, _ = 1, (f())"
+        style: primary
+        start: 23
+        end: 38
+      - source: "(f())"
+        style: secondary
+        start: 33
+        end: 38
+      - source: "1, (f())"
+        style: secondary
+        start: 30
+        end: 38
+      - source: "_"
+        style: secondary
+        start: 26
+        end: 27
+      - source: "x, _"
+        style: secondary
+        start: 23
+        end: 27
+      - source: "f()"
+        style: secondary
+        start: 34
+        end: 37
+      - source: "(f())"
+        style: secondary
+        start: 33
+        end: 38
+      - source: "1, (f())"
+        style: secondary
+        start: 30
+        end: 38
   "package a\n\nfunc f() {\n\tx, _ = 1, f()\n}\n":
     labels:
       - source: "x, _ = 1, f()"

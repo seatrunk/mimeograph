@@ -84,6 +84,105 @@ snapshots:
         style: primary
         start: 23
         end: 43
+  "package a\n\nfunc f() {\n\tg() //go:generate x\n}\n":
+    labels:
+      - source: |
+          package a
+
+          func f() {
+          	g() //go:generate x
+          }
+        style: primary
+        start: 0
+        end: 45
+      - source: "//go:generate x"
+        style: secondary
+        start: 27
+        end: 42
+  "package a\n\nfunc f() { //go:generate x\n}\n":
+    labels:
+      - source: |
+          package a
+
+          func f() { //go:generate x
+          }
+        style: primary
+        start: 0
+        end: 40
+      - source: "//go:generate x"
+        style: secondary
+        start: 22
+        end: 37
+  "package a\n\ntype T struct {\n\tx int //go:generate x\n}\n":
+    labels:
+      - source: |
+          package a
+
+          type T struct {
+          	x int //go:generate x
+          }
+        style: primary
+        start: 0
+        end: 52
+      - source: "//go:generate x"
+        style: secondary
+        start: 34
+        end: 49
+  "package a\n\nvar a int //go:embed x\nvar s string\n":
+    labels:
+      - source: |
+          package a
+
+          var a int //go:embed x
+          var s string
+        style: primary
+        start: 0
+        end: 47
+      - source: "//go:embed x"
+        style: secondary
+        start: 21
+        end: 33
+  "package a\n\nvar a int //go:generate x\n":
+    labels:
+      - source: |
+          package a
+
+          var a int //go:generate x
+        style: primary
+        start: 0
+        end: 37
+      - source: "//go:generate x"
+        style: secondary
+        start: 21
+        end: 36
+  "package a\n\nvar a int; //go:generate x\n":
+    labels:
+      - source: |
+          package a
+
+          var a int; //go:generate x
+        style: primary
+        start: 0
+        end: 38
+      - source: "//go:generate x"
+        style: secondary
+        start: 22
+        end: 37
+  "package a\n\nvar x = T{\n\ta: 1, //go:generate x\n}\n":
+    labels:
+      - source: |
+          package a
+
+          var x = T{
+          	a: 1, //go:generate x
+          }
+        style: primary
+        start: 0
+        end: 47
+      - source: "//go:generate x"
+        style: secondary
+        start: 29
+        end: 44
   "package a\n/* block */\nvar x = 1\n":
     labels:
       - source: "/* block */"
