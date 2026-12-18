@@ -1,0 +1,500 @@
+id: go-no-swallowed-err
+language: Go
+severity: error
+message: "An `if <name> != nil` block must directly contain `return` using `<name>` or `panic(<expression using name>)`. Propagate the error instead of swallowing it; do not discard a call result into `_` and do not call `recover()`."
+files:
+  - "**/*.go"
+utils:
+  discard:
+    any:
+      - kind: identifier
+        regex: "^_$"
+      - kind: parenthesized_expression
+        has:
+          matches: discard
+  call:
+    any:
+      - kind: call_expression
+      - kind: parenthesized_expression
+        has:
+          matches: call
+  recover-func:
+    any:
+      - kind: identifier
+        regex: "^recover$"
+      - kind: parenthesized_expression
+        has:
+          matches: recover-func
+  nil-operand:
+    any:
+      - kind: nil
+      - kind: parenthesized_expression
+        has:
+          matches: nil-operand
+  nil-comparison:
+    kind: binary_expression
+    all:
+      - pattern: "$_ != $_"
+      - any:
+          - has:
+              field: left
+              matches: nil-operand
+          - has:
+              field: right
+              matches: nil-operand
+  nil-condition:
+    any:
+      - matches: nil-comparison
+      - kind: parenthesized_expression
+        has:
+          matches: nil-condition
+      - kind: unary_expression
+        all:
+          - has:
+              field: operator
+              regex: "^!$"
+          - has:
+              field: operand
+              matches: nil-condition
+      - kind: binary_expression
+        all:
+          - any:
+              - pattern: "$_ && $_"
+              - pattern: "$_ || $_"
+          - any:
+              - has:
+                  field: left
+                  matches: nil-condition
+              - has:
+                  field: right
+                  matches: nil-condition
+  err-use:
+    all:
+      - kind: identifier
+        pattern: $ERR
+      - not:
+          inside:
+            kind: keyed_element
+            field: key
+            not:
+              inside:
+                kind: composite_literal
+                has:
+                  field: type
+                  any:
+                    - kind: map_type
+                    - kind: array_type
+                    - kind: slice_type
+                    - kind: implicit_length_array_type
+                stopBy:
+                  kind: literal_element
+            stopBy: end
+  allowed-if:
+    kind: if_statement
+    all:
+      - has:
+          field: condition
+          pattern: $ERR != nil
+          has:
+            field: left
+            kind: identifier
+      - has:
+          field: consequence
+          kind: block
+          has:
+            kind: statement_list
+            has:
+              any:
+                - kind: return_statement
+                  has:
+                    stopBy: end
+                    matches: err-use
+                - kind: expression_statement
+                  has:
+                    kind: call_expression
+                    all:
+                      - has:
+                          field: function
+                          kind: identifier
+                          regex: "^panic$"
+                      - has:
+                          field: arguments
+                          has:
+                            stopBy: end
+                            matches: err-use
+  interface-assertion:
+    kind: var_spec
+    all:
+      - any:
+          - inside:
+              kind: var_declaration
+              inside:
+                kind: source_file
+                stopBy: neighbor
+              stopBy: neighbor
+          - inside:
+              kind: var_spec_list
+              inside:
+                kind: var_declaration
+                inside:
+                  kind: source_file
+                  stopBy: neighbor
+                stopBy: neighbor
+              stopBy: neighbor
+      - has:
+          field: value
+          has:
+            kind: call_expression
+            pattern: "(*$T)(nil)"
+      - has:
+          field: type
+          any:
+            - kind: type_identifier
+            - kind: qualified_type
+            - kind: generic_type
+      - has:
+          field: name
+          kind: identifier
+          regex: "^_$"
+      - not:
+          has:
+            nthChild:
+              position: 2
+              ofRule:
+                kind: identifier
+  single-expr:
+    all:
+      - has:
+          field: left
+          kind: expression_list
+          has:
+            nthChild:
+              position: 1
+              reverse: true
+            matches: discard
+      - has:
+          field: right
+          kind: expression_list
+          all:
+            - has:
+                nthChild: 1
+                matches: call
+            - not:
+                has:
+                  nthChild: 2
+  paired-expr:
+    any:
+      - all:
+          - has:
+              field: left
+              kind: expression_list
+              has:
+                nthChild: 1
+                matches: discard
+          - has:
+              field: right
+              kind: expression_list
+              has:
+                nthChild: 1
+                matches: call
+      - all:
+          - has:
+              field: left
+              kind: expression_list
+              has:
+                nthChild: 2
+                matches: discard
+          - has:
+              field: right
+              kind: expression_list
+              has:
+                nthChild: 2
+                matches: call
+      - all:
+          - has:
+              field: left
+              kind: expression_list
+              has:
+                nthChild: 3
+                matches: discard
+          - has:
+              field: right
+              kind: expression_list
+              has:
+                nthChild: 3
+                matches: call
+      - all:
+          - has:
+              field: left
+              kind: expression_list
+              has:
+                nthChild: 4
+                matches: discard
+          - has:
+              field: right
+              kind: expression_list
+              has:
+                nthChild: 4
+                matches: call
+      - all:
+          - has:
+              field: left
+              kind: expression_list
+              has:
+                nthChild: 5
+                matches: discard
+          - has:
+              field: right
+              kind: expression_list
+              has:
+                nthChild: 5
+                matches: call
+      - all:
+          - has:
+              field: left
+              kind: expression_list
+              has:
+                nthChild: 6
+                matches: discard
+          - has:
+              field: right
+              kind: expression_list
+              has:
+                nthChild: 6
+                matches: call
+      - all:
+          - has:
+              field: left
+              kind: expression_list
+              has:
+                nthChild: 7
+                matches: discard
+          - has:
+              field: right
+              kind: expression_list
+              has:
+                nthChild: 7
+                matches: call
+      - all:
+          - has:
+              field: left
+              kind: expression_list
+              has:
+                nthChild: 8
+                matches: discard
+          - has:
+              field: right
+              kind: expression_list
+              has:
+                nthChild: 8
+                matches: call
+  single-var:
+    all:
+      - has:
+          nthChild:
+            position: 1
+            reverse: true
+            ofRule:
+              kind: identifier
+          kind: identifier
+          regex: "^_$"
+      - has:
+          field: value
+          kind: expression_list
+          all:
+            - has:
+                nthChild: 1
+                matches: call
+            - not:
+                has:
+                  nthChild: 2
+  paired-var:
+    any:
+      - all:
+          - has:
+              nthChild:
+                position: 1
+                ofRule:
+                  kind: identifier
+              kind: identifier
+              regex: "^_$"
+          - has:
+              field: value
+              kind: expression_list
+              has:
+                nthChild: 1
+                matches: call
+      - all:
+          - has:
+              nthChild:
+                position: 2
+                ofRule:
+                  kind: identifier
+              kind: identifier
+              regex: "^_$"
+          - has:
+              field: value
+              kind: expression_list
+              has:
+                nthChild: 2
+                matches: call
+      - all:
+          - has:
+              nthChild:
+                position: 3
+                ofRule:
+                  kind: identifier
+              kind: identifier
+              regex: "^_$"
+          - has:
+              field: value
+              kind: expression_list
+              has:
+                nthChild: 3
+                matches: call
+      - all:
+          - has:
+              nthChild:
+                position: 4
+                ofRule:
+                  kind: identifier
+              kind: identifier
+              regex: "^_$"
+          - has:
+              field: value
+              kind: expression_list
+              has:
+                nthChild: 4
+                matches: call
+      - all:
+          - has:
+              nthChild:
+                position: 5
+                ofRule:
+                  kind: identifier
+              kind: identifier
+              regex: "^_$"
+          - has:
+              field: value
+              kind: expression_list
+              has:
+                nthChild: 5
+                matches: call
+      - all:
+          - has:
+              nthChild:
+                position: 6
+                ofRule:
+                  kind: identifier
+              kind: identifier
+              regex: "^_$"
+          - has:
+              field: value
+              kind: expression_list
+              has:
+                nthChild: 6
+                matches: call
+      - all:
+          - has:
+              nthChild:
+                position: 7
+                ofRule:
+                  kind: identifier
+              kind: identifier
+              regex: "^_$"
+          - has:
+              field: value
+              kind: expression_list
+              has:
+                nthChild: 7
+                matches: call
+      - all:
+          - has:
+              nthChild:
+                position: 8
+                ofRule:
+                  kind: identifier
+              kind: identifier
+              regex: "^_$"
+          - has:
+              field: value
+              kind: expression_list
+              has:
+                nthChild: 8
+                matches: call
+rule:
+  any:
+    - kind: if_statement
+      all:
+        - has:
+            field: condition
+            matches: nil-condition
+        - not:
+            matches: allowed-if
+    - all:
+        - any:
+            - kind: assignment_statement
+            - kind: short_var_declaration
+        - matches: single-expr
+    - all:
+        - any:
+            - kind: assignment_statement
+            - kind: short_var_declaration
+        - has:
+            field: right
+            kind: expression_list
+            has:
+              nthChild: 2
+        - matches: paired-expr
+    - all:
+        - any:
+            - kind: assignment_statement
+            - kind: short_var_declaration
+        - has:
+            field: left
+            kind: expression_list
+            has:
+              nthChild:
+                position: "n+9"
+              matches: discard
+        - has:
+            field: right
+            kind: expression_list
+            has:
+              nthChild:
+                position: "n+9"
+              matches: call
+    - kind: var_spec
+      all:
+        - not:
+            matches: interface-assertion
+        - any:
+            - matches: single-var
+            - all:
+                - has:
+                    field: value
+                    kind: expression_list
+                    has:
+                      nthChild: 2
+                - matches: paired-var
+    - kind: var_spec
+      all:
+        - not:
+            matches: interface-assertion
+        - has:
+            nthChild:
+              position: "n+9"
+              ofRule:
+                kind: identifier
+            matches: discard
+        - has:
+            field: value
+            kind: expression_list
+            has:
+              nthChild:
+                position: "n+9"
+              matches: call
+    - kind: call_expression
+      has:
+        field: function
+        matches: recover-func

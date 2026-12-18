@@ -1,0 +1,38 @@
+id: go-import-allow
+language: Go
+severity: error
+message: 'An import must have a literal path and either no alias or an identifier alias. Use no dot imports; use a blank import only for `_ "embed"`; do not import `plugin`, `unsafe`, `reflect` or `"C"`.'
+files:
+  - "**/*.go"
+utils:
+  allowed-import-spec:
+    kind: import_spec
+    any:
+      - all:
+          - has:
+              field: path
+              any:
+                - kind: interpreted_string_literal
+                - kind: raw_string_literal
+              not:
+                regex: '^("(plugin|unsafe|reflect|C)"|`(plugin|unsafe|reflect|C)`)$'
+          - any:
+              - kind: import_spec
+                not:
+                  has:
+                    field: name
+                    regex: "."
+              - has:
+                  field: name
+                  kind: package_identifier
+      - all:
+          - has:
+              field: path
+              regex: '^("embed"|`embed`)$'
+          - has:
+              field: name
+              kind: blank_identifier
+rule:
+  kind: import_spec
+  not:
+    matches: allowed-import-spec

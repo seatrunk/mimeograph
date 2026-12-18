@@ -1,0 +1,18 @@
+id: go-import-allow
+valid:
+  - "import \"fmt\"\n"
+  - "import str \"strings\"\n"
+  - "import _ \"embed\"\n"
+  - "import \"embed\"\n"
+  - "import (\n\t\"fmt\"\n\tstr \"strings\"\n\t_ \"embed\"\n)\n"
+invalid:
+  - "import . \"fmt\"\n"
+  - "import _ \"net/http/pprof\"\n"
+  - "import \"plugin\"\n"
+  - "import \"unsafe\"\n"
+  - "import \"reflect\"\n"
+  - "import \"C\"\n"
+  - "import (\n\t\"fmt\"\n\t. \"os\"\n)\n"
+  - "import (\n\t_ \"embed\"\n\t_ \"net/http/pprof\"\n)\n"
+  - "import (\n\t\"fmt\"\n\tu \"unsafe\"\n)\n"
+  - "import _ \"plugin\"\n"

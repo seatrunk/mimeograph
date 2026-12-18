@@ -1,0 +1,33 @@
+id: go-no-comments
+language: Go
+severity: error
+message: "Only `//go:build <expr>` before the package clause, `//go:embed <patterns>` directly above a var declaration and `//go:generate <cmd>` are accepted in Go files. Directives must start their own line. Remove every other comment, including doc comments, block comments, `//nolint`, `//lint:ignore`, `// +build`, `//go:linkname`, `//go:noinline`, `//go:nosplit`, `//export`, `//line` and `ast-grep-ignore`."
+files:
+  - "**/*.go"
+rule:
+  any:
+    - kind: comment
+      not:
+        any:
+          - all:
+              - regex: '^//go:build[ \t]+\S.*$'
+              - precedes:
+                  kind: package_clause
+                  stopBy: end
+          - all:
+              - regex: '^//go:embed[ \t]+\S.*$'
+              - precedes:
+                  kind: var_declaration
+                  stopBy:
+                    not:
+                      kind: comment
+              - inside:
+                  kind: source_file
+                  stopBy: neighbor
+          - regex: '^//go:generate[ \t]+\S.*$'
+    - kind: source_file
+      regex: '[^ \t\n][ \t]*//go:(generate|embed)[ \t]'
+      has:
+        kind: comment
+        stopBy: end
+        regex: "^//go:(generate|embed)"

@@ -1,0 +1,13 @@
+id: go-string-escape
+language: Go
+severity: error
+message: "In interpreted string literals accept only the escapes `\\\\`, `\\\"`, `\\n`, `\\r` and `\\t`; in rune literals accept only `\\\\`, `\\'`, `\\n`, `\\r` and `\\t`. Raw literals are not parsed for escapes. Replace any other escape with readable text, a raw literal or one of the allowed escapes."
+files:
+  - "**/*.go"
+rule:
+  any:
+    - kind: escape_sequence
+      not:
+        regex: '^\\(\\|"|n|r|t)$'
+    - kind: rune_literal
+      regex: '\x27\\[^\\\x27nrt]'
