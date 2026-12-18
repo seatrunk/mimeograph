@@ -1,5 +1,11 @@
 id: go-string-escape
 snapshots:
+  "package a\n\nfunc f() {\n\tr = '\\\"'\n}\n":
+    labels:
+      - source: "'\\\"'"
+        style: primary
+        start: 27
+        end: 31
   "r = '\\101'\n":
     labels:
       - source: "'\\101'"

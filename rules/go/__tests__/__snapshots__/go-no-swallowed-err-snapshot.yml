@@ -30,8 +30,8 @@ snapshots:
         end: 10
       - source: "_"
         style: secondary
-        start: 0
-        end: 1
+        start: 3
+        end: 4
       - source: "_, _"
         style: secondary
         start: 0
@@ -60,6 +60,10 @@ snapshots:
         style: primary
         start: 0
         end: 44
+      - source: "nil"
+        style: secondary
+        start: 10
+        end: 13
       - source: "err != nil"
         style: secondary
         start: 3
@@ -70,6 +74,10 @@ snapshots:
         style: primary
         start: 0
         end: 33
+      - source: "nil"
+        style: secondary
+        start: 10
+        end: 13
       - source: "err != nil"
         style: secondary
         start: 3
@@ -80,6 +88,10 @@ snapshots:
         style: primary
         start: 0
         end: 31
+      - source: "nil"
+        style: secondary
+        start: 10
+        end: 13
       - source: "err != nil"
         style: secondary
         start: 3
@@ -90,6 +102,10 @@ snapshots:
         style: primary
         start: 0
         end: 29
+      - source: "nil"
+        style: secondary
+        start: 10
+        end: 13
       - source: "err != nil"
         style: secondary
         start: 3
@@ -100,6 +116,10 @@ snapshots:
         style: primary
         start: 0
         end: 31
+      - source: "nil"
+        style: secondary
+        start: 10
+        end: 13
       - source: "err != nil"
         style: secondary
         start: 3
@@ -110,6 +130,10 @@ snapshots:
         style: primary
         start: 0
         end: 16
+      - source: "nil"
+        style: secondary
+        start: 10
+        end: 13
       - source: "err != nil"
         style: secondary
         start: 3
@@ -120,10 +144,422 @@ snapshots:
         style: primary
         start: 0
         end: 28
+      - source: "nil"
+        style: secondary
+        start: 22
+        end: 25
       - source: "err != nil"
         style: secondary
         start: 15
         end: 25
+  "package a\n\nfunc f() error {\n\tif err != nil {\n\t\treturn T{err: nil}\n\t}\n\treturn nil\n}\n":
+    labels:
+      - source: "if err != nil {\n\t\treturn T{err: nil}\n\t}"
+        style: primary
+        start: 29
+        end: 68
+      - source: "nil"
+        style: secondary
+        start: 39
+        end: 42
+      - source: "err != nil"
+        style: secondary
+        start: 32
+        end: 42
+  "package a\n\nfunc f() error {\n\tif nil != err {\n\t\treturn err\n\t}\n\treturn nil\n}\n":
+    labels:
+      - source: "if nil != err {\n\t\treturn err\n\t}"
+        style: primary
+        start: 29
+        end: 60
+      - source: "nil"
+        style: secondary
+        start: 32
+        end: 35
+      - source: "nil != err"
+        style: secondary
+        start: 32
+        end: 42
+  "package a\n\nfunc f() {\n\t(_) = f()\n}\n":
+    labels:
+      - source: "(_) = f()"
+        style: primary
+        start: 23
+        end: 32
+      - source: "_"
+        style: secondary
+        start: 24
+        end: 25
+      - source: "(_)"
+        style: secondary
+        start: 23
+        end: 26
+      - source: "(_)"
+        style: secondary
+        start: 23
+        end: 26
+      - source: "f()"
+        style: secondary
+        start: 29
+        end: 32
+      - source: "f()"
+        style: secondary
+        start: 29
+        end: 32
+  "package a\n\nfunc f() {\n\t(recover)()\n}\n":
+    labels:
+      - source: "(recover)()"
+        style: primary
+        start: 23
+        end: 34
+      - source: "recover"
+        style: secondary
+        start: 24
+        end: 31
+      - source: "(recover)"
+        style: secondary
+        start: 23
+        end: 32
+  "package a\n\nfunc f() {\n\t_, x = f(), 1\n}\n":
+    labels:
+      - source: "_, x = f(), 1"
+        style: primary
+        start: 23
+        end: 36
+      - source: "1"
+        style: secondary
+        start: 35
+        end: 36
+      - source: "f(), 1"
+        style: secondary
+        start: 30
+        end: 36
+      - source: "_"
+        style: secondary
+        start: 23
+        end: 24
+      - source: "_, x"
+        style: secondary
+        start: 23
+        end: 27
+      - source: "f()"
+        style: secondary
+        start: 30
+        end: 33
+      - source: "f(), 1"
+        style: secondary
+        start: 30
+        end: 36
+  "package a\n\nfunc f() {\n\ta, _, c = 1, f(), 3\n}\n":
+    labels:
+      - source: "a, _, c = 1, f(), 3"
+        style: primary
+        start: 23
+        end: 42
+      - source: "f()"
+        style: secondary
+        start: 36
+        end: 39
+      - source: "1, f(), 3"
+        style: secondary
+        start: 33
+        end: 42
+      - source: "_"
+        style: secondary
+        start: 26
+        end: 27
+      - source: "a, _, c"
+        style: secondary
+        start: 23
+        end: 30
+      - source: "f()"
+        style: secondary
+        start: 36
+        end: 39
+      - source: "1, f(), 3"
+        style: secondary
+        start: 33
+        end: 42
+  "package a\n\nfunc f() {\n\ta, b, _ := f()\n}\n":
+    labels:
+      - source: "a, b, _ := f()"
+        style: primary
+        start: 23
+        end: 37
+      - source: "_"
+        style: secondary
+        start: 29
+        end: 30
+      - source: "a, b, _"
+        style: secondary
+        start: 23
+        end: 30
+      - source: "f()"
+        style: secondary
+        start: 34
+        end: 37
+      - source: "f()"
+        style: secondary
+        start: 34
+        end: 37
+  "package a\n\nfunc f() {\n\ta, b, _ = 1, 2, f()\n}\n":
+    labels:
+      - source: "a, b, _ = 1, 2, f()"
+        style: primary
+        start: 23
+        end: 42
+      - source: "2"
+        style: secondary
+        start: 36
+        end: 37
+      - source: "1, 2, f()"
+        style: secondary
+        start: 33
+        end: 42
+      - source: "_"
+        style: secondary
+        start: 29
+        end: 30
+      - source: "a, b, _"
+        style: secondary
+        start: 23
+        end: 30
+      - source: "f()"
+        style: secondary
+        start: 39
+        end: 42
+      - source: "1, 2, f()"
+        style: secondary
+        start: 33
+        end: 42
+  "package a\n\nfunc f() {\n\tif (err != nil) {}\n}\n":
+    labels:
+      - source: "if (err != nil) {}"
+        style: primary
+        start: 23
+        end: 41
+      - source: "nil"
+        style: secondary
+        start: 34
+        end: 37
+      - source: "err != nil"
+        style: secondary
+        start: 27
+        end: 37
+      - source: "(err != nil)"
+        style: secondary
+        start: 26
+        end: 38
+  "package a\n\nfunc f() {\n\tif err != (nil) {}\n}\n":
+    labels:
+      - source: "if err != (nil) {}"
+        style: primary
+        start: 23
+        end: 41
+      - source: "nil"
+        style: secondary
+        start: 34
+        end: 37
+      - source: "err != (nil)"
+        style: secondary
+        start: 26
+        end: 38
+  "package a\n\nfunc f() {\n\tif err != nil && x {\n\t\tlog.Print(err)\n\t}\n}\n":
+    labels:
+      - source: "if err != nil && x {\n\t\tlog.Print(err)\n\t}"
+        style: primary
+        start: 23
+        end: 63
+      - source: "nil"
+        style: secondary
+        start: 33
+        end: 36
+      - source: "err != nil"
+        style: secondary
+        start: 26
+        end: 36
+      - source: "err != nil && x"
+        style: secondary
+        start: 26
+        end: 41
+  "package a\n\nfunc f() {\n\tif err != nil && x {}\n}\n":
+    labels:
+      - source: "if err != nil && x {}"
+        style: primary
+        start: 23
+        end: 44
+      - source: "nil"
+        style: secondary
+        start: 33
+        end: 36
+      - source: "err != nil"
+        style: secondary
+        start: 26
+        end: 36
+      - source: "err != nil && x"
+        style: secondary
+        start: 26
+        end: 41
+  "package a\n\nfunc f() {\n\tif nil != err {}\n}\n":
+    labels:
+      - source: "if nil != err {}"
+        style: primary
+        start: 23
+        end: 39
+      - source: "nil"
+        style: secondary
+        start: 26
+        end: 29
+      - source: "nil != err"
+        style: secondary
+        start: 26
+        end: 36
+  "package a\n\nfunc f() {\n\tvar ( _ = f() )\n}\n":
+    labels:
+      - source: "_ = f()"
+        style: primary
+        start: 29
+        end: 36
+      - source: "_"
+        style: secondary
+        start: 29
+        end: 30
+      - source: "f()"
+        style: secondary
+        start: 33
+        end: 36
+      - source: "f()"
+        style: secondary
+        start: 33
+        end: 36
+  "package a\n\nfunc f() {\n\tvar _ = f()\n}\n":
+    labels:
+      - source: "_ = f()"
+        style: primary
+        start: 27
+        end: 34
+      - source: "_"
+        style: secondary
+        start: 27
+        end: 28
+      - source: "f()"
+        style: secondary
+        start: 31
+        end: 34
+      - source: "f()"
+        style: secondary
+        start: 31
+        end: 34
+  "package a\n\nfunc f() {\n\tvar _ error = f()\n}\n":
+    labels:
+      - source: "_ error = f()"
+        style: primary
+        start: 27
+        end: 40
+      - source: "_"
+        style: secondary
+        start: 27
+        end: 28
+      - source: "f()"
+        style: secondary
+        start: 37
+        end: 40
+      - source: "f()"
+        style: secondary
+        start: 37
+        end: 40
+  "package a\n\nfunc f() {\n\tvar _, _ = f()\n}\n":
+    labels:
+      - source: "_, _ = f()"
+        style: primary
+        start: 27
+        end: 37
+      - source: "_"
+        style: secondary
+        start: 30
+        end: 31
+      - source: "f()"
+        style: secondary
+        start: 34
+        end: 37
+      - source: "f()"
+        style: secondary
+        start: 34
+        end: 37
+  "package a\n\nfunc f() {\n\tvar x, _ = 1, f()\n}\n":
+    labels:
+      - source: "x, _ = 1, f()"
+        style: primary
+        start: 27
+        end: 40
+      - source: "f()"
+        style: secondary
+        start: 37
+        end: 40
+      - source: "1, f()"
+        style: secondary
+        start: 34
+        end: 40
+      - source: "_"
+        style: secondary
+        start: 30
+        end: 31
+      - source: "f()"
+        style: secondary
+        start: 37
+        end: 40
+      - source: "1, f()"
+        style: secondary
+        start: 34
+        end: 40
+  "package a\n\nfunc f() {\n\tvar x, _ = f()\n}\n":
+    labels:
+      - source: "x, _ = f()"
+        style: primary
+        start: 27
+        end: 37
+      - source: "_"
+        style: secondary
+        start: 30
+        end: 31
+      - source: "f()"
+        style: secondary
+        start: 34
+        end: 37
+      - source: "f()"
+        style: secondary
+        start: 34
+        end: 37
+  "package a\n\nfunc f() {\n\tx, _ = 1, f()\n}\n":
+    labels:
+      - source: "x, _ = 1, f()"
+        style: primary
+        start: 23
+        end: 36
+      - source: "f()"
+        style: secondary
+        start: 33
+        end: 36
+      - source: "1, f()"
+        style: secondary
+        start: 30
+        end: 36
+      - source: "_"
+        style: secondary
+        start: 26
+        end: 27
+      - source: "x, _"
+        style: secondary
+        start: 23
+        end: 27
+      - source: "f()"
+        style: secondary
+        start: 33
+        end: 36
+      - source: "1, f()"
+        style: secondary
+        start: 30
+        end: 36
   "recover()\n":
     labels:
       - source: "recover()"

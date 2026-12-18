@@ -7,6 +7,8 @@ valid:
   - "package a\n\n//go:generate go run ./gen.go\n"
   - "package a\n\nvar s = `// not a comment`\n"
   - "package a\n\nfunc f() {\n\treturn\n}\n"
+  - "package a\n\n//go:embed a.txt\n//go:embed b.txt\nvar s string\n"
+
 invalid:
   - "// Package a is a package.\npackage a\n"
   - "/* c */\npackage a\n"

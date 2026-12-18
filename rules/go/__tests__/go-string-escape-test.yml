@@ -9,6 +9,8 @@ valid:
   - "s = \"a\\tb\"\n"
   - "r = '\\n'\n"
   - "s = `raw \\u0041`\n"
+  - "package a\n\nfunc f() {\n\tr = '\\\\'\n}\n"
+
 invalid:
   - "s = \"\\x41\"\n"
   - "s = \"\\u0041\"\n"
@@ -22,3 +24,4 @@ invalid:
   - "r = '\\x41'\n"
   - "r = '\\101'\n"
   - "r = '\\u0041'\n"
+  - "package a\n\nfunc f() {\n\tr = '\\\"'\n}\n"

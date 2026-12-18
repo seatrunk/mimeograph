@@ -17,7 +17,9 @@ rule:
           - regex: '^//go:embed[ \t]+\S.*$'
           - precedes:
               kind: var_declaration
-              stopBy: neighbor
+              stopBy:
+                not:
+                  kind: comment
           - inside:
               kind: source_file
               stopBy: neighbor
