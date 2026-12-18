@@ -86,7 +86,7 @@ snapshots:
         style: primary
         start: 7
         end: 10
-      - source: "max \"math\""
+      - source: 'max "math"'
         style: secondary
         start: 7
         end: 17
