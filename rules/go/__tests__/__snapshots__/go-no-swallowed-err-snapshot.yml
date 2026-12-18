@@ -406,6 +406,28 @@ snapshots:
         style: secondary
         start: 33
         end: 42
+  "package a\n\nfunc f() {\n\ta, b, c, d, e, g, h, i, _ = 1, 2, 3, 4, 5, 6, 7, 8, f()\n}\n":
+    labels:
+      - source: "a, b, c, d, e, g, h, i, _ = 1, 2, 3, 4, 5, 6, 7, 8, f()"
+        style: primary
+        start: 23
+        end: 78
+      - source: "_"
+        style: secondary
+        start: 47
+        end: 48
+      - source: "a, b, c, d, e, g, h, i, _"
+        style: secondary
+        start: 23
+        end: 48
+      - source: "f()"
+        style: secondary
+        start: 75
+        end: 78
+      - source: "1, 2, 3, 4, 5, 6, 7, 8, f()"
+        style: secondary
+        start: 51
+        end: 78
   "package a\n\nfunc f() {\n\tif (err != nil) {}\n}\n":
     labels:
       - source: "if (err != nil) {}"
@@ -564,6 +586,24 @@ snapshots:
         style: secondary
         start: 34
         end: 37
+  "package a\n\nfunc f() {\n\tvar a, b, c, d, e, g, h, i, _ = 1, 2, 3, 4, 5, 6, 7, 8, f()\n}\n":
+    labels:
+      - source: "a, b, c, d, e, g, h, i, _ = 1, 2, 3, 4, 5, 6, 7, 8, f()"
+        style: primary
+        start: 27
+        end: 82
+      - source: "_"
+        style: secondary
+        start: 51
+        end: 52
+      - source: "f()"
+        style: secondary
+        start: 79
+        end: 82
+      - source: "1, 2, 3, 4, 5, 6, 7, 8, f()"
+        style: secondary
+        start: 55
+        end: 82
   "package a\n\nfunc f() {\n\tvar x, _ = 1, f()\n}\n":
     labels:
       - source: "x, _ = 1, f()"
