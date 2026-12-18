@@ -26,3 +26,5 @@ typeCheckingMode = "strict"
 pythonVersion = "3.13"
 include = ["src", "tests"]
 extraPaths = ["src"]
+venvPath = "."
+venv = ".venv"

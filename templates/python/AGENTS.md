@@ -14,7 +14,8 @@ With `adoption/baseline.json`, `pnpm ast` accepts only the old violations alread
 - Zero comments in any Python file. Only a `#!` shebang on line 1 and the exact `# -*- coding: utf-8 -*-` on line 1 or 2 are accepted.
 - Zero docstrings and no loose string statements; use a test or a clear name to document the behavior.
 - No swallowed exceptions: catch a specific exception and propagate it with `raise` or `return e`. No bare `except:` and no `contextlib.suppress`.
-- Dynamic loading only accepts `import importlib` without an alias and `importlib.import_module("name")` with one plain string literal. No `from importlib ...`, aliases, computed names, `__import__`, `exec`, `eval`, `compile`, or computed `getattr`/`setattr` on `importlib` or `builtins`.
+- Dynamic loading only accepts `import importlib` without an alias and `importlib.import_module("name")` with one plain string literal. No `import runpy`, `import builtins`, `from importlib ...`, aliases, computed names, `__import__`, `exec`, `eval`, `compile`, or computed `getattr`/`setattr` on `importlib` or `builtins`.
+- No `Any` in type annotations; use a concrete type or `object` and narrow it.
 - Never bind a name that shadows a Python 3.13 built-in exception class.
 - In non-raw strings accept only `\\`, `\'`, `\"`, `\n`, `\r`, `\t` and a line continuation; replace any other escape.
 - No weakened tests (do not delete or relax an assert to make it pass).

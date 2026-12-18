@@ -13,8 +13,20 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
+import { copyTree } from "./adoption-repo.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
+
+function tomlSection(text: string, name: string): string {
+  const lines = text.split("\n");
+  const start = lines.indexOf(`[${name}]`);
+  if (start === -1) {
+    return "";
+  }
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((line) => line.startsWith("["));
+  return (end === -1 ? rest : rest.slice(0, end)).join("\n");
+}
 
 function pythonRuleIds(): string[] {
   return readdirSync(join(root, "rules/python"))
@@ -154,6 +166,51 @@ describe.concurrent(
           expect(result.text).toContain("py-symlink-in-src");
         },
       );
+    });
+
+    test("template allows the ast-grep build script in pnpm workspace", () => {
+      const workspace = readFileSync(
+        join(root, "templates/python/pnpm-workspace.yaml"),
+        "utf8",
+      );
+      expect(workspace).toContain("allowBuilds:");
+      expect(workspace).toContain('"@ast-grep/cli": true');
+    });
+
+    test("pyproject points pyright at the root virtual environment", () => {
+      const pyproject = readFileSync(
+        join(root, "templates/python/pyproject.toml"),
+        "utf8",
+      );
+      const pyright = tomlSection(pyproject, "tool.pyright");
+      expect(pyright).toContain('venvPath = "."');
+      expect(pyright).toContain('venv = ".venv"');
+    });
+
+    test("template typecheck treats pyright warnings as errors", () => {
+      const manifest = JSON.parse(
+        readFileSync(join(root, "templates/python/package.json"), "utf8"),
+      ) as { scripts: { typecheck?: string } };
+      expect(manifest.scripts.typecheck).toBe("pyright --warnings");
+    });
+
+    test("template AGENTS.md forbids Any and restricted imports", () => {
+      const agents = readFileSync(
+        join(root, "templates/python/AGENTS.md"),
+        "utf8",
+      );
+      expect(agents).toContain("No `Any`");
+      expect(agents).toContain("`import runpy`");
+      expect(agents).toContain("`import builtins`");
+    });
+
+    test("snapshot ignores ENOENT only under .git", () => {
+      withTemplate({}, (dir) => {
+        const underGit = join(dir, ".git", "x");
+        expect(() => copyTree(underGit, join(dir, "a"))).not.toThrow();
+        const outsideGit = join(dir, "x");
+        expect(() => copyTree(outsideGit, join(dir, "b"))).toThrow();
+      });
     });
   },
 );
