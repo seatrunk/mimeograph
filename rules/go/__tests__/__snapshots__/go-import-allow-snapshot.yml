@@ -1,0 +1,62 @@
+id: go-import-allow
+snapshots:
+  "import \"C\"\n":
+    labels:
+      - source: "\"C\""
+        style: primary
+        start: 7
+        end: 10
+  "import \"plugin\"\n":
+    labels:
+      - source: "\"plugin\""
+        style: primary
+        start: 7
+        end: 15
+  "import \"reflect\"\n":
+    labels:
+      - source: "\"reflect\""
+        style: primary
+        start: 7
+        end: 16
+  "import \"unsafe\"\n":
+    labels:
+      - source: "\"unsafe\""
+        style: primary
+        start: 7
+        end: 15
+  "import (\n\t\"fmt\"\n\t. \"os\"\n)\n":
+    labels:
+      - source: ". \"os\""
+        style: primary
+        start: 17
+        end: 23
+  "import (\n\t\"fmt\"\n\tu \"unsafe\"\n)\n":
+    labels:
+      - source: "u \"unsafe\""
+        style: primary
+        start: 17
+        end: 27
+  "import (\n\t_ \"embed\"\n\t_ \"net/http/pprof\"\n)\n":
+    labels:
+      - source: "_ \"net/http/pprof\""
+        style: primary
+        start: 21
+        end: 39
+  "import . \"fmt\"\n":
+    labels:
+      - source: ". \"fmt\""
+        style: primary
+        start: 7
+        end: 14
+  "import _ \"net/http/pprof\"\n":
+    labels:
+      - source: "_ \"net/http/pprof\""
+        style: primary
+        start: 7
+        end: 25
+  "import _ \"plugin\"\n":
+    labels:
+      - source: "_ \"plugin\""
+        style: primary
+        start: 7
+        end: 17

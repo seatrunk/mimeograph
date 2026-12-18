@@ -1,0 +1,158 @@
+id: go-no-swallowed-err
+snapshots:
+  "_ = f()\n":
+    labels:
+      - source: "_ = f()"
+        style: primary
+        start: 0
+        end: 7
+      - source: "_"
+        style: secondary
+        start: 0
+        end: 1
+      - source: "_"
+        style: secondary
+        start: 0
+        end: 1
+      - source: "f()"
+        style: secondary
+        start: 4
+        end: 7
+      - source: "f()"
+        style: secondary
+        start: 4
+        end: 7
+  "_, _ = f()\n":
+    labels:
+      - source: "_, _ = f()"
+        style: primary
+        start: 0
+        end: 10
+      - source: "_"
+        style: secondary
+        start: 0
+        end: 1
+      - source: "_, _"
+        style: secondary
+        start: 0
+        end: 4
+      - source: "f()"
+        style: secondary
+        start: 7
+        end: 10
+      - source: "f()"
+        style: secondary
+        start: 7
+        end: 10
+  "defer func() { recover() }()\n":
+    labels:
+      - source: "recover()"
+        style: primary
+        start: 15
+        end: 24
+      - source: "recover"
+        style: secondary
+        start: 15
+        end: 22
+  "if err != nil {\n\tif cond {\n\t\treturn err\n\t}\n}\n":
+    labels:
+      - source: "if err != nil {\n\tif cond {\n\t\treturn err\n\t}\n}"
+        style: primary
+        start: 0
+        end: 44
+      - source: "err != nil"
+        style: secondary
+        start: 3
+        end: 13
+  "if err != nil {\n\tlog.Print(err)\n}\n":
+    labels:
+      - source: "if err != nil {\n\tlog.Print(err)\n}"
+        style: primary
+        start: 0
+        end: 33
+      - source: "err != nil"
+        style: secondary
+        start: 3
+        end: 13
+  "if err != nil {\n\tpanic(other)\n}\n":
+    labels:
+      - source: "if err != nil {\n\tpanic(other)\n}"
+        style: primary
+        start: 0
+        end: 31
+      - source: "err != nil"
+        style: secondary
+        start: 3
+        end: 13
+  "if err != nil {\n\treturn nil\n}\n":
+    labels:
+      - source: "if err != nil {\n\treturn nil\n}"
+        style: primary
+        start: 0
+        end: 29
+      - source: "err != nil"
+        style: secondary
+        start: 3
+        end: 13
+  "if err != nil {\n\treturn other\n}\n":
+    labels:
+      - source: "if err != nil {\n\treturn other\n}"
+        style: primary
+        start: 0
+        end: 31
+      - source: "err != nil"
+        style: secondary
+        start: 3
+        end: 13
+  "if err != nil {}\n":
+    labels:
+      - source: "if err != nil {}"
+        style: primary
+        start: 0
+        end: 16
+      - source: "err != nil"
+        style: secondary
+        start: 3
+        end: 13
+  "if err := f(); err != nil {}\n":
+    labels:
+      - source: "if err := f(); err != nil {}"
+        style: primary
+        start: 0
+        end: 28
+      - source: "err != nil"
+        style: secondary
+        start: 15
+        end: 25
+  "recover()\n":
+    labels:
+      - source: "recover()"
+        style: primary
+        start: 0
+        end: 9
+      - source: "recover"
+        style: secondary
+        start: 0
+        end: 7
+  "x, _ := f()\n":
+    labels:
+      - source: "x, _ := f()"
+        style: primary
+        start: 0
+        end: 11
+      - source: "_"
+        style: secondary
+        start: 3
+        end: 4
+      - source: "x, _"
+        style: secondary
+        start: 0
+        end: 4
+      - source: "f()"
+        style: secondary
+        start: 8
+        end: 11
+      - source: "f()"
+        style: secondary
+        start: 8
+        end: 11

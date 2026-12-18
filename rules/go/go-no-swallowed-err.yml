@@ -1,0 +1,84 @@
+id: go-no-swallowed-err
+language: Go
+severity: error
+message: "An `if <name> != nil` block must directly contain `return` using `<name>` or `panic(<expression using name>)`. Propagate the error instead of swallowing it; do not discard a call result into `_` and do not call `recover()`."
+files:
+  - "**/*.go"
+utils:
+  allowed-if:
+    kind: if_statement
+    all:
+      - has:
+          field: condition
+          pattern: $ERR != nil
+          has:
+            field: left
+            kind: identifier
+      - has:
+          field: consequence
+          kind: block
+          has:
+            kind: statement_list
+            has:
+              any:
+                - kind: return_statement
+                  has:
+                    stopBy: end
+                    kind: identifier
+                    pattern: $ERR
+                - kind: expression_statement
+                  has:
+                    kind: call_expression
+                    all:
+                      - has:
+                          field: function
+                          kind: identifier
+                          regex: "^panic$"
+                      - has:
+                          field: arguments
+                          has:
+                            stopBy: end
+                            kind: identifier
+                            pattern: $ERR
+rule:
+  any:
+    - kind: if_statement
+      all:
+        - has:
+            field: condition
+            pattern: $ERR != nil
+        - not:
+            matches: allowed-if
+    - kind: assignment_statement
+      all:
+        - has:
+            field: left
+            kind: expression_list
+            has:
+              kind: identifier
+              regex: "^_$"
+        - has:
+            field: right
+            kind: expression_list
+            has:
+              stopBy: end
+              kind: call_expression
+    - kind: short_var_declaration
+      all:
+        - has:
+            field: left
+            kind: expression_list
+            has:
+              kind: identifier
+              regex: "^_$"
+        - has:
+            field: right
+            kind: expression_list
+            has:
+              stopBy: end
+              kind: call_expression
+    - kind: call_expression
+      has:
+        field: function
+        kind: identifier
+        regex: "^recover$"

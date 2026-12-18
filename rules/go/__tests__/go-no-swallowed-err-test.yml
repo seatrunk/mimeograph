@@ -1,0 +1,22 @@
+id: go-no-swallowed-err
+valid:
+  - "if err != nil {\n\treturn fmt.Errorf(\"x: %w\", err)\n}\n"
+  - "if err := f(); err != nil {\n\treturn err\n}\n"
+  - "if err != nil {\n\tpanic(err)\n}\n"
+  - "if err != nil {\n\tlog.Print(err)\n\treturn err\n}\n"
+  - "if err != nil {\n\tpanic(fmt.Errorf(\"x: %w\", err))\n}\n"
+  - "if x == nil {\n\treturn\n}\n"
+  - "_ = 1\n"
+invalid:
+  - "if err != nil {}\n"
+  - "if err != nil {\n\tlog.Print(err)\n}\n"
+  - "_ = f()\n"
+  - "x, _ := f()\n"
+  - "defer func() { recover() }()\n"
+  - "_, _ = f()\n"
+  - "if err := f(); err != nil {}\n"
+  - "if err != nil {\n\treturn nil\n}\n"
+  - "if err != nil {\n\tif cond {\n\t\treturn err\n\t}\n}\n"
+  - "if err != nil {\n\tpanic(other)\n}\n"
+  - "recover()\n"
+  - "if err != nil {\n\treturn other\n}\n"

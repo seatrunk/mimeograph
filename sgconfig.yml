@@ -9,11 +9,16 @@ ruleDirs:
   - rules/python/py-no-shadow-builtin-exception.yml
   - rules/python/py-feature-boundaries.yml
   - rules/python/py-shared-boundaries.yml
+  - rules/go/go-no-comments.yml
+  - rules/go/go-no-swallowed-err.yml
+  - rules/go/go-import-allow.yml
+  - rules/go/go-string-escape.yml
 utilDirs:
   - rules/utils
 testConfigs:
   - testDir: rules/__tests__
   - testDir: rules/python/__tests__
+  - testDir: rules/go/__tests__
 languageGlobs:
   tsx:
     - "*.ts"
@@ -26,3 +31,5 @@ languageGlobs:
   python:
     - "*.py"
     - "*.pyi"
+  go:
+    - "*.go"
