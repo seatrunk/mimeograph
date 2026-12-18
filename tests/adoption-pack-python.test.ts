@@ -118,7 +118,7 @@ describe.concurrent("python adoption pack", { timeout: 120_000 }, () => {
   test("a Python string containing suppression text is not a suppression", () =>
     withRepo(
       {
-        ...legacyPython,
+        "mimeograph.json": pythonConfig,
         "src/clean.py": 'text = "ast-grep-ignore noqa type: ignore pyright:"\n',
       },
       (repo) => {
