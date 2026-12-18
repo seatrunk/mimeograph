@@ -241,6 +241,224 @@ describe("INSTALL.md path B", () => {
     expect(section("Step B6.")).toContain("ADOPTION_BASE=<branch>");
     expect(section("Step B7.")).toContain("ADOPTION_BASE=<branch> pnpm check");
   });
+
+  test("B1 directs no-src-root to B3a without moving files", () => {
+    const body = section("Step B1.");
+    expect(body).toContain("do not move files and continue to B3a");
+    expect(body).not.toContain("continue with the optional step B3a");
+  });
+});
+
+describe("INSTALL.md path B Python", () => {
+  test("B1 continues for a Python repository without package.json", () => {
+    const body = section("Step B1.");
+    expect(body).toContain("no-package-json");
+    expect(body).toContain("Python repository");
+    expect(body.toLowerCase()).toContain("step b3b");
+  });
+
+  test("B3a makes mimeograph.json mandatory with the python pack", () => {
+    const body = section("Step B3a.");
+    expect(body).toContain("mandatory");
+    expect(body).toContain('"packs": ["python"]');
+    expect(body).toContain("must not skip");
+    expect(body).toContain("no-package-json");
+  });
+
+  test("B3b creates the minimal package.json after asking", () => {
+    const body = section("Step B3b.");
+    expect(body).toContain(
+      '"Posso criar um package.json só para a gaiola (Node 24, sem mudar o projeto Python)?"',
+    );
+    const match = /```json\n([\s\S]*?)```/.exec(body);
+    expect(match).not.toBeNull();
+    const pkg = JSON.parse(match?.[1] ?? "{}") as {
+      private?: boolean;
+      packageManager?: string;
+      scripts?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    };
+    expect(pkg.private).toBe(true);
+    expect(pkg.packageManager).toBe("pnpm@12.23.0");
+    expect(pkg.devDependencies?.["@ast-grep/cli"]).toMatch(/^\^?0\.51/);
+    expect(pkg.scripts?.ast).toContain("tools/adoption/cli.mts scan");
+    expect(pkg.scripts?.["adoption:init"]).toContain(
+      "tools/adoption/cli.mts init",
+    );
+    expect(pkg.scripts?.["adoption:update"]).toContain(
+      "tools/adoption/cli.mts update",
+    );
+  });
+
+  test("B4 allows the @ast-grep/cli build", () => {
+    const body = section("Step B4.");
+    expect(body).toContain("allowBuilds:");
+    expect(body).toContain('"@ast-grep/cli": true');
+    expect(body).toContain("pnpm install");
+  });
+
+  test("B4 asks for .gitignore before installing on a Python repository", () => {
+    const b4 = section("Step B4.");
+    expect(b4).toContain(
+      "ask the human whether you may create `$TARGET/.gitignore` or add `node_modules/` to the existing one",
+    );
+    expect(b4).toContain(
+      "`.gitignore` (if created or edited on a Python repository)",
+    );
+    const b7 = section("Step B7.");
+    expect(b7).toContain(".gitignore (if created or edited)");
+  });
+
+  test("B3a requires the python pack even when package.json exists", () => {
+    const b3a = section("Step B3a.");
+    expect(b3a).toContain(
+      "even when the code lives in `src/` and `package.json` already exists",
+    );
+    expect(b3a).toContain('"packs": ["typescript", "python"]');
+    const b6 = section("Step B6.");
+    expect(b6).toContain(
+      "any Python repository, with or without `package.json`",
+    );
+  });
+
+  test("B6 uses a Python probe when the python pack is selected", () => {
+    const body = section("Step B6.");
+    expect(body).toContain("mimeograph-probe.py");
+    expect(body).toContain("STRICT mimeograph-probe.py: py-no-comments x1");
+  });
+
+  test("B1 does not flag a TypeScript repository with Python files in node_modules", () => {
+    const dir = repoWith({
+      "package.json": "{}\n",
+      "src/index.ts": "export {};\n",
+      ".gitignore": "node_modules/\n",
+    });
+    try {
+      mkdirSync(join(dir, "node_modules/flatted"), { recursive: true });
+      writeFileSync(join(dir, "node_modules/flatted/__init__.py"), "x = 1\n");
+      const result = runBlock(
+        blockAfter(section("Step B1."), "Ask the human"),
+        dir,
+      );
+      expect(result.status).toBe(0);
+      expect(result.out).not.toContain("python-repo");
+      expect(result.out).toBe("b1-done\n");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("B1 flags a repository with tracked Python files", () => {
+    const dir = repoWith({
+      "package.json": "{}\n",
+      "src/index.ts": "export {};\n",
+      "src/tool.py": "x = 1\n",
+    });
+    try {
+      const result = runBlock(
+        blockAfter(section("Step B1."), "Ask the human"),
+        dir,
+      );
+      expect(result.status).toBe(0);
+      expect(result.out).toBe("python-repo\nb1-done\n");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("B1 ignores tracked Python files inside node_modules and .venv at any level", () => {
+    const dir = repoWith({
+      "package.json": "{}\n",
+      "src/index.ts": "export {};\n",
+      "node_modules/lib/tool.py": "x = 1\n",
+      ".venv/lib/tool.py": "x = 1\n",
+      "packages/app/node_modules/lib/tool.py": "x = 1\n",
+      "nested/.venv/lib/tool.py": "x = 1\n",
+    });
+    try {
+      const result = runBlock(
+        blockAfter(section("Step B1."), "Ask the human"),
+        dir,
+      );
+      expect(result.status).toBe(0);
+      expect(result.out).not.toContain("python-repo");
+      expect(result.out).toBe("b1-done\n");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("B1 flags a repository with only a tracked .pyi file and no root pyproject.toml", () => {
+    const dir = repoWith({
+      "package.json": "{}\n",
+      "src/index.ts": "export {};\n",
+      "src/pkg/__init__.pyi": "x: int\n",
+    });
+    try {
+      const result = runBlock(
+        blockAfter(section("Step B1."), "Ask the human"),
+        dir,
+      );
+      expect(result.status).toBe(0);
+      expect(result.out).toBe("python-repo\nb1-done\n");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("INSTALL.md path C", () => {
+  test("documents prerequisites and assembly with the cage", () => {
+    const body = section("Path C.", "##");
+    expect(body).toContain("Node 24");
+    expect(body).toContain("pnpm");
+    expect(body).toContain("uv");
+    expect(body).toContain("templates/python/");
+    expect(body).toContain("tools/adoption/");
+    expect(body).toContain("rules/python/");
+  });
+
+  test("asks before overwriting, touching CI or pushing", () => {
+    const body = section("Path C.", "##");
+    expect(body).toContain("overwrite");
+    expect(body).toContain("May I touch CI?");
+    expect(body).toContain("May I push?");
+    expect(body).toContain("ask the human");
+  });
+
+  test("does not duplicate rules, pack or core inside templates/python", () => {
+    expect(existsSync(join(root, "templates/python/rules"))).toBe(false);
+    expect(existsSync(join(root, "templates/python/tools"))).toBe(false);
+  });
+
+  test("path C allows step 3 and resumes at step C2", () => {
+    const step1 = section("Step 1.", "##");
+    const cLines = step1
+      .split("\n")
+      .filter((line) => line.includes("If the answer is **C**"));
+    expect(cLines.join("\n")).toContain("Do not use steps 4 to 9");
+    expect(cLines.join("\n")).not.toContain("Do not use steps 3 to 9");
+    const c1 = section("Step C1.");
+    expect(c1).toContain("run only step 3");
+    expect(c1).toContain("continue at step C2");
+  });
+
+  test("C2 writes NAME into package.json and renames no Python paths", () => {
+    const c2 = section("Step C2.");
+    expect(c2).toContain("pkg.name = process.argv[2]");
+    expect(c2).toContain(
+      "Do not rename `pyproject.toml`, `uv.lock` or `src/app`",
+    );
+    const c4 = section("Step C4.");
+    expect(c4).not.toContain("renamed");
+  });
+
+  test("C1 accepts a previous run after a failed C3", () => {
+    const c1 = section("Step C1.");
+    expect(c1).toContain("previous run");
+    expect(c1).toContain("with `not-empty` plus the project name");
+    expect(c1).toContain("then step C3");
+  });
 });
 
 describe("adoption documentation", () => {
