@@ -354,8 +354,11 @@ describe("INSTALL.md path C", () => {
 
   test("path C allows step 3 and resumes at step C2", () => {
     const step1 = section("Step 1.", "##");
-    expect(step1).toContain("Do not use steps 4 to 9");
-    expect(step1).not.toContain("Do not use steps 3 to 9");
+    const cLines = step1
+      .split("\n")
+      .filter((line) => line.includes("If the answer is **C**"));
+    expect(cLines.join("\n")).toContain("Do not use steps 4 to 9");
+    expect(cLines.join("\n")).not.toContain("Do not use steps 3 to 9");
     const c1 = section("Step C1.");
     expect(c1).toContain("Run only step 3");
     expect(c1).toContain("continue at step C2");
