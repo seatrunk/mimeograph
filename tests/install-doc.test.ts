@@ -337,10 +337,7 @@ describe("INSTALL.md path B Python", () => {
       });
       try {
         mkdirSync(join(dir, "node_modules/flatted"), { recursive: true });
-        writeFileSync(
-          join(dir, "node_modules/flatted/__init__.py"),
-          "x = 1\n",
-        );
+        writeFileSync(join(dir, "node_modules/flatted/__init__.py"), "x = 1\n");
         const result = runBlock(
           blockAfter(section("Step B1."), "Ask the human"),
           dir,
