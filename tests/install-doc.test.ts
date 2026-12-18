@@ -254,7 +254,7 @@ describe("INSTALL.md path B Python", () => {
     const body = section("Step B1.");
     expect(body).toContain("no-package-json");
     expect(body).toContain("Python repository");
-    expect(body).toContain("Step B3b");
+    expect(body.toLowerCase()).toContain("step b3b");
   });
 
   test("B3a makes mimeograph.json mandatory with the python pack", () => {

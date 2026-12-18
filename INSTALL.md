@@ -301,7 +301,7 @@ The first prints `ok`. The second prints `only-new-paths` and exits 0: the only 
 
 ### Step B3a. Configure `mimeograph.json`
 
-**Skip if** `$TARGET/mimeograph.json` already exists, or the code lives in `$TARGET/src` and `$TARGET/package.json` exists. When step B1 printed `no-package-json` (a Python repository), `mimeograph.json` is mandatory even if the code lives in `src/`, and it must select `"packs": ["python"]`; do not skip this step.
+**Skip if** `$TARGET/mimeograph.json` already exists, or the code lives in `$TARGET/src` and `$TARGET/package.json` exists. When step B1 printed `no-package-json` (a Python repository), `mimeograph.json` is mandatory even if the code lives in `src/`, and it must select `"packs": ["python"]`; you must not skip this step.
 
 Only do this step when step B1 printed `no-src-root` or `no-package-json`, or the human says the code is not under `src/`. If the code is not under `src/`, ask the human: "Em que pasta fica o código-fonte?" Use the folder they name as `SOURCE_ROOT`, or `src` when the code is already under `src`: a single relative POSIX path that exists as a directory at the repository root, without `..`, a leading or trailing slash, and not a symlink. Create `$TARGET/mimeograph.json` with that folder as `sourceRoot`:
 
