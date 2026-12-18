@@ -6,7 +6,7 @@ import { expect, test } from "vitest";
 
 test("go-no-shadow-predeclared lists every Go 1.27 predeclared identifier", () => {
   const text = readFileSync(
-    new URL("../go-no-shadow-predeclared.yml", import.meta.url),
+    new URL("../rules/go/go-no-shadow-predeclared.yml", import.meta.url),
     "utf8",
   );
   const match = /regex: "([^"]+)"/.exec(text);
