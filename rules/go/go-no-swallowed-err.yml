@@ -59,8 +59,8 @@ utils:
       - kind: binary_expression
         all:
           - any:
-              - pattern: "$A && $B"
-              - pattern: "$A || $B"
+              - pattern: "$_ && $_"
+              - pattern: "$_ || $_"
           - any:
               - has:
                   field: left
@@ -76,9 +76,9 @@ utils:
           inside:
             kind: keyed_element
             field: key
-            inside:
-              kind: composite_literal
-              not:
+            not:
+              inside:
+                kind: composite_literal
                 has:
                   field: type
                   any:
@@ -86,8 +86,8 @@ utils:
                     - kind: array_type
                     - kind: slice_type
                     - kind: implicit_length_array_type
-              stopBy:
-                kind: composite_literal
+                stopBy:
+                  kind: literal_element
             stopBy: end
   allowed-if:
     kind: if_statement
