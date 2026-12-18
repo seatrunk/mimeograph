@@ -15,7 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, expect } from "vitest";
 
@@ -40,11 +40,33 @@ function templateKey(files: Record<string, string>, branch: string): string {
   return `${branch}\0${JSON.stringify(entries)}`;
 }
 
-function copyTree(source: string, destination: string): void {
-  const info = lstatSync(source);
+function isMissingUnderGit(error: unknown, path: string): boolean {
+  if (!(error instanceof Error) || !("code" in error)) {
+    return false;
+  }
+  return error.code === "ENOENT" && path.split(sep).includes(".git");
+}
+
+export function copyTree(source: string, destination: string): void {
+  let info: ReturnType<typeof lstatSync>;
+  try {
+    info = lstatSync(source);
+  } catch (error) {
+    if (isMissingUnderGit(error, source)) {
+      return;
+    }
+    throw error;
+  }
   if (info.isSymbolicLink()) {
     mkdirSync(dirname(destination), { recursive: true });
-    symlinkSync(readlinkSync(source), destination);
+    try {
+      symlinkSync(readlinkSync(source), destination);
+    } catch (error) {
+      if (isMissingUnderGit(error, source)) {
+        return;
+      }
+      throw error;
+    }
     return;
   }
   if (info.isDirectory()) {
@@ -55,8 +77,15 @@ function copyTree(source: string, destination: string): void {
     return;
   }
   mkdirSync(dirname(destination), { recursive: true });
-  copyFileSync(source, destination);
-  chmodSync(destination, info.mode);
+  try {
+    copyFileSync(source, destination);
+    chmodSync(destination, info.mode);
+  } catch (error) {
+    if (isMissingUnderGit(error, source)) {
+      return;
+    }
+    throw error;
+  }
 }
 
 function snapshot(dir: string): string {

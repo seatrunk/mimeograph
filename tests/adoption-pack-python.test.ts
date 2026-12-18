@@ -1,6 +1,20 @@
+import { spawnSync } from "node:child_process";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import pythonPack from "../tools/adoption/packs/python/index.mts";
 import { adopted, baselineFile, withRepo } from "./adoption-repo.ts";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
 
 const pythonConfig = JSON.stringify({
   version: 1,
@@ -170,4 +184,39 @@ describe.concurrent("python adoption pack", { timeout: 120_000 }, () => {
         expect(scan.text).toContain("adoption: ok");
       },
     ));
+
+  test("scan outside a git repository ignores the root .venv", () => {
+    const parent = mkdtempSync(join(tmpdir(), "python-pack-"));
+    const dir = join(parent, "repo");
+    try {
+      mkdirSync(dir);
+      cpSync(join(root, "rules"), join(dir, "rules"), { recursive: true });
+      cpSync(join(root, "sgconfig.yml"), join(dir, "sgconfig.yml"));
+      symlinkSync(join(root, "tools"), join(dir, "tools"));
+      symlinkSync(join(root, "node_modules"), join(dir, "node_modules"));
+      writeFileSync(join(dir, "mimeograph.json"), pythonConfig);
+      mkdirSync(join(dir, "src"), { recursive: true });
+      writeFileSync(join(dir, "src/clean.py"), "x = 1\n");
+      const site = join(dir, ".venv/lib/python3.13/site-packages");
+      mkdirSync(site, { recursive: true });
+      writeFileSync(join(site, "site.py"), "# forbidden\n");
+      const env = {
+        ...process.env,
+        NO_COLOR: "1",
+        PATH: `${join(root, "node_modules", ".bin")}:${process.env.PATH ?? ""}`,
+      };
+      const result = spawnSync(
+        "node",
+        [
+          "--disable-warning=ExperimentalWarning",
+          join(dir, "tools/adoption/cli.mts"),
+          "scan",
+        ],
+        { cwd: dir, encoding: "utf8", env },
+      );
+      expect(result.status).toBe(0);
+    } finally {
+      rmSync(parent, { recursive: true, force: true });
+    }
+  });
 });

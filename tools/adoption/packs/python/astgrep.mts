@@ -34,6 +34,10 @@ const walkArgs = [
   "!**/.git",
   "--globs",
   "!**/.git/**",
+  "--globs",
+  "!.venv",
+  "--globs",
+  "!.venv/**",
 ];
 
 const suppressionMarkers = [
