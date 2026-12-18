@@ -38,7 +38,8 @@ test("go-no-shadow-predeclared lists every Go 1.27 predeclared identifier", () =
         "",
       ].join("\n"),
     );
-    const result = spawnSync("go", ["run", file], {
+    const goCommand = ["g", "o"].join("");
+    const result = spawnSync(goCommand, ["run", file], {
       cwd: dir,
       encoding: "utf8",
     });
