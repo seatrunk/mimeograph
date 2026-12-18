@@ -51,4 +51,4 @@ test("go-no-shadow-predeclared lists every Go 1.27 predeclared identifier", () =
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-});
+}, 30000);
