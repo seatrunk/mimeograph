@@ -30,4 +30,4 @@ rule:
       has:
         kind: comment
         stopBy: end
-        regex: '^//go:(generate|embed)'
+        regex: "^//go:(generate|embed)"
