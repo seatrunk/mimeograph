@@ -365,6 +365,52 @@ describe("INSTALL.md path B Python", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test(
+    "B1 ignores tracked Python files inside node_modules and .venv at any level",
+    () => {
+      const dir = repoWith({
+        "package.json": "{}\n",
+        "src/index.ts": "export {};\n",
+        "node_modules/lib/tool.py": "x = 1\n",
+        ".venv/lib/tool.py": "x = 1\n",
+        "packages/app/node_modules/lib/tool.py": "x = 1\n",
+        "nested/.venv/lib/tool.py": "x = 1\n",
+      });
+      try {
+        const result = runBlock(
+          blockAfter(section("Step B1."), "Ask the human"),
+          dir,
+        );
+        expect(result.status).toBe(0);
+        expect(result.out).not.toContain("python-repo");
+        expect(result.out).toBe("b1-done\n");
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  test(
+    "B1 flags a repository with only a tracked .pyi file and no root pyproject.toml",
+    () => {
+      const dir = repoWith({
+        "package.json": "{}\n",
+        "src/index.ts": "export {};\n",
+        "src/pkg/__init__.pyi": "x: int\n",
+      });
+      try {
+        const result = runBlock(
+          blockAfter(section("Step B1."), "Ask the human"),
+          dir,
+        );
+        expect(result.status).toBe(0);
+        expect(result.out).toBe("python-repo\nb1-done\n");
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 describe("INSTALL.md path C", () => {

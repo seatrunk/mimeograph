@@ -249,7 +249,7 @@ test "$(git -C "$TARGET" rev-parse --show-toplevel 2>/dev/null)" = "$(cd "$TARGE
 git -C "$TARGET" rev-parse --verify -q HEAD >/dev/null || echo no-commits
 test -z "$(git -C "$TARGET" status --porcelain)" || echo dirty-tree
 test -f "$TARGET/package.json" || echo no-package-json
-test -z "$(git -C "$TARGET" ls-files -- pyproject.toml '*.py' 2>/dev/null)" || echo python-repo
+test -z "$(git -C "$TARGET" ls-files -- pyproject.toml '*.py' '*.pyi' ':(exclude,glob)**/node_modules/**' ':(exclude,glob)**/.venv/**' 2>/dev/null)" || echo python-repo
 test -d "$TARGET/src" || echo no-src-root
 for f in package-lock.json yarn.lock bun.lock bun.lockb; do test ! -e "$TARGET/$f" || echo "other-package-manager:$f"; done
 for p in sgconfig.yml rules tools/adoption adoption pnpm-workspace.yaml; do test ! -e "$TARGET/$p" || echo "exists:$p"; done
@@ -260,7 +260,7 @@ It must end with `b1-done`. Any other line:
 
 - `not-a-repo-root`, `other-package-manager:...`: stop, change nothing, tell the human that this repository is not supported yet (path B needs a Node project with `package.json` or a Python project, pnpm, and the directory being the git root).
 - `no-package-json`: allowed only when this is an existing Python repository (for example it has a tracked `pyproject.toml` or tracked Python source files). Continue with path B: step B3a makes `mimeograph.json` mandatory with `"packs": ["python"]`, and step B3b creates a minimal `package.json` after asking the human. If it is not a Python repository, stop, change nothing and tell the human that the repository is not supported yet (path B needs a Node project with `package.json` or a Python project, pnpm, and the directory being the git root).
-- `python-repo`: the repository has a tracked `pyproject.toml` at the root or tracked Python source files; untracked and ignored files such as `node_modules/` or `.venv/` are not counted. It is an existing Python repository even if it also has `package.json`: continue with path B, step B3a is mandatory and includes the `python` pack, and step B6 uses the Python probe.
+- `python-repo`: the repository has a tracked `pyproject.toml` at the root or tracked Python source files (`.py` or `.pyi`) outside `node_modules/` and `.venv/` at any level; untracked and ignored files are not counted. It is an existing Python repository even if it also has `package.json`: continue with path B, step B3a is mandatory and includes the `python` pack, and step B6 uses the Python probe.
 - `no-commits`: this is a new project, not an existing one. Tell the human and go back to step 1 with path A.
 - `dirty-tree`: stop and ask the human to commit or stash their work. Do not do it for them.
 - `no-src-root`: explain to the human that `$TARGET/src` is not a directory: the catch, boundary, import, escape and `useEffect` rules apply under the source root, which defaults to `src/` at the repository root. Ask the human "Em que pasta fica o código-fonte?"; if the answer is another existing directory, do not move files and continue to B3a. If the human moves the code into `src/` and commits, run step B1 again; do not move files for them.
