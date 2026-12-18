@@ -360,7 +360,7 @@ describe("INSTALL.md path C", () => {
     expect(cLines.join("\n")).toContain("Do not use steps 4 to 9");
     expect(cLines.join("\n")).not.toContain("Do not use steps 3 to 9");
     const c1 = section("Step C1.");
-    expect(c1).toContain("Run only step 3");
+    expect(c1).toContain("run only step 3");
     expect(c1).toContain("continue at step C2");
   });
 
