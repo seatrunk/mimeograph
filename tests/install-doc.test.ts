@@ -241,6 +241,92 @@ describe("INSTALL.md path B", () => {
     expect(section("Step B6.")).toContain("ADOPTION_BASE=<branch>");
     expect(section("Step B7.")).toContain("ADOPTION_BASE=<branch> pnpm check");
   });
+
+  test("B1 directs no-src-root to B3a without moving files", () => {
+    const body = section("Step B1.");
+    expect(body).toContain("do not move files and continue to B3a");
+    expect(body).not.toContain("continue with the optional step B3a");
+  });
+});
+
+describe("INSTALL.md path B Python", () => {
+  test("B1 continues for a Python repository without package.json", () => {
+    const body = section("Step B1.");
+    expect(body).toContain("no-package-json");
+    expect(body).toContain("Python repository");
+    expect(body).toContain("Step B3b");
+  });
+
+  test("B3a makes mimeograph.json mandatory with the python pack", () => {
+    const body = section("Step B3a.");
+    expect(body).toContain("mandatory");
+    expect(body).toContain('"packs": ["python"]');
+    expect(body).toContain("must not skip");
+    expect(body).toContain("no-package-json");
+  });
+
+  test("B3b creates the minimal package.json after asking", () => {
+    const body = section("Step B3b.");
+    expect(body).toContain(
+      '"Posso criar um package.json só para a gaiola (Node 24, sem mudar o projeto Python)?"',
+    );
+    const match = /```json\n([\s\S]*?)```/.exec(body);
+    expect(match).not.toBeNull();
+    const pkg = JSON.parse(match?.[1] ?? "{}") as {
+      private?: boolean;
+      packageManager?: string;
+      scripts?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    };
+    expect(pkg.private).toBe(true);
+    expect(pkg.packageManager).toBe("pnpm@12.23.0");
+    expect(pkg.devDependencies?.["@ast-grep/cli"]).toMatch(/^\^?0\.51/);
+    expect(pkg.scripts?.ast).toContain("tools/adoption/cli.mts scan");
+    expect(pkg.scripts?.["adoption:init"]).toContain(
+      "tools/adoption/cli.mts init",
+    );
+    expect(pkg.scripts?.["adoption:update"]).toContain(
+      "tools/adoption/cli.mts update",
+    );
+  });
+
+  test("B4 allows the @ast-grep/cli build", () => {
+    const body = section("Step B4.");
+    expect(body).toContain("allowBuilds:");
+    expect(body).toContain('"@ast-grep/cli": true');
+    expect(body).toContain("pnpm install");
+  });
+
+  test("B6 uses a Python probe when the python pack is selected", () => {
+    const body = section("Step B6.");
+    expect(body).toContain("mimeograph-probe.py");
+    expect(body).toContain("STRICT mimeograph-probe.py: py-no-comments x1");
+  });
+});
+
+describe("INSTALL.md path C", () => {
+  test("documents prerequisites and assembly with the cage", () => {
+    const body = section("Path C.", "##");
+    expect(body).toContain("Node 24");
+    expect(body).toContain("pnpm");
+    expect(body).toContain("uv");
+    expect(body).toContain("templates/python/");
+    expect(body).toContain("tools/adoption/");
+    expect(body).toContain("rules/python/");
+  });
+
+  test("asks before overwriting, touching CI or pushing", () => {
+    const body = section("Path C.", "##");
+    expect(body).toContain("overwrite");
+    expect(body).toContain("May I touch CI?");
+    expect(body).toContain("May I push?");
+    expect(body).toContain("ask the human");
+  });
+
+  test("does not duplicate rules, pack or core inside templates/python", () => {
+    expect(existsSync(join(root, "templates/python/rules"))).toBe(false);
+    expect(existsSync(join(root, "templates/python/tools"))).toBe(false);
+  });
 });
 
 describe("adoption documentation", () => {
