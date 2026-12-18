@@ -8,6 +8,9 @@ valid:
   - "package a\n\nvar s = `// not a comment`\n"
   - "package a\n\nfunc f() {\n\treturn\n}\n"
   - "package a\n\n//go:embed a.txt\n//go:embed b.txt\nvar s string\n"
+  - "package a\n\nvar a int\n//go:generate x\n"
+  - "package a\n\nfunc f() {\n\tg()\n\t//go:generate x\n}\n"
+  - "package a\n\nvar a int\n//go:embed x\nvar s string\n"
 
 invalid:
   - "// Package a is a package.\npackage a\n"
@@ -25,3 +28,10 @@ invalid:
   - "package a\n\n//lint:ignore SA1000 reason\nvar x = 1\n"
   - "package a\n\n// ast-grep-ignore\nvar x = 1\n"
   - "package a\n/* block */\nvar x = 1\n"
+  - "package a\n\nvar a int //go:generate x\n"
+  - "package a\n\nfunc f() {\n\tg() //go:generate x\n}\n"
+  - "package a\n\nvar a int //go:embed x\nvar s string\n"
+  - "package a\n\ntype T struct {\n\tx int //go:generate x\n}\n"
+  - "package a\n\nvar x = T{\n\ta: 1, //go:generate x\n}\n"
+  - "package a\n\nfunc f() { //go:generate x\n}\n"
+  - "package a\n\nvar a int; //go:generate x\n"
