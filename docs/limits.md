@@ -15,6 +15,14 @@ What the cage declaredly does not catch. Source: [AGENTS.md](../AGENTS.md), the 
 - Only TS/JS comments are blocked. Comments in YAML, JSON, Markdown and other files are not.
 - Prettier checks the file types it supports; other files (for example SVG) are not formatted or checked.
 
+## Python
+
+The Python rules are in `rules/python/` and are run by the `python` pack in `tools/adoption/packs/python/`. What they declaredly do not catch:
+
+- `getattr` with a literal name: `py-import-literal` only rejects `getattr` and `setattr` when the first argument is `importlib` or `builtins` (or an attribute below them) and the second argument is not a plain string literal. `getattr` with a literal name, such as `getattr(importlib, "import_module")`, passes, and the rule does not inspect what the returned attribute does. Calls on other first arguments are not examined.
+- `importlib.import_module` of a literal module that exists: a call with exactly one plain string literal argument is accepted. The rule does not resolve the module name, check that the module exists or apply the feature boundary rules to it, so the literal name of an existing module outside the allowed layout can be loaded with `importlib.import_module` without the boundary checks that apply to `import` statements.
+- Code inside `.ipynb` notebooks and files without a `.py` or `.pyi` extension: the `python` pack declares only `.py` and `.pyi` in `extensions` and filters its file list to those extensions, and the Python rules declare `**/*.py` and `**/*.pyi` file globs. `.ipynb` and other files are not examined by the Python rules or the suppression check. The symlink check (`py-symlink-in-src`) is separate and walks the source root regardless of extension.
+
 ## Process rules are not mechanical
 
 AGENTS.md also says: no weakened tests, no merge or push to `main`, no secrets in the repository, keep the Feature Map in `docs/features/` up to date. The gate does not enforce any of these. Protect `main` with GitHub branch protection and review.
