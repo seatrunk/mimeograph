@@ -1,0 +1,182 @@
+id: go-no-shadow-predeclared
+snapshots:
+  "const nil = 1\n":
+    labels:
+      - source: "nil"
+        style: primary
+        start: 6
+        end: 9
+      - source: "nil = 1"
+        style: secondary
+        start: 6
+        end: 13
+  "func (error T) f() {}\n":
+    labels:
+      - source: "error"
+        style: primary
+        start: 6
+        end: 11
+      - source: "error T"
+        style: secondary
+        start: 6
+        end: 13
+  "func (t T) len() {}\n":
+    labels:
+      - source: "len"
+        style: primary
+        start: 11
+        end: 14
+      - source: "func (t T) len() {}"
+        style: secondary
+        start: 0
+        end: 19
+  "func f() (nil error) { return nil }\n":
+    labels:
+      - source: "nil"
+        style: primary
+        start: 10
+        end: 13
+      - source: "nil error"
+        style: secondary
+        start: 10
+        end: 19
+  "func f(error ...int) {}\n":
+    labels:
+      - source: "error"
+        style: primary
+        start: 7
+        end: 12
+      - source: "error ...int"
+        style: secondary
+        start: 7
+        end: 19
+  "func f(string int) {}\n":
+    labels:
+      - source: "string"
+        style: primary
+        start: 7
+        end: 13
+      - source: "string int"
+        style: secondary
+        start: 7
+        end: 17
+  "func f[error any]() {}\n":
+    labels:
+      - source: "error"
+        style: primary
+        start: 7
+        end: 12
+      - source: "error any"
+        style: secondary
+        start: 7
+        end: 16
+  "func len() {}\n":
+    labels:
+      - source: "len"
+        style: primary
+        start: 5
+        end: 8
+      - source: "func len() {}"
+        style: secondary
+        start: 0
+        end: 13
+  "import max \"math\"\n":
+    labels:
+      - source: "max"
+        style: primary
+        start: 7
+        end: 10
+      - source: 'max "math"'
+        style: secondary
+        start: 7
+        end: 17
+  "package a\n\nfunc f() {\n\terror:\n\tfor {\n\t\tbreak error\n\t}\n}\n":
+    labels:
+      - source: "error"
+        style: primary
+        start: 23
+        end: 28
+      - source: "error:\n\tfor {\n\t\tbreak error\n\t}"
+        style: secondary
+        start: 23
+        end: 53
+  "package a\n\nfunc f() {\n\tmax := 1\n\t_ = max\n}\n":
+    labels:
+      - source: "max"
+        style: primary
+        start: 23
+        end: 26
+      - source: "max := 1"
+        style: secondary
+        start: 23
+        end: 31
+  "package a\n\nfunc f(ch chan int) {\n\tselect {\n\tcase max := <-ch:\n\t\t_ = max\n\t}\n}\n":
+    labels:
+      - source: "max"
+        style: primary
+        start: 49
+        end: 52
+      - source: "max := <-ch"
+        style: secondary
+        start: 49
+        end: 60
+  "package a\n\nfunc f(v any) {\n\tswitch error := v.(type) {\n\tcase int:\n\t\t_ = error\n\t}\n}\n":
+    labels:
+      - source: "error"
+        style: primary
+        start: 35
+        end: 40
+      - source: "switch error := v.(type) {\n\tcase int:\n\t\t_ = error\n\t}"
+        style: secondary
+        start: 28
+        end: 80
+  "package a\n\nfunc f(xs []int) {\n\tfor new := range xs {\n\t}\n}\n":
+    labels:
+      - source: "new"
+        style: primary
+        start: 35
+        end: 38
+      - source: "new := range xs"
+        style: secondary
+        start: 35
+        end: 50
+  "package a\n\nfunc f(xs []int) {\n\tfor x, new := range xs {\n\t\t_ = x\n\t}\n}\n":
+    labels:
+      - source: "new"
+        style: primary
+        start: 38
+        end: 41
+      - source: "x, new := range xs"
+        style: secondary
+        start: 35
+        end: 53
+  "type any = int\n":
+    labels:
+      - source: "any"
+        style: primary
+        start: 5
+        end: 8
+      - source: "any = int"
+        style: secondary
+        start: 5
+        end: 14
+  "type error struct{}\n":
+    labels:
+      - source: "error"
+        style: primary
+        start: 5
+        end: 10
+      - source: "error struct{}"
+        style: secondary
+        start: 5
+        end: 19
+  "var any = 1\n":
+    labels:
+      - source: "any"
+        style: primary
+        start: 4
+        end: 7
+      - source: "any = 1"
+        style: secondary
+        start: 4
+        end: 11

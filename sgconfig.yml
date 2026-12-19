@@ -13,6 +13,7 @@ ruleDirs:
   - rules/go/go-no-swallowed-err.yml
   - rules/go/go-import-allow.yml
   - rules/go/go-string-escape.yml
+  - rules/go/go-no-shadow-predeclared.yml
 utilDirs:
   - rules/utils
 testConfigs:
