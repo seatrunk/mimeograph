@@ -1,0 +1,15 @@
+id: go-feature-boundaries
+valid:
+  - "import \"fmt\"\n"
+  - "import \"app/internal/features/exampleb\"\n"
+  - "import exampleb \"app/internal/features/exampleb\"\n"
+  - "import (\n\t\"fmt\"\n\t\"app/internal/features/exampleb\"\n)\n"
+  - "import \"app/internal/features/exampleb/core\"\n"
+  - "import \"app/internal/shared\"\n"
+invalid:
+  - "import \"./x\"\n"
+  - "import \"../x\"\n"
+  - "import `./x`\n"
+  - "import `../x`\n"
+  - "import (\n\t\"fmt\"\n\t\"./x\"\n)\n"
+  - "import relative \"../x\"\n"

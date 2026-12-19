@@ -1,0 +1,11 @@
+id: go-feature-boundaries
+language: Go
+severity: error
+message: "Use the layout `<sourceRoot>/features/<name>/` and `<sourceRoot>/shared/`. Import another feature only through its root package `<module>/internal/features/<name>`, never through one of its subpackages from outside the feature. Files in `shared/` cannot import features or anything below them. Use module import paths; relative imports like `./x` or `../x` are forbidden."
+files:
+  - "**/*.go"
+rule:
+  kind: import_spec
+  has:
+    field: path
+    regex: '^["`](\.\.?/|\.\.?["`]$)'

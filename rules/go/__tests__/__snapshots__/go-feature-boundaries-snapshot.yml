@@ -1,0 +1,62 @@
+id: go-feature-boundaries
+snapshots:
+  "import \"../x\"\n":
+    labels:
+      - source: '"../x"'
+        style: primary
+        start: 7
+        end: 13
+      - source: '"../x"'
+        style: secondary
+        start: 7
+        end: 13
+  "import \"./x\"\n":
+    labels:
+      - source: '"./x"'
+        style: primary
+        start: 7
+        end: 12
+      - source: '"./x"'
+        style: secondary
+        start: 7
+        end: 12
+  "import (\n\t\"fmt\"\n\t\"./x\"\n)\n":
+    labels:
+      - source: '"./x"'
+        style: primary
+        start: 17
+        end: 22
+      - source: '"./x"'
+        style: secondary
+        start: 17
+        end: 22
+  "import `../x`\n":
+    labels:
+      - source: "`../x`"
+        style: primary
+        start: 7
+        end: 13
+      - source: "`../x`"
+        style: secondary
+        start: 7
+        end: 13
+  "import `./x`\n":
+    labels:
+      - source: "`./x`"
+        style: primary
+        start: 7
+        end: 12
+      - source: "`./x`"
+        style: secondary
+        start: 7
+        end: 12
+  "import relative \"../x\"\n":
+    labels:
+      - source: relative "../x"
+        style: primary
+        start: 7
+        end: 22
+      - source: '"../x"'
+        style: secondary
+        start: 16
+        end: 22
