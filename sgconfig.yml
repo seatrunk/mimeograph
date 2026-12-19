@@ -14,6 +14,7 @@ ruleDirs:
   - rules/go/go-import-allow.yml
   - rules/go/go-string-escape.yml
   - rules/go/go-no-shadow-predeclared.yml
+  - rules/go/go-feature-boundaries.yml
 utilDirs:
   - rules/utils
 testConfigs:
