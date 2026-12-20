@@ -70,12 +70,11 @@ function rustFiles(directory: string): string[] {
   const visit = (relative: string): void => {
     const current = relative === "" ? directory : join(directory, relative);
     for (const entry of readdirSync(current, { withFileTypes: true })) {
-      const relativePath =
-        relative === "" ? entry.name : `${relative}/${entry.name}`;
+      const path = relative === "" ? entry.name : `${relative}/${entry.name}`;
       if (entry.isDirectory()) {
-        visit(relativePath);
+        visit(path);
       } else if (entry.isFile() && entry.name.endsWith(".rs")) {
-        found.push(relativePath);
+        found.push(path);
       }
     }
   };
@@ -248,23 +247,16 @@ describe.concurrent(
 
     test("two occurrences of the same rule on one line produce two diagnostics", async () => {
       const path = "src/shared/probe.rs";
-      await withTemplate(
-        {
-          files: {
-            [path]:
-              "fn p(){let a=Some(1).unwrap();let b=Some(2).unwrap();}\n",
-          },
-        },
-        async (dir) => {
-          const result = await runAst(dir);
-          expect(result.status).toBe(1);
-          const diagnostics = diagnosticsFor(result.stderr, path);
-          expect(diagnostics).toHaveLength(2);
-          for (const diagnostic of diagnostics) {
-            expect(diagnostic).toContain("rs-no-panic-or-swallowed-err:");
-          }
-        },
-      );
+      const content = "fn p(){Some(1).unwrap();Some(2).unwrap();}\n";
+      await withTemplate({ files: { [path]: content } }, async (dir) => {
+        const result = await runAst(dir);
+        expect(result.status).toBe(1);
+        const diagnostics = diagnosticsFor(result.stderr, path);
+        expect(diagnostics).toHaveLength(2);
+        for (const diagnostic of diagnostics) {
+          expect(diagnostic).toContain("rs-no-panic-or-swallowed-err:");
+        }
+      });
     });
 
     test("suppression attribute fails pnpm ast with the injected file", async () => {
@@ -354,9 +346,9 @@ describe.concurrent(
         const hasComment = previousComment || commentAt !== -1;
         previousComment = false;
         expect(allowedClippyKeys.has(key)).toBe(true);
-        const isAllow =
-          value === '"allow"' || /\blevel\s*=\s*"allow"/.test(value);
-        if (isAllow) {
+        const allowLiteral = value === '"allow"';
+        const allowGroup = /\blevel\s*=\s*"allow"/.test(value);
+        if (allowLiteral || allowGroup) {
           expect(allowedAllowKeys.has(key)).toBe(true);
           expect(hasComment).toBe(true);
           allowKeys.push(key);
