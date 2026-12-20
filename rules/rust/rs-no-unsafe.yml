@@ -1,0 +1,30 @@
+id: rs-no-unsafe
+language: Rust
+severity: error
+message: 'Do not use `unsafe`: no `unsafe` blocks, functions, traits, impls or function pointer types, no `#[unsafe(...)]` attributes, no `extern` blocks (`foreign_mod_item`) and no `transmute` or `transmute_copy`. Keep code safe; declare FFI functions as safe `pub extern "C" fn` without `#[unsafe(...)]` and use safe function pointer types such as `extern "C" fn()`.'
+files:
+  - "**/*.rs"
+rule:
+  any:
+    - kind: unsafe_block
+    - kind: function_modifiers
+      regex: "(^|[^A-Za-z0-9_])unsafe($|[^A-Za-z0-9_])"
+    - kind: trait_item
+      regex: '^\s*(?:pub(?:\s*\([^)]*\))?\s+)?unsafe\s+trait\b'
+    - kind: impl_item
+      regex: '^\s*(?:default\s+)?unsafe\s+impl\b'
+    - kind: foreign_mod_item
+    - all:
+        - kind: identifier
+        - regex: "^(r#)?(transmute|transmute_copy)$"
+    - all:
+        - kind: identifier
+        - regex: "^(r#)?unsafe$"
+        - inside:
+            kind: attribute
+            stopBy: end
+    - all:
+        - pattern: unsafe
+        - inside:
+            kind: attribute
+            stopBy: end

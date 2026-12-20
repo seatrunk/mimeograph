@@ -1,0 +1,17 @@
+id: rs-no-suppression-attr
+valid:
+  - "#[derive(Debug)]\nstruct S;\n"
+  - "#[must_use]\nfn f() -> u8 { 1 }\n"
+  - "#[cfg(test)]\nmod tests {}\n"
+  - "#[test]\nfn t() {}\n"
+invalid:
+  - "#[allow(dead_code)]\nfn f() {}\n"
+  - "#![allow(clippy::all)]\n"
+  - "#[r#allow(unused)]\nfn f() {}\n"
+  - "#[expect(unused)]\nfn f() {}\n"
+  - "#![expect(clippy::unwrap_used)]\n"
+  - "#[r#expect(unused)]\nfn f() {}\n"
+  - "#[core::prelude::v1::allow(unused)]\nfn f() {}\n"
+  - "#[cfg_attr(all(), allow(unused))]\nfn f() {}\n"
+  - "#[cfg_attr(any(), cfg_attr(all(), r#allow(dead_code)))]\nfn f() {}\n"
+  - "#[cfg_attr(test, expect(dead_code))]\nfn f() {}\n"

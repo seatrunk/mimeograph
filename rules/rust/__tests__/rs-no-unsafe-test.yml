@@ -1,0 +1,22 @@
+id: rs-no-unsafe
+valid:
+  - "pub fn f() {}\n"
+  - "pub extern \"C\" fn f() {}\n"
+  - "pub type SafeCallback = extern \"C\" fn();\n"
+  - "type G = fn();\n"
+  - "#[cfg_attr(all(), my_attr(\"unsafe()\"))]\npub fn f() {}\n"
+  - "#[cfg_attr(all(), my_attr(r#\"unsafe()\"#))]\npub fn f() {}\n"
+invalid:
+  - "fn f() { unsafe { let x = 1; } }\n"
+  - "unsafe fn f() {}\n"
+  - "unsafe trait T {}\n"
+  - "unsafe impl T for () {}\n"
+  - "pub type Callback = unsafe extern \"C\" fn();\n"
+  - "type F = unsafe fn();\n"
+  - "extern \"C\" { fn f(); }\n"
+  - "extern { fn f(); }\n"
+  - "unsafe extern \"C\" { fn f(); }\n"
+  - "#[unsafe(no_mangle)] pub extern \"C\" fn f() {}\n"
+  - "#[cfg_attr(all(), unsafe(no_mangle))] pub extern \"C\" fn f() {}\n"
+  - "fn f(x: u32) -> f32 { std::mem::transmute::<u32, f32>(x) }\n"
+  - "fn f(x: u32) -> u32 { std::mem::transmute_copy(&x) }\n"

@@ -1,0 +1,21 @@
+id: rs-no-comments
+valid:
+  - "fn f() -> &'static str { \"// c\" }\n"
+  - "fn f() -> &'static str { \"ast-grep-ignore\" }\n"
+  - "fn f() -> &'static str { r#\"/* not comment */\"# }\n"
+  - "fn f() {}\n"
+  - "#[my_attr(\"doc = \\\"x\\\"\")]\npub fn f() {}\n"
+  - "#[my_attr(r#\"doc = \"x\"\"#)]\npub fn f() {}\n"
+invalid:
+  - "// c\nfn f() {}\n"
+  - "/// doc\nfn f() {}\n"
+  - "//! inner\nfn f() {}\n"
+  - "/* c */\nfn f() {}\n"
+  - "/** doc */\nfn f() {}\n"
+  - "/*! inner */\nfn f() {}\n"
+  - "// ast-grep-ignore\nfn f() {}\n"
+  - "#[doc = \"x\"]\nfn f() {}\n"
+  - "#![doc = \"x\"]\n"
+  - "#[r#doc = \"x\"]\nfn f() {}\n"
+  - "#[cfg_attr(all(), doc = \"a\", doc = \"b\")]\nfn f() {}\n"
+  - "#[cfg_attr(all(), doc = \"x\")]\nfn f() {}\n"

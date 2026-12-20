@@ -1,0 +1,10 @@
+ruleDirs:
+  - rs-no-comments.yml
+  - rs-no-suppression-attr.yml
+  - rs-no-unsafe.yml
+  - rs-string-escape.yml
+testConfigs:
+  - testDir: __tests__
+languageGlobs:
+  rust:
+    - "*.rs"

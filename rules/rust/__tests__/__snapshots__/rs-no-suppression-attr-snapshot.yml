@@ -1,0 +1,102 @@
+id: rs-no-suppression-attr
+snapshots:
+  "#![allow(clippy::all)]\n":
+    labels:
+      - source: allow
+        style: primary
+        start: 3
+        end: 8
+      - source: allow(clippy::all)
+        style: secondary
+        start: 3
+        end: 21
+  "#![expect(clippy::unwrap_used)]\n":
+    labels:
+      - source: expect
+        style: primary
+        start: 3
+        end: 9
+      - source: expect(clippy::unwrap_used)
+        style: secondary
+        start: 3
+        end: 30
+  "#[allow(dead_code)]\nfn f() {}\n":
+    labels:
+      - source: allow
+        style: primary
+        start: 2
+        end: 7
+      - source: allow(dead_code)
+        style: secondary
+        start: 2
+        end: 18
+  "#[cfg_attr(all(), allow(unused))]\nfn f() {}\n":
+    labels:
+      - source: allow
+        style: primary
+        start: 18
+        end: 23
+      - source: cfg_attr(all(), allow(unused))
+        style: secondary
+        start: 2
+        end: 32
+  "#[cfg_attr(any(), cfg_attr(all(), r#allow(dead_code)))]\nfn f() {}\n":
+    labels:
+      - source: r#allow
+        style: primary
+        start: 34
+        end: 41
+      - source: cfg_attr(any(), cfg_attr(all(), r#allow(dead_code)))
+        style: secondary
+        start: 2
+        end: 54
+  "#[cfg_attr(test, expect(dead_code))]\nfn f() {}\n":
+    labels:
+      - source: expect
+        style: primary
+        start: 17
+        end: 23
+      - source: cfg_attr(test, expect(dead_code))
+        style: secondary
+        start: 2
+        end: 35
+  "#[core::prelude::v1::allow(unused)]\nfn f() {}\n":
+    labels:
+      - source: allow
+        style: primary
+        start: 21
+        end: 26
+      - source: core::prelude::v1::allow(unused)
+        style: secondary
+        start: 2
+        end: 34
+  "#[expect(unused)]\nfn f() {}\n":
+    labels:
+      - source: expect
+        style: primary
+        start: 2
+        end: 8
+      - source: expect(unused)
+        style: secondary
+        start: 2
+        end: 16
+  "#[r#allow(unused)]\nfn f() {}\n":
+    labels:
+      - source: r#allow
+        style: primary
+        start: 2
+        end: 9
+      - source: r#allow(unused)
+        style: secondary
+        start: 2
+        end: 17
+  "#[r#expect(unused)]\nfn f() {}\n":
+    labels:
+      - source: r#expect
+        style: primary
+        start: 2
+        end: 10
+      - source: r#expect(unused)
+        style: secondary
+        start: 2
+        end: 18

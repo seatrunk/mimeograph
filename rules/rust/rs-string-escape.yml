@@ -1,0 +1,16 @@
+id: rs-string-escape
+language: Rust
+severity: error
+message: "In interpreted string literals (`\"...\"`, `b\"...\"`, `c\"...\"`) accept only `\\\\`, `\\\"`, `\\n`, `\\r` and `\\t`; in character literals (`'...'`, `b'...'`) accept only `\\\\`, `\\'`, `\\n`, `\\r` and `\\t`. Raw literals (`r\"...\"`, `r#\"...\"#`, `br\"...\"`, `cr\"...\"`) are not checked for escapes. Replace any other escape (`\\x`, `\\u{...}`, `\\0`, `\\'` in a string, `\\\"` in a char or line continuation) with readable text, a raw literal or an allowed escape."
+files:
+  - "**/*.rs"
+rule:
+  any:
+    - all:
+        - kind: escape_sequence
+        - inside:
+            kind: string_literal
+        - not:
+            regex: '^\\(\\|"|n|r|t)$'
+    - kind: char_literal
+      regex: '(^|[^\\])(?:\\\\)*\\([^\\''nrt])'
