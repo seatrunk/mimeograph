@@ -780,6 +780,16 @@ function modIsInline(text: string): boolean {
   );
 }
 
+function isAttributeGap(text: string): boolean {
+  for (const char of text) {
+    if (char === "#" || char === "[" || char === "]" || /\s/.test(char)) {
+      continue;
+    }
+    return false;
+  }
+  return true;
+}
+
 function isCfgTestAttribute(text: string): boolean {
   const names = lexIdentifiers(text).map((token) =>
     normalizeIdentifier(token.text),
@@ -805,7 +815,7 @@ function hasCfgTestBefore(
     }
     const from = byteToIndex(content, attribute.endByte);
     const to = byteToIndex(content, cursorByte);
-    if (!/^[\s\]\[#]*$/.test(content.slice(from, to))) {
+    if (!isAttributeGap(content.slice(from, to))) {
       break;
     }
     if (isCfgTestAttribute(attribute.text)) {
