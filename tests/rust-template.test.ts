@@ -350,8 +350,7 @@ describe.concurrent(
         value = value.trim();
         const hasComment =
           previousComment ||
-          (commentAt !== -1 &&
-            rawValue.slice(commentAt + 1).trim().length > 0);
+          (commentAt !== -1 && rawValue.slice(commentAt + 1).trim().length > 0);
         previousComment = false;
         expect(allowedClippyKeys.has(key)).toBe(true);
         const allowLiteral = value === '"allow"';
