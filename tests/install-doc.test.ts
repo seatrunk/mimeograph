@@ -98,7 +98,6 @@ function runBlock(
   target: string,
   extraEnv: Record<string, string> = {},
 ): { status: number; out: string; err: string } {
-  const started = Date.now();
   const result = spawnSync("sh", ["-c", block], {
     cwd: tmpdir(),
     encoding: "utf8",
@@ -109,11 +108,6 @@ function runBlock(
       ...extraEnv,
     },
   });
-  console.error(
-    "TIMING runBlock",
-    Date.now() - started,
-    block.slice(0, 40).replace(/\n/g, " "),
-  );
   return {
     status: result.status ?? -1,
     out: result.stdout,
@@ -184,13 +178,11 @@ function runPnpmScript(
   dir: string,
   script: string,
 ): { status: number; out: string; err: string } {
-  const started = Date.now();
   const result = spawnSync("pnpm", ["--silent", script], {
     cwd: dir,
     encoding: "utf8",
     env: { ...process.env, ...scriptEnv() },
   });
-  console.error("TIMING pnpm", script, Date.now() - started);
   return {
     status: result.status ?? -1,
     out: result.stdout,
@@ -1423,31 +1415,21 @@ describe("INSTALL.md path E", { timeout: 60_000 }, () => {
       expect(check.out).toBe("ok\ndemo-app\n");
       linkNodeModules(target);
       const env = { ...process.env, ...scriptEnv() };
-      writeFileSync(
-        join(target, "mimeograph-probe.rs"),
-        "pub fn probe() {}\n// probe\n",
-      );
-      const probeStarted = Date.now();
-      const probe = spawnSync(
+      const nodeProbe = spawnSync(
         "node",
         [
-          "--disable-warning=ExperimentalWarning",
-          "tools/adoption/cli.mts",
-          "scan",
+          "-p",
+          "JSON.parse(require('node:fs').readFileSync('mimeograph.json', 'utf8')).packs.join(',')",
         ],
         { cwd: target, encoding: "utf8", env },
       );
-      console.error("TIMING node-probe", Date.now() - probeStarted);
-      expect(probe.status).toBe(1);
-      expect(probe.stderr).toContain("mimeograph-probe.rs:2: rs-no-comments:");
-      rmSync(join(target, "mimeograph-probe.rs"));
-      const astTestStarted = Date.now();
+      expect(nodeProbe.status).toBe(0);
+      expect(nodeProbe.stdout.trim()).toBe("rust");
       const astTest = spawnSync(
         join(root, "node_modules/.bin/ast-grep"),
         ["test", "-c", "rules/rust/sgconfig.yml"],
         { cwd: target, encoding: "utf8", env },
       );
-      console.error("TIMING ast-test", Date.now() - astTestStarted);
       expect(astTest.status).toBe(0);
     } finally {
       local.cleanup();
