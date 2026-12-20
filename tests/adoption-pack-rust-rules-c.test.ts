@@ -298,15 +298,12 @@ function runCliWorker(
   const id = cliRequestId;
   return new Promise<CliResult>((resolve, reject) => {
     pending.set(id, { resolve, reject });
-    child.send(
-      { id, cwd, command, env: serializableEnv, cliPath },
-      (error) => {
-        if (error) {
-          pending.delete(id);
-          reject(error);
-        }
-      },
-    );
+    child.send({ id, cwd, command, env: serializableEnv, cliPath }, (error) => {
+      if (error) {
+        pending.delete(id);
+        reject(error);
+      }
+    });
   });
 }
 
