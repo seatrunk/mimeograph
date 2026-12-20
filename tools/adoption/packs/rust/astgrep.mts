@@ -38,7 +38,7 @@ const walkArgs = [
 
 const batchSize = 200;
 const commentKinds = "line_comment, block_comment, attribute";
-const docAttributePattern = /(^|[^A-Za-z0-9_])(?:r#)?doc\s*(?:=|\(|::)/;
+const docIdentifierPattern = /^(?:r#)?doc$/;
 
 const noCommentsMessage =
   "Rust files must not contain any comment or doc attribute. Remove every line and block comment (including doc comments, `ast-grep-ignore`, `///`, `//!`, `/** ... */`, `/*! ... */`) and any `#[doc = ...]` / `#![doc = ...]` attribute, including raw `r#doc` and attributes inside `cfg_attr`; documentation belongs outside the source file.";
@@ -314,10 +314,6 @@ function recordMatch(
     line: range.line,
     message,
   });
-}
-
-function isDocAttribute(text: string): boolean {
-  return docAttributePattern.test(text);
 }
 
 function isIdentifierStart(char: string): boolean {
@@ -610,16 +606,38 @@ export function scan(ctx: PackContext): ScanResult {
       for (const entry of commentBatch(ctx.root, group)) {
         const isComment =
           entry.text.startsWith("//") || entry.text.startsWith("/*");
-        if (!isComment && !isDocAttribute(entry.text)) {
+        if (isComment) {
+          recordMatch(
+            accumulator,
+            entry.file,
+            "rs-no-comments",
+            entry.range,
+            noCommentsMessage,
+          );
           continue;
         }
-        recordMatch(
-          accumulator,
-          entry.file,
-          "rs-no-comments",
-          entry.range,
-          noCommentsMessage,
-        );
+        for (const token of lexIdentifiers(entry.text)) {
+          if (!docIdentifierPattern.test(token.text)) {
+            continue;
+          }
+          const startByte =
+            entry.range.startByte +
+            Buffer.byteLength(entry.text.slice(0, token.start), "utf8");
+          const endByte =
+            startByte +
+            Buffer.byteLength(entry.text.slice(token.start, token.end), "utf8");
+          recordMatch(
+            accumulator,
+            entry.file,
+            "rs-no-comments",
+            {
+              line: entry.range.line + lineOf(entry.text, token.start),
+              startByte,
+              endByte,
+            },
+            noCommentsMessage,
+          );
+        }
       }
     }
     addUnsafeTokenMatches(ctx.root, files, accumulator);

@@ -2,8 +2,12 @@ id: rs-no-unsafe
 snapshots:
   "#[cfg_attr(all(), unsafe(no_mangle))] pub extern \"C\" fn f() {}\n":
     labels:
-      - source: cfg_attr(all(), unsafe(no_mangle))
+      - source: unsafe
         style: primary
+        start: 18
+        end: 24
+      - source: cfg_attr(all(), unsafe(no_mangle))
+        style: secondary
         start: 2
         end: 36
   "#[unsafe(no_mangle)] pub extern \"C\" fn f() {}\n":

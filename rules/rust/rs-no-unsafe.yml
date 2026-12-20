@@ -24,5 +24,7 @@ rule:
             kind: attribute
             stopBy: end
     - all:
-        - kind: attribute
-        - regex: '^(?:r#)?(?:[A-Za-z_][A-Za-z0-9_]*::)*cfg_attr\s*\([\s\S]*unsafe\s*\('
+        - pattern: unsafe
+        - inside:
+            kind: attribute
+            stopBy: end

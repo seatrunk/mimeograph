@@ -160,6 +160,52 @@ describe.concurrent("rust adoption pack", { timeout: 120_000 }, () => {
       }
     }));
 
+  test("ignores attribute string literals and counts each doc token", () =>
+    withRepo(
+      {
+        "mimeograph.json": rustConfig,
+        "Cargo.toml": cargoToml,
+        "src/attr_doc_string.rs":
+          '#[my_attr("doc = \\"x\\"")]\npub fn f() {}\n',
+        "src/attr_raw_doc.rs": '#[my_attr(r#"doc = "x""#)]\npub fn f() {}\n',
+        "src/attr_unsafe_string.rs":
+          '#[cfg_attr(all(), my_attr("unsafe()"))]\npub fn f() {}\n',
+        "src/attr_raw_unsafe.rs":
+          '#[cfg_attr(all(), my_attr(r#"unsafe()"#))]\npub fn f() {}\n',
+        "src/doc_twice.rs":
+          '#[cfg_attr(all(), doc = "a", doc = "b")]\npub fn f() {}\n',
+        "src/doc_single.rs": '#[doc = "x"]\npub fn f() {}\n',
+        "src/unsafe_attr.rs":
+          '#[unsafe(no_mangle)]\npub extern "C" fn f() {}\n',
+        "src/cfg_doc.rs": '#[cfg_attr(all(), doc = "x")]\npub fn f() {}\n',
+        "src/cfg_unsafe.rs":
+          '#[cfg_attr(all(), unsafe(no_mangle))]\npub extern "C" fn f() {}\n',
+      },
+      (repo) => {
+        const result = scanRepo(repo);
+        expect(result.counts.get("src/attr_doc_string.rs")).toBeUndefined();
+        expect(result.counts.get("src/attr_raw_doc.rs")).toBeUndefined();
+        expect(result.counts.get("src/attr_unsafe_string.rs")).toBeUndefined();
+        expect(result.counts.get("src/attr_raw_unsafe.rs")).toBeUndefined();
+        expect(
+          result.counts.get("src/doc_twice.rs")?.get("rs-no-comments"),
+        ).toBe(2);
+        expect(
+          result.counts.get("src/doc_single.rs")?.get("rs-no-comments"),
+        ).toBe(1);
+        expect(
+          result.counts.get("src/unsafe_attr.rs")?.get("rs-no-unsafe"),
+        ).toBe(1);
+        expect(result.counts.get("src/cfg_doc.rs")?.get("rs-no-comments")).toBe(
+          1,
+        );
+        expect(
+          result.counts.get("src/cfg_unsafe.rs")?.get("rs-no-unsafe"),
+        ).toBe(1);
+        expect(result.diagnostics).toHaveLength(6);
+      },
+    ));
+
   test("strict CLI scan reports the rust diagnostics", () =>
     withRepo(cliFiles, (repo) => {
       const result = repo.adoption("scan");
