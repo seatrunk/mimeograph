@@ -4,7 +4,7 @@ How to put the cage on a repository that already has code, without fixing everyt
 
 ## What it covers
 
-Adoption mode applies to the ast-grep rules in `rules/` (comments, swallowed `catch`, `useEffect`, feature boundaries, computed import specifiers and the rest) and to the boundary check for specifiers and symlinks under `src/`. For the `typescript` pack, the swallowed catch, feature boundary, import, escape and `useEffect` rules only match files under `src/**` at the repository root; files elsewhere are outside their scope, and only `no-comments` applies across the repository. For the `python` pack, six rules apply across the repository to `.py` and `.pyi` files (`py-import-literal`, `py-no-comments`, `py-no-docstrings`, `py-no-shadow-builtin-exception`, `py-no-swallowed-except` and `py-string-escape`), with `py-no-comments` also blocking comments in `.py` and `.pyi` files, while `py-feature-boundaries` and `py-shared-boundaries` only apply under the source root. Suppression comments are prohibited in both modes: in TS/JS files a comment whose text from its first letter starts with `ast-grep-ignore`, and in `.py` and `.pyi` files a comment containing any of `ast-grep-ignore`, `noqa`, `type: ignore` or `pyright:`. It does not impose the template's Prettier, Oxlint, `tsconfig.json`, knip or Vitest probes on an existing repository; that repository keeps its own tooling. `pnpm ast` is the only command whose behavior changes.
+Adoption mode applies to the ast-grep rules in `rules/` (comments, swallowed `catch`, `useEffect`, feature boundaries, computed import specifiers and the rest) and to the boundary check for specifiers and symlinks under `src/`. For the `typescript` pack, the swallowed catch, feature boundary, import, escape and `useEffect` rules only match files under `src/**` at the repository root; files elsewhere are outside their scope, and only `no-comments` applies across the repository. For the `python` pack, six rules apply across the repository to `.py` and `.pyi` files (`py-import-literal`, `py-no-comments`, `py-no-docstrings`, `py-no-shadow-builtin-exception`, `py-no-swallowed-except` and `py-string-escape`), with `py-no-comments` also blocking comments in `.py` and `.pyi` files, while `py-feature-boundaries` and `py-shared-boundaries` only apply under the source root. For the `go` pack, six rules apply across the repository to `.go` files (`go-feature-boundaries`, `go-import-allow`, `go-no-comments`, `go-no-shadow-predeclared`, `go-no-swallowed-err` and `go-string-escape`), with `go-no-comments` also blocking comments in `.go` files, while the module-import checks of `go-feature-boundaries` and `go-symlink-in-src` only apply under the source root. Suppression comments are prohibited in both modes: in TS/JS files a comment whose text from its first letter starts with `ast-grep-ignore`, in `.py` and `.pyi` files a comment containing any of `ast-grep-ignore`, `noqa`, `type: ignore` or `pyright:`, and in `.go` files a comment containing any of `ast-grep-ignore`, `nolint` or `lint:ignore`. It does not impose the template's Prettier, Oxlint, `tsconfig.json`, knip or Vitest probes (or the Go template's gofmt, `go vet`, golangci-lint and `go test -race` checks) on an existing repository; that repository keeps its own tooling. `pnpm ast` is the only command whose behavior changes.
 
 ## Configuration
 
@@ -21,8 +21,8 @@ The adoption tool reads an optional `mimeograph.json` at the repository root:
 Without the file, those defaults apply and the behavior is unchanged. With the file:
 
 - `version` must be `1`.
-- `sourceRoot` is a single relative POSIX directory: no leading or trailing slash, no backslash, no `.` or `..` segment; it must exist and must not be a symbolic link. For the `typescript` pack, the ast-grep rules, the boundary and symlink checks and `relative-outside-src` (whose message uses the configured folder name) apply to that folder, and matching files outside it are not examined by those rules, while `no-comments` still applies to the whole repository. For the `python` pack, the six repository-wide rules still apply across the repository, `py-no-comments` still applies to all `.py` and `.pyi` files, and `py-feature-boundaries`, `py-shared-boundaries` and `py-symlink-in-src` apply to the configured folder. The rules in `rules/` are not edited: for a `sourceRoot` other than `src`, the tool prepares a rewritten copy of `sgconfig.yml` and `rules/` inside `os.tmpdir()` for the run and removes it afterwards.
-- `packs` is a non-empty list of known pack ids, with no repeats. The CLI currently provides the `typescript` and `python` packs.
+- `sourceRoot` is a single relative POSIX directory: no leading or trailing slash, no backslash, no `.` or `..` segment; it must exist and must not be a symbolic link. For the `typescript` pack, the ast-grep rules, the boundary and symlink checks and `relative-outside-src` (whose message uses the configured folder name) apply to that folder, and matching files outside it are not examined by those rules, while `no-comments` still applies to the whole repository. For the `python` pack, the six repository-wide rules still apply across the repository, `py-no-comments` still applies to all `.py` and `.pyi` files, and `py-feature-boundaries`, `py-shared-boundaries` and `py-symlink-in-src` apply to the configured folder. For the `go` pack, the six repository-wide rules still apply across the repository, while the module-import checks of `go-feature-boundaries` and `go-symlink-in-src` apply to the configured folder; `go.mod` must exist at the repository root with a `module` line. The rules in `rules/` are not edited: for a `sourceRoot` other than `src`, the tool prepares a rewritten copy of `sgconfig.yml` and `rules/` inside `os.tmpdir()` for the run and removes it afterwards.
+- `packs` is a non-empty list of known pack ids, with no repeats. The CLI currently provides the `typescript`, `python` and `go` packs.
 - A missing field, an unknown key, a `version` other than `1` or any value outside these rules is a configuration error: the command exits 2 with a `mimeograph.json:` message and never a pass. Field errors name the field; a file that cannot be read, is not valid JSON or is not a JSON object reports `mimeograph.json: could not be read`, `mimeograph.json: is not valid JSON` or `mimeograph.json: must be a JSON object` and names no field.
 
 The `#features` and `#shared` aliases remain the repository's responsibility in its own `package.json`; point them at the configured source root when it is not `src/`.
@@ -39,7 +39,7 @@ A language pack is a module at `tools/adoption/packs/<id>/index.mts` whose defau
 
 The `ctx` gives the repository root, the configured source root, `files` and `paths`, and the scan mode; the pack does not call git itself. `files` and `paths` are `string[] | null`: both are `null` when the directory is not a git repository (possible in strict mode), not an empty list, and the pack then walks the working tree instead of receiving the git file list. The core rejects, with an error, a pack that returns a rule id outside `ruleIds()`, returns a file whose extension is outside `extensions`, or declares a rule id that another active pack also declares. Each rule id belongs to one active pack, so the baseline keeps plain rule ids with no pack prefix.
 
-The CLI loads the packs listed in `mimeograph.json` from `tools/adoption/packs/` (currently `typescript` and `python`) and passes them to the core; tests may pass another pack directly to the core API. The `typescript` pack covers `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs`. The `python` pack covers `.py` and `.pyi` and declares these rule ids:
+The CLI loads the packs listed in `mimeograph.json` from `tools/adoption/packs/` (currently `typescript`, `python` and `go`) and passes them to the core; tests may pass another pack directly to the core API. The `typescript` pack covers `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs`. The `python` pack covers `.py` and `.pyi` and declares these rule ids:
 
 | Rule id                          | Rule file                                         |
 | -------------------------------- | ------------------------------------------------- |
@@ -53,6 +53,20 @@ The CLI loads the packs listed in `mimeograph.json` from `tools/adoption/packs/`
 | `py-string-escape`               | `rules/python/py-string-escape.yml`               |
 | `py-symlink-in-src`              | `tools/adoption/packs/python/boundary.mts`        |
 
+The `go` pack covers `.go`, requires a `go.mod` with a `module` line at the repository root, and declares these rule ids:
+
+| Rule id                    | Rule file                               |
+| -------------------------- | --------------------------------------- |
+| `go-feature-boundaries`    | `rules/go/go-feature-boundaries.yml`    |
+| `go-import-allow`          | `rules/go/go-import-allow.yml`          |
+| `go-no-comments`           | `rules/go/go-no-comments.yml`           |
+| `go-no-shadow-predeclared` | `rules/go/go-no-shadow-predeclared.yml` |
+| `go-no-swallowed-err`      | `rules/go/go-no-swallowed-err.yml`      |
+| `go-string-escape`         | `rules/go/go-string-escape.yml`         |
+| `go-symlink-in-src`        | `tools/adoption/packs/go/boundary.mts`  |
+
+`go-feature-boundaries` also receives the module-import boundary diagnostics from `tools/adoption/packs/go/boundary.mts`.
+
 ## Modes
 
 - **Strict** (no `adoption/baseline.json`): `pnpm ast` runs the ast-grep scan plus the boundary and suppression checks, and error diagnostics fail (warnings are printed). This is the template's default and what a new project gets.
@@ -60,7 +74,7 @@ The CLI loads the packs listed in `mimeograph.json` from `tools/adoption/packs/`
 
 Deleting the baseline returns the repository to strict mode, which is never weaker.
 
-Suppression comments are prohibited in both modes. In a git repository the check reads `git ls-files -co --exclude-standard`, so untracked ignored files and `node_modules` are not examined. In an examined TS/JS file, a comment whose text from its first letter starts with `ast-grep-ignore` (for example `// ast-grep-ignore` or `/* ast-grep-ignore */`) fails `pnpm ast` in strict and adoption mode. In an examined `.py` or `.pyi` file, a comment whose text contains any of `ast-grep-ignore`, `noqa`, `type: ignore` or `pyright:` fails the same way. `pnpm adoption:init` and `pnpm adoption:update` refuse to write the baseline while one exists. Suppressions are never recorded in the baseline.
+Suppression comments are prohibited in both modes. In a git repository the check reads `git ls-files -co --exclude-standard`, so untracked ignored files and `node_modules` are not examined. In an examined TS/JS file, a comment whose text from its first letter starts with `ast-grep-ignore` (for example `// ast-grep-ignore` or `/* ast-grep-ignore */`) fails `pnpm ast` in strict and adoption mode. In an examined `.py` or `.pyi` file, a comment whose text contains any of `ast-grep-ignore`, `noqa`, `type: ignore` or `pyright:` fails the same way. In an examined `.go` file, a comment whose text contains any of `ast-grep-ignore`, `nolint` or `lint:ignore` fails the same way. `pnpm adoption:init` and `pnpm adoption:update` refuse to write the baseline while one exists. Suppressions are never recorded in the baseline.
 
 ## Baseline format
 

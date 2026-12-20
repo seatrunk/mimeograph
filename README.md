@@ -14,7 +14,8 @@ Mimeograph is a repository template: strict TypeScript on Node, no UI framework,
   - a `catch` that swallows the error instead of rethrowing or returning it;
   - `useEffect` and friends outside `src/shared/effects/**`;
   - feature boundaries: imports through `#features/<name>` only, no `..` inside a feature, `src/shared` never imports a feature;
-  - computed `import()` / `require()` specifiers, hex/unicode string escapes, and shadowing native error names, all of which hide text from the rules above.
+  - computed `import()` / `require()` specifiers, hex/unicode string escapes, and shadowing native error names, all of which hide text from the rules above;
+  - the boundary and suppression checks: import specifiers under the source root cannot escape it, start with `/`, use a scheme other than `node:`, or contain a backslash; symlinks under the source root are rejected; suppression comments are rejected in TS/JS, Python and Go files.
 - **ast-grep rule tests**, `tsc --noEmit` (strict), **knip** (orphan exports, files and dependencies), **Prettier** (format only) and **Vitest**, which includes attack probes that try to bypass the rules.
 
 The rules and the docs that explain them are in [AGENTS.md](./AGENTS.md) and [docs/features](./docs/features/README.md).
@@ -36,11 +37,13 @@ Delete `src/features/example-a`, `src/features/example-b` and `docs/features/exa
 
 For a new Python project, use the template in [templates/python](./templates/python) and follow path C in [INSTALL.md](./INSTALL.md).
 
+For a new Go project, use the template in [templates/go](./templates/go) and follow path D in [INSTALL.md](./INSTALL.md).
+
 ## Existing repositories
 
 Adoption mode puts the ast-grep rules on a repository that already has code: new and changed files are held to the full rules, the violations already there are recorded in a committed `adoption/baseline.json`, and that baseline can only shrink. Tell the agent the same sentence and pick path B in [INSTALL.md](./INSTALL.md). The design is in [docs/adoption.md](./docs/adoption.md).
 
-Language packs live in `tools/adoption/packs/` (the built-in packs are `typescript` and `python`), and an optional `mimeograph.json` selects the source root and active packs.
+Language packs live in `tools/adoption/packs/` (the built-in packs are `typescript`, `python` and `go`), and an optional `mimeograph.json` selects the source root and active packs.
 
 ## CI runner
 
