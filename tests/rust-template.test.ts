@@ -228,9 +228,7 @@ describe.concurrent(
             expect(result.status).toBe(1);
             const diagnostics = diagnosticsFor(result.stderr);
             expect(diagnostics).toHaveLength(1);
-            expect(diagnostics[0]?.startsWith(`${violation.path}:`)).toBe(
-              true,
-            );
+            expect(diagnostics[0]?.startsWith(`${violation.path}:`)).toBe(true);
             expect(diagnostics[0] ?? "").toContain(`${id}:`);
           },
         );
