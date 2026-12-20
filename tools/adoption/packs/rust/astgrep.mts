@@ -46,6 +46,69 @@ const noCommentsMessage =
 const noUnsafeMessage =
   'Do not use `unsafe`: no `unsafe` blocks, functions, traits, impls or function pointer types, no `#[unsafe(...)]` attributes, no `extern` blocks (`foreign_mod_item`) and no `transmute` or `transmute_copy`. Keep code safe; declare FFI functions as safe `pub extern "C" fn` without `#[unsafe(...)]` and use safe function pointer types such as `extern "C" fn()`.';
 
+const noPanicMessage =
+  "Do not panic or swallow fallible results in Rust: never call or reference `unwrap`, `expect`, `unwrap_unchecked`, `unwrap_err`, `expect_err` or `unwrap_err_unchecked` (including UFCS and `r#` names), never invoke `panic!`, `todo!`, `unimplemented!`, `unreachable!` or `dbg!` (including qualified and raw names), never leave an `Err(...)` match or `if let` arm with an empty or unit body, and never discard a call, macro or `await` with `let _ = ...;` or `_ = ...;`. Propagate errors with `?` or return them; assertions are allowed but their arguments are still audited.";
+
+const noShadowPreludeMessage =
+  "Do not shadow the Rust prelude in declarations, imports, parameters, generic parameters or bindings: rename so `Result`, `Ok`, `Err`, `Option`, `Some` and `None` are not introduced, and do not redefine the macros `panic`, `todo`, `unimplemented`, `unreachable`, `dbg`, `assert`, `assert_eq`, `assert_ne`, `debug_assert`, `debug_assert_eq` or `debug_assert_ne` with `macro_rules!`. Uses of the prelude variants in patterns (`None`, `Some(_)`, `Ok(v)`, `Err(e)`) are allowed.";
+
+const panicRuleId = "rs-no-panic-or-swallowed-err";
+const shadowRuleId = "rs-no-shadow-prelude";
+
+const panicMethodNames = new Set([
+  "unwrap",
+  "expect",
+  "unwrap_unchecked",
+  "unwrap_err",
+  "expect_err",
+  "unwrap_err_unchecked",
+]);
+
+const panicMacroNames = new Set([
+  "panic",
+  "todo",
+  "unimplemented",
+  "unreachable",
+  "dbg",
+]);
+
+const shadowPreludeNames = new Set([
+  "Result",
+  "Ok",
+  "Err",
+  "Option",
+  "Some",
+  "None",
+]);
+
+const shadowBindingNames = new Set(["Result", "Ok", "Err", "Option", "Some"]);
+
+const shadowMacroNames = new Set([
+  "panic",
+  "todo",
+  "unimplemented",
+  "unreachable",
+  "dbg",
+  "assert",
+  "assert_eq",
+  "assert_ne",
+  "debug_assert",
+  "debug_assert_eq",
+  "debug_assert_ne",
+]);
+
+const declarationKeywords = new Set([
+  "struct",
+  "enum",
+  "union",
+  "trait",
+  "type",
+  "fn",
+  "const",
+  "static",
+  "mod",
+]);
+
 interface ParsedRange {
   readonly line: number;
   readonly startByte: number;
@@ -75,6 +138,7 @@ interface Accumulator {
   readonly seen: Set<string>;
   readonly records: MatchRecord[];
   readonly unsafeRanges: Map<string, ParsedRange[]>;
+  readonly matchedRanges: Map<string, ParsedRange[]>;
 }
 
 interface LexedIdentifier {
@@ -290,6 +354,7 @@ function createAccumulator(): Accumulator {
     seen: new Set(),
     records: [],
     unsafeRanges: new Map(),
+    matchedRanges: new Map(),
   };
 }
 
@@ -554,6 +619,352 @@ function addUnsafeTokenMatches(
   }
 }
 
+function normalizedIdentifier(text: string): string {
+  return text.startsWith("r#") ? text.slice(2) : text;
+}
+
+function rangeKey(file: string, ruleId: string): string {
+  return `${file}\0${ruleId}`;
+}
+
+function addMatchedRange(
+  accumulator: Accumulator,
+  file: string,
+  ruleId: string,
+  range: ParsedRange,
+): void {
+  const key = rangeKey(file, ruleId);
+  const ranges = accumulator.matchedRanges.get(key) ?? [];
+  ranges.push(range);
+  accumulator.matchedRanges.set(key, ranges);
+}
+
+function isCoveredMatch(
+  accumulator: Accumulator,
+  file: string,
+  ruleId: string,
+  startByte: number,
+  endByte: number,
+): boolean {
+  const ranges = accumulator.matchedRanges.get(rangeKey(file, ruleId)) ?? [];
+  return ranges.some(
+    (range) => range.startByte <= startByte && endByte <= range.endByte,
+  );
+}
+
+function tokenRange(content: string, token: LexedIdentifier): ParsedRange {
+  const startByte = Buffer.byteLength(content.slice(0, token.start), "utf8");
+  const endByte =
+    startByte +
+    Buffer.byteLength(content.slice(token.start, token.end), "utf8");
+  return { line: lineOf(content, token.start), startByte, endByte };
+}
+
+function nextNonWhitespace(content: string, index: number): number {
+  let cursor = index;
+  while (cursor < content.length && /\s/.test(content[cursor] ?? "")) {
+    cursor += 1;
+  }
+  return cursor;
+}
+
+function previousNonWhitespace(content: string, index: number): number {
+  let cursor = index - 1;
+  while (cursor >= 0 && /\s/.test(content[cursor] ?? "")) {
+    cursor -= 1;
+  }
+  return cursor;
+}
+
+function followedByDoubleColon(content: string, index: number): boolean {
+  const next = nextNonWhitespace(content, index);
+  return content[next] === ":" && content[next + 1] === ":";
+}
+
+interface ClosureEvent {
+  readonly char: string;
+  readonly position: number;
+}
+
+function closureEvents(content: string): ClosureEvent[] {
+  const events: ClosureEvent[] = [];
+  const tracked = "|()[]{}<>";
+  let cursor = 0;
+  while (cursor < content.length) {
+    const char = content[cursor] ?? "";
+    if (content.startsWith("//", cursor)) {
+      const newline = content.indexOf("\n", cursor + 2);
+      cursor = newline === -1 ? content.length : newline + 1;
+      continue;
+    }
+    if (content.startsWith("/*", cursor)) {
+      cursor = skipBlockComment(content, cursor);
+      continue;
+    }
+    const hashes = rawStringHashCount(content, cursor);
+    if (hashes !== null) {
+      cursor = skipRawString(content, cursor, hashes);
+      continue;
+    }
+    if ((char === "b" || char === "c") && content[cursor + 1] === '"') {
+      cursor = skipQuoted(content, cursor + 1, '"');
+      continue;
+    }
+    if ((char === "b" || char === "c") && content[cursor + 1] === "'") {
+      const end = skipCharLiteral(content, cursor + 1);
+      cursor = end ?? cursor + 2;
+      continue;
+    }
+    if (char === '"') {
+      cursor = skipQuoted(content, cursor, '"');
+      continue;
+    }
+    if (char === "'") {
+      const end = skipCharLiteral(content, cursor);
+      cursor = end ?? cursor + 1;
+      continue;
+    }
+    if (content.startsWith("||", cursor)) {
+      cursor += 2;
+      continue;
+    }
+    if (tracked.includes(char)) {
+      events.push({ char, position: cursor });
+    }
+    cursor += 1;
+  }
+  return events;
+}
+
+function opensClosureParameters(content: string, position: number): boolean {
+  const previous = previousNonWhitespace(content, position);
+  if (previous < 0) {
+    return false;
+  }
+  const char = content[previous] ?? "";
+  if ("=([{,;:>".includes(char)) {
+    return true;
+  }
+  if (!/[A-Za-z_]/.test(char)) {
+    return false;
+  }
+  let start = previous;
+  while (start >= 0 && /[A-Za-z0-9_]/.test(content[start] ?? "")) {
+    start -= 1;
+  }
+  const word = content.slice(start + 1, previous + 1);
+  return (
+    word === "move" ||
+    word === "async" ||
+    word === "static" ||
+    word === "return" ||
+    word === "yield" ||
+    word === "break"
+  );
+}
+
+function isMemberAccess(content: string, index: number): boolean {
+  const previous = previousNonWhitespace(content, index);
+  if (previous < 0) {
+    return false;
+  }
+  const char = content[previous] ?? "";
+  if (char === ".") {
+    return true;
+  }
+  if (char === ":") {
+    const before = previousNonWhitespace(content, previous);
+    return before >= 0 && content[before] === ":";
+  }
+  return false;
+}
+
+function addPanicTokenMatches(
+  root: string,
+  files: readonly string[],
+  accumulator: Accumulator,
+): void {
+  for (const file of files) {
+    const content = readFileSync(join(root, file), "utf8");
+    for (const token of lexIdentifiers(content)) {
+      const name = normalizedIdentifier(token.text);
+      const bang = nextNonWhitespace(content, token.end);
+      const isMethod =
+        panicMethodNames.has(name) && isMemberAccess(content, token.start);
+      const isMacro =
+        panicMacroNames.has(name) &&
+        content[bang] === "!" &&
+        content[bang + 1] !== "=";
+      if (!isMethod && !isMacro) {
+        continue;
+      }
+      const range = tokenRange(content, token);
+      if (
+        isCoveredMatch(
+          accumulator,
+          file,
+          panicRuleId,
+          range.startByte,
+          range.endByte,
+        )
+      ) {
+        continue;
+      }
+      recordMatch(accumulator, file, panicRuleId, range, noPanicMessage);
+    }
+  }
+}
+
+function addShadowTokenMatches(
+  root: string,
+  files: readonly string[],
+  accumulator: Accumulator,
+): void {
+  for (const file of files) {
+    const content = readFileSync(join(root, file), "utf8");
+    const tokens = lexIdentifiers(content);
+    const events = closureEvents(content);
+    let eventIndex = 0;
+    let inClosureParameters = false;
+    let closureDepth = 0;
+    let useSeen = false;
+    for (let index = 0; index < tokens.length; index += 1) {
+      const token = tokens[index];
+      if (token === undefined) {
+        continue;
+      }
+      while (eventIndex < events.length) {
+        const event = events[eventIndex];
+        if (event === undefined || event.position >= token.start) {
+          break;
+        }
+        eventIndex += 1;
+        if (event.char === "|") {
+          if (inClosureParameters) {
+            inClosureParameters = false;
+            closureDepth = 0;
+          } else if (opensClosureParameters(content, event.position)) {
+            inClosureParameters = true;
+            closureDepth = 0;
+          }
+          continue;
+        }
+        if (!inClosureParameters) {
+          continue;
+        }
+        if (
+          event.char === "(" ||
+          event.char === "[" ||
+          event.char === "{" ||
+          event.char === "<"
+        ) {
+          closureDepth += 1;
+        } else {
+          closureDepth = Math.max(0, closureDepth - 1);
+        }
+      }
+      const previous = index > 0 ? tokens[index - 1] : undefined;
+      const next = index + 1 < tokens.length ? tokens[index + 1] : undefined;
+      const between = content.slice(previous?.end ?? 0, token.start);
+      if (between.includes(";")) {
+        useSeen = false;
+      }
+      const name = normalizedIdentifier(token.text);
+      const previousName =
+        previous === undefined ? "" : normalizedIdentifier(previous.text);
+      const nextName =
+        next === undefined ? "" : normalizedIdentifier(next.text);
+      if (name === "use") {
+        useSeen = true;
+      }
+      const isPrelude = shadowPreludeNames.has(name);
+      const isMacro = shadowMacroNames.has(name);
+      if (!isPrelude && !isMacro) {
+        continue;
+      }
+      const range = tokenRange(content, token);
+      if (
+        isCoveredMatch(
+          accumulator,
+          file,
+          shadowRuleId,
+          range.startByte,
+          range.endByte,
+        )
+      ) {
+        continue;
+      }
+      const macroRedefinition =
+        isMacro && previousName === "macro_rules" && between.includes("!");
+      if (macroRedefinition) {
+        recordMatch(
+          accumulator,
+          file,
+          shadowRuleId,
+          range,
+          noShadowPreludeMessage,
+        );
+        continue;
+      }
+      if (!isPrelude) {
+        continue;
+      }
+      if (declarationKeywords.has(previousName)) {
+        recordMatch(
+          accumulator,
+          file,
+          shadowRuleId,
+          range,
+          noShadowPreludeMessage,
+        );
+        continue;
+      }
+      const after = nextNonWhitespace(content, token.end);
+      const before = previousNonWhitespace(content, token.start);
+      const beforeChar = before >= 0 ? (content[before] ?? "") : "";
+      const afterChar = content[after] ?? "";
+      const afterNext = content[after + 1] ?? "";
+      const boundName = shadowBindingNames.has(name);
+      const letOrForBinding =
+        boundName &&
+        (previousName === "let" || previousName === "for") &&
+        afterChar !== "(" &&
+        afterChar !== "{" &&
+        afterChar !== ":" &&
+        afterChar !== "|" &&
+        afterChar !== ",";
+      const parameterBinding =
+        boundName &&
+        afterChar === ":" &&
+        afterNext !== ":" &&
+        (beforeChar === "(" ||
+          beforeChar === "," ||
+          beforeChar === "|" ||
+          beforeChar === "<");
+      const pipeBinding =
+        boundName &&
+        inClosureParameters &&
+        closureDepth === 0 &&
+        (beforeChar === "|" || beforeChar === ",") &&
+        (afterChar === "|" || afterChar === ",");
+      const useBinding =
+        useSeen &&
+        nextName !== "as" &&
+        !parameterBinding &&
+        !followedByDoubleColon(content, token.end);
+      if (letOrForBinding || parameterBinding || pipeBinding || useBinding) {
+        recordMatch(
+          accumulator,
+          file,
+          shadowRuleId,
+          range,
+          noShadowPreludeMessage,
+        );
+      }
+    }
+  }
+}
+
 function sortRecords(records: readonly MatchRecord[]): MatchRecord[] {
   return [...records].sort((left, right) => {
     if (left.file !== right.file) {
@@ -594,6 +1005,9 @@ export function scan(ctx: PackContext): ScanResult {
         }
         if (entry.severity !== null && entry.severity !== "error") {
           continue;
+        }
+        if (entry.ruleId === panicRuleId || entry.ruleId === shadowRuleId) {
+          addMatchedRange(accumulator, entry.file, entry.ruleId, entry.range);
         }
         recordMatch(
           accumulator,
@@ -641,6 +1055,8 @@ export function scan(ctx: PackContext): ScanResult {
       }
     }
     addUnsafeTokenMatches(ctx.root, files, accumulator);
+    addPanicTokenMatches(ctx.root, files, accumulator);
+    addShadowTokenMatches(ctx.root, files, accumulator);
     const records = sortRecords(accumulator.records);
     return {
       counts: accumulator.counts,

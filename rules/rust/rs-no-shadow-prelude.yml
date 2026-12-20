@@ -1,0 +1,118 @@
+id: rs-no-shadow-prelude
+language: Rust
+severity: error
+message: "Do not shadow the Rust prelude in declarations, imports, parameters, generic parameters or bindings: rename so `Result`, `Ok`, `Err`, `Option`, `Some` and `None` are not introduced, and do not redefine the macros `panic`, `todo`, `unimplemented`, `unreachable`, `dbg`, `assert`, `assert_eq`, `assert_ne`, `debug_assert`, `debug_assert_eq` or `debug_assert_ne` with `macro_rules!`. Uses of the prelude variants in patterns (`None`, `Some(_)`, `Ok(v)`, `Err(e)`) are allowed."
+files:
+  - "**/*.rs"
+utils:
+  prelude-name:
+    regex: "^(r#)?(Result|Ok|Err|Option|Some|None)$"
+  bound-prelude-name:
+    regex: "^(r#)?(Result|Ok|Err|Option|Some)$"
+  shadow-macro-name:
+    regex: "^(r#)?(panic|todo|unimplemented|unreachable|dbg|assert|assert_eq|assert_ne|debug_assert|debug_assert_eq|debug_assert_ne)$"
+rule:
+  any:
+    - all:
+        - kind: type_identifier
+        - matches: prelude-name
+        - any:
+            - inside:
+                kind: struct_item
+                field: name
+            - inside:
+                kind: enum_item
+                field: name
+            - inside:
+                kind: union_item
+                field: name
+            - inside:
+                kind: trait_item
+                field: name
+            - inside:
+                kind: type_item
+                field: name
+            - inside:
+                kind: associated_type
+                field: name
+            - inside:
+                kind: type_parameter
+                field: name
+    - all:
+        - kind: identifier
+        - matches: prelude-name
+        - any:
+            - inside:
+                kind: function_item
+                field: name
+            - inside:
+                kind: function_signature_item
+                field: name
+            - inside:
+                kind: const_item
+                field: name
+            - inside:
+                kind: static_item
+                field: name
+            - inside:
+                kind: mod_item
+                field: name
+            - inside:
+                kind: const_parameter
+                field: name
+    - all:
+        - kind: identifier
+        - matches: bound-prelude-name
+        - any:
+            - inside:
+                kind: let_declaration
+                field: pattern
+                stopBy: end
+            - inside:
+                kind: parameter
+                field: pattern
+                stopBy: end
+            - inside:
+                kind: closure_parameters
+                stopBy: end
+            - inside:
+                kind: for_expression
+                field: pattern
+                stopBy: end
+        - not:
+            inside:
+              kind: tuple_struct_pattern
+              field: type
+              stopBy: end
+    - all:
+        - kind: identifier
+        - matches: shadow-macro-name
+        - inside:
+            kind: macro_definition
+            field: name
+    - all:
+        - kind: identifier
+        - matches: prelude-name
+        - inside:
+            kind: use_as_clause
+            field: alias
+    - all:
+        - kind: identifier
+        - matches: prelude-name
+        - inside:
+            kind: use_declaration
+            stopBy: end
+        - not:
+            inside:
+              kind: use_as_clause
+              stopBy: end
+        - not:
+            inside:
+              kind: scoped_identifier
+              field: path
+              stopBy: end
+        - not:
+            inside:
+              kind: scoped_use_list
+              field: path
+              stopBy: end

@@ -1,0 +1,192 @@
+id: rs-no-shadow-prelude
+snapshots:
+  "enum Option { A }":
+    labels:
+      - source: "Option"
+        style: primary
+        start: 5
+        end: 11
+      - source: "enum Option { A }"
+        style: secondary
+        start: 0
+        end: 17
+  "fn Err() {}":
+    labels:
+      - source: "Err"
+        style: primary
+        start: 3
+        end: 6
+      - source: "fn Err() {}"
+        style: secondary
+        start: 0
+        end: 11
+  "fn f() { for Result in xs {} }":
+    labels:
+      - source: "Result"
+        style: primary
+        start: 13
+        end: 19
+      - source: "for Result in xs {}"
+        style: secondary
+        start: 9
+        end: 28
+  "fn f() { let Result = 1; }":
+    labels:
+      - source: "Result"
+        style: primary
+        start: 13
+        end: 19
+      - source: "let Result = 1;"
+        style: secondary
+        start: 9
+        end: 24
+  "fn f() { let Some = 1; }":
+    labels:
+      - source: "Some"
+        style: primary
+        start: 13
+        end: 17
+      - source: "let Some = 1;"
+        style: secondary
+        start: 9
+        end: 22
+  "fn f() { let _f = |Result: u8| Result; }":
+    labels:
+      - source: "Result"
+        style: primary
+        start: 19
+        end: 25
+      - source: "Result: u8"
+        style: secondary
+        start: 19
+        end: 29
+  "fn f() { let _f = |_, Result| Result; }":
+    labels:
+      - source: "Result"
+        style: primary
+        start: 22
+        end: 28
+      - source: "|_, Result|"
+        style: secondary
+        start: 18
+        end: 29
+  "fn f(Option: u8) -> u8 { Option }":
+    labels:
+      - source: "Option"
+        style: primary
+        start: 5
+        end: 11
+      - source: "Option: u8"
+        style: secondary
+        start: 5
+        end: 15
+  "fn g<Result>(x: Result) -> Result { x }":
+    labels:
+      - source: "Result"
+        style: primary
+        start: 5
+        end: 11
+      - source: "Result"
+        style: secondary
+        start: 5
+        end: 11
+  "macro_rules! debug_assert { () => {}; }":
+    labels:
+      - source: "debug_assert"
+        style: primary
+        start: 13
+        end: 25
+      - source: "macro_rules! debug_assert { () => {}; }"
+        style: secondary
+        start: 0
+        end: 39
+  "macro_rules! panic { () => {}; }":
+    labels:
+      - source: "panic"
+        style: primary
+        start: 13
+        end: 18
+      - source: "macro_rules! panic { () => {}; }"
+        style: secondary
+        start: 0
+        end: 32
+  "struct Result;":
+    labels:
+      - source: "Result"
+        style: primary
+        start: 7
+        end: 13
+      - source: "struct Result;"
+        style: secondary
+        start: 0
+        end: 14
+  "type Ok = u8;":
+    labels:
+      - source: "Ok"
+        style: primary
+        start: 5
+        end: 7
+      - source: "type Ok = u8;"
+        style: secondary
+        start: 0
+        end: 13
+  "union Option { pub i: u8 }":
+    labels:
+      - source: "Option"
+        style: primary
+        start: 6
+        end: 12
+      - source: "union Option { pub i: u8 }"
+        style: secondary
+        start: 0
+        end: 26
+  "use other::Ok;":
+    labels:
+      - source: "Ok"
+        style: primary
+        start: 11
+        end: 13
+      - source: "use other::Ok;"
+        style: secondary
+        start: 0
+        end: 14
+  "use other::{Result, Bar as None};":
+    labels:
+      - source: "Result"
+        style: primary
+        start: 12
+        end: 18
+      - source: "use other::{Result, Bar as None};"
+        style: secondary
+        start: 0
+        end: 33
+  "use std::option::Option;":
+    labels:
+      - source: "Option"
+        style: primary
+        start: 17
+        end: 23
+      - source: "use std::option::Option;"
+        style: secondary
+        start: 0
+        end: 24
+  "use std::result::Result::Ok;":
+    labels:
+      - source: "Ok"
+        style: primary
+        start: 25
+        end: 27
+      - source: "use std::result::Result::Ok;"
+        style: secondary
+        start: 0
+        end: 28
+  "use std::result::Result;":
+    labels:
+      - source: "Result"
+        style: primary
+        start: 17
+        end: 23
+      - source: "use std::result::Result;"
+        style: secondary
+        start: 0
+        end: 24
