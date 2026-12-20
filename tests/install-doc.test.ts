@@ -839,6 +839,9 @@ describe("INSTALL.md steps 5 and 6 refuse a target that has commits", () => {
     "INSTALL.md": "# INSTALL.md\n",
     "docs/assets/logo-mark.svg": "<svg/>\n",
     "docs/assets/logo-wordmark.svg": "<svg/>\n",
+    "docs/assets/orchestration-stack.svg": "<svg/>\n",
+    "docs/assets/gate-pipeline.svg": "<svg/>\n",
+    "docs/assets/adoption-ratchet.svg": "<svg/>\n",
     ".github/CODEOWNERS": "* @mar-galho\n",
     ".github/workflows/ci.yml": "name: ci\n",
   };
@@ -847,6 +850,9 @@ describe("INSTALL.md steps 5 and 6 refuse a target that has commits", () => {
     "README.md",
     "docs/assets/logo-mark.svg",
     "docs/assets/logo-wordmark.svg",
+    "docs/assets/orchestration-stack.svg",
+    "docs/assets/gate-pipeline.svg",
+    "docs/assets/adoption-ratchet.svg",
     ".github/CODEOWNERS",
   ];
   const step5 = (): string =>

@@ -159,7 +159,7 @@ These belong to Mimeograph itself, not to the new project. This step refuses to 
   && test -f "$TARGET/sgconfig.yml" \
   && if git -C "$TARGET" rev-parse --verify -q HEAD >/dev/null 2>&1; then echo "refused: $TARGET already has commits, so nothing was deleted: ask the human" >&2; false; fi \
   && cd "$TARGET" \
-  && rm -f INSTALL.md docs/assets/logo-mark.svg docs/assets/logo-wordmark.svg .github/CODEOWNERS \
+  && rm -f INSTALL.md docs/assets/logo-mark.svg docs/assets/logo-wordmark.svg docs/assets/orchestration-stack.svg docs/assets/gate-pipeline.svg docs/assets/adoption-ratchet.svg .github/CODEOWNERS \
   && if [ -d docs/assets ]; then rmdir docs/assets; fi \
   && echo step5-ok
 ```

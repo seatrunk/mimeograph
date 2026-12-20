@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img" aria-label="Where Mimeograph sits in a multi-agent coding stack: Wranglers, Harnesses, Mimeograph Mechanical Cage, and Independent CI">
+  <defs>
+    <marker id="arrow-ink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#1C1530"/>
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#B82942"/>
+    </marker>
+    <marker id="arrow-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#5B2EBF"/>
+    </marker>
+  </defs>
+
+  <rect x="14" y="14" width="938" height="498" rx="16" fill="#A78BFA"/>
+  <rect x="8" y="8" width="938" height="498" rx="16" fill="#F4EFE3" stroke="#1C1530" stroke-width="2.5"/>
+
+  <text x="36" y="42" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,Menlo,Consolas,monospace" font-size="11" font-weight="700" fill="#5B2EBF" letter-spacing="1.6">ARCHITECTURE · MULTI-AGENT CODING STACK</text>
+  <text x="36" y="68" font-family="Inter,system-ui,-apple-system,Segoe UI,sans-serif" font-size="21" font-weight="700" fill="#1C1530">Where Mimeograph Sits Between Wranglers, Harnesses, and CI</text>
+
+  <!-- Layer 1: Wrangler / Orchestrator -->
+  <rect x="40" y="96" width="636" height="82" rx="10" fill="#EAE2CE"/>
+  <rect x="36" y="92" width="636" height="82" rx="10" fill="#FCF9F2" stroke="#1C1530" stroke-width="2"/>
+  <rect x="52" y="104" width="204" height="20" rx="4" fill="#EDE7FD"/>
+  <text x="60" y="118" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="11" font-weight="700" fill="#5B2EBF">01 · WRANGLER / ORCHESTRATOR</text>
+  <text x="268" y="118" font-family="Inter,system-ui,-apple-system,sans-serif" font-size="12" fill="#4E4666">Plans tasks, isolates worktrees, runs parallel sessions</text>
+
+  <g font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="11" font-weight="600" fill="#1C1530">
+    <rect x="52" y="136" width="88" height="24" rx="6" fill="#F4EFE3" stroke="#1C1530" stroke-width="1.2"/>
+    <text x="96" y="152" text-anchor="middle">Conductor</text>
+    <rect x="148" y="136" width="78" height="24" rx="6" fill="#F4EFE3" stroke="#1C1530" stroke-width="1.2"/>
+    <text x="187" y="152" text-anchor="middle">T3 Code</text>
+    <rect x="234" y="136" width="108" height="24" rx="6" fill="#F4EFE3" stroke="#1C1530" stroke-width="1.2"/>
+    <text x="288" y="152" text-anchor="middle">Claude Squad</text>
+    <rect x="350" y="136" width="76" height="24" rx="6" fill="#F4EFE3" stroke="#1C1530" stroke-width="1.2"/>
+    <text x="388" y="152" text-anchor="middle">Crystal</text>
+    <rect x="434" y="136" width="222" height="24" rx="6" fill="#F4EFE3" stroke="#1C1530" stroke-width="1.2"/>
+    <text x="545" y="152" text-anchor="middle">Multi-agent &amp; CI task runners</text>
+  </g>
+
+  <!-- Arrow 1 -> 2 -->
+  <line x1="354" y1="174" x2="354" y2="196" stroke="#1C1530" stroke-width="2" marker-end="url(#arrow-ink)"/>
+  <text x="368" y="189" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="10.5" fill="#4E4666">assigns task + isolated git worktree</text>
+
+  <!-- Layer 2: Coding Harness -->
+  <rect x="40" y="204" width="636" height="82" rx="10" fill="#EAE2CE"/>
+  <rect x="36" y="200" width="636" height="82" rx="10" fill="#FCF9F2" stroke="#1C1530" stroke-width="2"/>
+  <rect x="52" y="212" width="144" height="20" rx="4" fill="#EDE7FD"/>
+  <text x="60" y="226" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="11" font-weight="700" fill="#5B2EBF">02 · CODING HARNESS</text>
+  <text x="208" y="226" font-family="Inter,system-ui,-apple-system,sans-serif" font-size="12" fill="#4E4666">Reads AGENTS.md, edits files, executes repo commands</text>
+
+  <g font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="11" font-weight="600" fill="#1C1530">
+    <rect x="52" y="244" width="102" height="24" rx="6" fill="#F4EFE3" stroke="#1C1530" stroke-width="1.2"/>
+    <text x="103" y="260" text-anchor="middle">Claude Code</text>
+    <rect x="162" y="244" width="90" height="24" rx="6" fill="#F4EFE3" stroke="#1C1530" stroke-width="1.2"/>
+    <text x="207" y="260" text-anchor="middle">Codex CLI</text>
+    <rect x="260" y="244" width="84" height="24" rx="6" fill="#F4EFE3" stroke="#1C1530" stroke-width="1.2"/>
+    <text x="302" y="260" text-anchor="middle">OpenCode</text>
+    <rect x="352" y="244" width="72" height="24" rx="6" fill="#F4EFE3" stroke="#1C1530" stroke-width="1.2"/>
+    <text x="388" y="260" text-anchor="middle">Cursor</text>
+    <rect x="432" y="244" width="64" height="24" rx="6" fill="#F4EFE3" stroke="#1C1530" stroke-width="1.2"/>
+    <text x="464" y="260" text-anchor="middle">Aider</text>
+    <rect x="504" y="244" width="64" height="24" rx="6" fill="#F4EFE3" stroke="#1C1530" stroke-width="1.2"/>
+    <text x="536" y="260" text-anchor="middle">Cline</text>
+    <rect x="576" y="244" width="80" height="24" rx="6" fill="#F4EFE3" stroke="#1C1530" stroke-width="1.2"/>
+    <text x="616" y="260" text-anchor="middle">Any CLI</text>
+  </g>
+
+  <!-- Arrow 2 -> 3 -->
+  <line x1="354" y1="282" x2="354" y2="304" stroke="#5B2EBF" stroke-width="2.2" marker-end="url(#arrow-purple)"/>
+  <text x="368" y="297" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="10.5" font-weight="600" fill="#5B2EBF">runs pnpm check (or harness hook)</text>
+
+  <!-- Layer 3: MIMEOGRAPH (Hero Highlight) -->
+  <rect x="42" y="314" width="636" height="106" rx="12" fill="#A78BFA"/>
+  <rect x="36" y="308" width="636" height="106" rx="12" fill="#5B2EBF" stroke="#1C1530" stroke-width="2.5"/>
+  <rect x="52" y="320" width="286" height="20" rx="4" fill="#F4EFE3"/>
+  <text x="60" y="334" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="11" font-weight="700" fill="#5B2EBF">03 · MIMEOGRAPH — THE MECHANICAL CAGE</text>
+  <text x="350" y="334" font-family="Inter,system-ui,-apple-system,sans-serif" font-size="12" font-weight="600" fill="#EDE7FD">Repo-local · Deterministic · Zero LLM</text>
+
+  <g>
+    <rect x="52" y="350" width="144" height="50" rx="7" fill="#3F1D8C" stroke="#A78BFA" stroke-width="1.2"/>
+    <text x="64" y="370" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="11.5" font-weight="700" fill="#FCF9F2">AGENTS.md</text>
+    <text x="64" y="388" font-family="Inter,system-ui,-apple-system,sans-serif" font-size="10.5" fill="#DDD3FB">Machine-readable rules</text>
+
+    <rect x="206" y="350" width="144" height="50" rx="7" fill="#3F1D8C" stroke="#A78BFA" stroke-width="1.2"/>
+    <text x="218" y="370" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="11.5" font-weight="700" fill="#FCF9F2">ast-grep + Lint</text>
+    <text x="218" y="388" font-family="Inter,system-ui,-apple-system,sans-serif" font-size="10.5" fill="#DDD3FB">Syntax &amp; boundaries</text>
+
+    <rect x="360" y="350" width="144" height="50" rx="7" fill="#3F1D8C" stroke="#A78BFA" stroke-width="1.2"/>
+    <text x="372" y="370" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="11.5" font-weight="700" fill="#FCF9F2">Types &amp; Probes</text>
+    <text x="372" y="388" font-family="Inter,system-ui,-apple-system,sans-serif" font-size="10.5" fill="#DDD3FB">tsc, knip, Vitest</text>
+
+    <rect x="514" y="350" width="142" height="50" rx="7" fill="#3F1D8C" stroke="#A78BFA" stroke-width="1.2"/>
+    <text x="526" y="370" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="11.5" font-weight="700" fill="#FCF9F2">Ratchet Mode</text>
+    <text x="526" y="388" font-family="Inter,system-ui,-apple-system,sans-serif" font-size="10.5" fill="#DDD3FB">TS · Py · Go · Rust</text>
+  </g>
+
+  <!-- Arrow 3 -> 4 -->
+  <line x1="354" y1="414" x2="354" y2="436" stroke="#176B45" stroke-width="2.2" marker-end="url(#arrow-ink)"/>
+  <text x="368" y="429" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="10.5" font-weight="600" fill="#176B45">all 7 stages pass → push &amp; open PR</text>
+
+  <!-- Layer 4: CI & Review -->
+  <rect x="40" y="444" width="636" height="48" rx="10" fill="#EAE2CE"/>
+  <rect x="36" y="440" width="636" height="48" rx="10" fill="#E1F3EA" stroke="#176B45" stroke-width="2"/>
+  <rect x="52" y="454" width="132" height="20" rx="4" fill="#176B45"/>
+  <text x="60" y="468" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="11" font-weight="700" fill="#FCF9F2">04 · REVIEW &amp; CI</text>
+  <text x="196" y="468" font-family="Inter,system-ui,-apple-system,sans-serif" font-size="12" font-weight="600" fill="#1C1530">Same pnpm check on ubuntu-latest + red-proof + review → main</text>
+
+  <!-- Right Column: Fail-Fast Feedback Loop -->
+  <path d="M 672 358 L 716 358 L 716 241 L 678 241" fill="none" stroke="#B82942" stroke-width="2.4" stroke-dasharray="6 4" marker-end="url(#arrow-red)"/>
+
+  <rect x="734" y="138" width="190" height="156" rx="10" fill="#FCE6EA" stroke="#B82942" stroke-width="2"/>
+  <rect x="748" y="152" width="106" height="20" rx="4" fill="#B82942"/>
+  <text x="756" y="166" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="10.5" font-weight="700" fill="#FCF9F2">FAIL-FAST LOOP</text>
+  <text x="748" y="192" font-family="Inter,system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="700" fill="#1C1530">Catch mistakes locally</text>
+  <text x="748" y="212" font-family="Inter,system-ui,-apple-system,sans-serif" font-size="11.5" fill="#4E4666">Rule fires with exact</text>
+  <text x="748" y="228" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="11" font-weight="600" fill="#B82942">path:line + rule-id</text>
+  <text x="748" y="248" font-family="Inter,system-ui,-apple-system,sans-serif" font-size="11.5" fill="#4E4666">Harness self-corrects</text>
+  <text x="748" y="264" font-family="Inter,system-ui,-apple-system,sans-serif" font-size="11.5" fill="#4E4666">before a human ever</text>
+  <text x="748" y="280" font-family="Inter,system-ui,-apple-system,sans-serif" font-size="11.5" fill="#4E4666">opens the PR.</text>
+
+  <!-- Right Column Bottom: Why Repo-Local -->
+  <rect x="734" y="314" width="190" height="174" rx="10" fill="#FCF9F2" stroke="#1C1530" stroke-width="2"/>
+  <text x="748" y="338" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="11" font-weight="700" fill="#5B2EBF">WHY REPO-LOCAL?</text>
+  <line x1="748" y1="348" x2="908" y2="348" stroke="#EAE2CE" stroke-width="1.5"/>
+
+  <text x="748" y="370" font-family="Inter,system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="700" fill="#1C1530">• Harness-agnostic</text>
+  <text x="758" y="386" font-family="Inter,system-ui,-apple-system,sans-serif" font-size="11" fill="#4E4666">Switch agents or models;</text>
+  <text x="758" y="400" font-family="Inter,system-ui,-apple-system,sans-serif" font-size="11" fill="#4E4666">the cage stays identical.</text>
+
+  <text x="748" y="424" font-family="Inter,system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="700" fill="#1C1530">• Worktree-safe</text>
+  <text x="758" y="440" font-family="Inter,system-ui,-apple-system,sans-serif" font-size="11" fill="#4E4666">Zero global daemon; runs</text>
+  <text x="758" y="454" font-family="Inter,system-ui,-apple-system,sans-serif" font-size="11" fill="#4E4666">cleanly in parallel trees.</text>
+
+  <text x="748" y="476" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="10" font-weight="700" fill="#5B2EBF">Rules drift. Gates don't.</text>
+</svg>

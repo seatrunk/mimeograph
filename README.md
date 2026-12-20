@@ -1,30 +1,108 @@
-<p align="center"><img src="docs/assets/logo-wordmark.svg" alt="Mimeograph" width="520"></p>
+<p align="center">
+  <img src="docs/assets/logo-wordmark.svg" alt="Mimeograph — Copy the cage, not the mistakes" width="520" />
+</p>
 
-> Copy the cage, not the mistakes.
+<p align="center">
+  <a href="https://github.com/seatrunk/mimeograph/actions/workflows/ci.yml"><img src="https://github.com/seatrunk/mimeograph/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-5B2EBF" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/node-%3E%3D24-1C1530" alt="Node >= 24" />
+  <img src="https://img.shields.io/badge/packs-TS%20%C2%B7%20Python%20%C2%B7%20Go%20%C2%B7%20Rust-5B2EBF" alt="Language packs: TypeScript, Python, Go, Rust" />
+</p>
 
-Mimeograph is a repository template: strict TypeScript on Node, no UI framework, and a mechanical cage that fails the build when a rule is broken. You copy the cage into a new project once, and every later change, human or coding agent, runs through the same gate.
+<p align="center">
+  <strong>A deterministic, repo-local mechanical cage for AI coding agents and humans.</strong><br />
+  Copy the cage into a repository once. Every edit, from any harness or model, passes through the same gate.
+</p>
 
-## What the cage blocks
+---
 
-`pnpm check` runs, in order, and stops at the first failure:
+## Why Mimeograph?
 
-- **Oxlint** (correctness, `no-explicit-any`, no shadowing, no import cycles).
-- **ast-grep rules** in `rules/`:
-  - any comment in TS/JS (except `/// <reference types|lib="..." />`);
-  - a `catch` that swallows the error instead of rethrowing or returning it;
-  - `useEffect` and friends outside `src/shared/effects/**`;
-  - feature boundaries: imports through `#features/<name>` only, no `..` inside a feature, `src/shared` never imports a feature;
-  - computed `import()` / `require()` specifiers, hex/unicode string escapes, and shadowing native error names, all of which hide text from the rules above;
-  - the boundary and suppression checks: import specifiers under the source root cannot escape it, start with `/`, use a scheme other than `node:`, or contain a backslash; symlinks under the source root are rejected; suppression comments are rejected in TS/JS, Python and Go files.
-- **ast-grep rule tests**, `tsc --noEmit` (strict), **knip** (orphan exports, files and dependencies), **Prettier** (format only) and **Vitest**, which includes attack probes that try to bypass the rules.
+Prompt instructions drift. Put _"no comments, no `any`, no swallowed errors, respect module boundaries"_ in a system prompt or markdown guide, and sooner or later a coding agent under context pressure will still leave an empty `catch`, import across a feature boundary, or sneak in a lint-suppression comment.
 
-The rules and the docs that explain them are in [AGENTS.md](./AGENTS.md) and [docs/features](./docs/features/README.md).
+**Mimeograph turns those rules into a mechanical gate that lives inside the repository.**
 
-## Quick start
+- **Deterministic, zero-LLM enforcement:** fast static checks (`Oxlint`, `ast-grep`, `tsc`, `knip`, `Prettier`, `Vitest`) that fail with exact `path:line` diagnostics before a pull request is even opened.
+- **Anti-evasion by design:** blocks computed `import()` / `require()` specifiers, hex/unicode string escapes, native error shadowing, path escapes, symlinks under the source root, and lint-suppression comments (`ast-grep-ignore`, `noqa`, `type: ignore`, `nolint`, `#[allow(...)]`).
+- **Works for greenfield and legacy code:** start from a strict template (**TypeScript**, **Python**, **Go**, or **Rust**) or drop the one-way **Adoption Mode** ratchet onto an existing repository without a day-one rewrite.
 
-With a coding agent: tell it _"go to https://github.com/seatrunk/mimeograph and follow INSTALL.md"_. The guide for agents is [INSTALL.md](./INSTALL.md); it asks before overwriting files, changing CI or pushing.
+---
 
-By hand (Node >= 24 and pnpm; the pnpm version is pinned in `packageManager`):
+## Where Mimeograph Fits: Wranglers, Harnesses, and the Cage
+
+Modern AI-assisted engineering usually splits into four layers. Mixing their responsibilities leads to brittle setups tied to a single vendor or agent. Mimeograph owns **Layer 3 — the repository contract**.
+
+<p align="center">
+  <img src="docs/assets/orchestration-stack.svg" alt="Architecture diagram showing Wranglers, Coding Harnesses, the Mimeograph Mechanical Cage, and Independent CI" width="960" />
+</p>
+
+| Layer                          | Responsibility                                                                   | Common tools                                                                       | Role of Mimeograph                                                                     |
+| ------------------------------ | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| **1. Wrangler / Orchestrator** | Breaks work into tasks, creates isolated `git worktree`s, runs parallel sessions | Conductor, T3 Code, Claude Squad, Crystal, multi-agent & CI runners                | Stays stateless and worktree-safe so parallel tasks never collide                      |
+| **2. Coding Harness**          | Reads repo context, edits files, runs shell commands in the worktree             | Claude Code, Codex CLI, OpenCode, Cursor, Aider, Cline                             | Reads [AGENTS.md](./AGENTS.md) and self-corrects against `pnpm check` failures locally |
+| **3. Mechanical Cage**         | Enforces syntax, boundaries, types, dead code, formatting, and tests             | **Mimeograph** (`pnpm check`, `rules/`, `adoption/baseline.json`)                  | Source of truth inside the repo — identical across models and harnesses                |
+| **4. Review & CI**             | Verifies every PR in a clean environment before merge                            | GitHub Actions ([ci.yml](./.github/workflows/ci.yml)), human or cross-model review | Runs the exact same gate on `ubuntu-latest`, plus red-proof test checks                |
+
+Because the cage lives inside Git rather than inside a specific agent's configuration, you can swap models, mix harnesses across tasks, or fan out parallel worktrees without weakening a single invariant.
+
+---
+
+## Agent-Ready Installation
+
+Mimeograph ships with [INSTALL.md](./INSTALL.md): a literal, step-by-step installation protocol written specifically for coding agents to execute safely. It never runs `curl | sh`, never performs global installs without asking, never overwrites existing files or pushes without confirmation, and validates every step with an explicit check.
+
+### 1. Hand this prompt to any coding harness
+
+Works out of the box with **Claude Code**, **Codex CLI**, **OpenCode**, **Cursor**, **Aider**, **Cline**, or any CLI agent:
+
+```text
+Go to https://github.com/seatrunk/mimeograph and follow INSTALL.md literally, in order.
+```
+
+The agent will ask you which path you want, verify local prerequisites (`git`, Node `>= 24`, `pnpm`, plus language toolchain if needed), apply the cage, and run the gate to prove it passes.
+
+### 2. Five installation paths
+
+| Path       | Use case                            | Template / tool                                                               | Extra prerequisites       |
+| ---------- | ----------------------------------- | ----------------------------------------------------------------------------- | ------------------------- |
+| **Path A** | New TypeScript project              | Root template (`src/`, strict Node >= 24)                                     | `git`, Node >= 24, `pnpm` |
+| **Path B** | Existing repository (Adoption Mode) | Ratchet via `adoption/baseline.json` ([docs/adoption.md](./docs/adoption.md)) | `git`, Node >= 24, `pnpm` |
+| **Path C** | New Python project                  | [templates/python](./templates/python) (Ruff, Pyright strict, pytest)         | `uv`, Python >= 3.13      |
+| **Path D** | New Go project                      | [templates/go](./templates/go) (`gofmt`, `go vet`, `golangci-lint`, `-race`)  | Go 1.27                   |
+| **Path E** | New Rust project                    | [templates/rust](./templates/rust) (`rustfmt`, Clippy, `cargo test`)          | `rustup` + Rust 1.99.1    |
+
+### 3. Wiring Mimeograph into your harness and wrangler
+
+Once installed, copy the minimal bridge below so your coding harness and orchestrator treat `pnpm check` as a non-negotiable exit gate:
+
+#### Harness instructions (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules`)
+
+Mimeograph already ships [AGENTS.md](./AGENTS.md) at the repository root (read natively by Codex CLI, OpenCode, and other `AGENTS.md`-aware harnesses). For harnesses that read a different entrypoint file (such as `CLAUDE.md` in Claude Code or a Cursor rule file), point it directly to the single source of truth instead of duplicating rules:
+
+```markdown
+Read and follow AGENTS.md before editing any file.
+Never consider a task done until `pnpm check` exits 0 with zero modified files left unformatted.
+If a rule fails, fix the code — never add comments, suppressions, or weakened assertions.
+```
+
+#### Wrangler / multi-agent task contract
+
+When dispatching tasks from a wrangler (Conductor, T3 Code, Claude Squad, Crystal, or a CI runner), include two lines in your worker template:
+
+1. **Isolation:** give each task its own `git worktree` and branch; Mimeograph stores zero global state outside the worktree.
+2. **Completion gate:** require `pnpm check` (for new projects) or `pnpm ast` (for adoption repositories keeping their own test runner) to exit `0` on the final commit before opening or updating the PR.
+
+#### Harness stop-hook (optional)
+
+If your harness supports pre-commit or agent-stop hooks (for example Claude Code hooks or Git hooks), wire the same command directly so the loop closes automatically:
+
+```sh
+pnpm check
+```
+
+### 4. Manual quick start (TypeScript template)
+
+Requires Node `>= 24` and `pnpm` (version pinned in `packageManager` inside `package.json`):
 
 ```sh
 git clone https://github.com/seatrunk/mimeograph.git
@@ -33,27 +111,96 @@ pnpm install --frozen-lockfile
 pnpm check
 ```
 
-Delete `src/features/example-a`, `src/features/example-b` and `docs/features/example-flow.md` when you have your first real feature. Run `pnpm check` before every commit; CI runs the same command.
+Delete `src/features/example-a`, `src/features/example-b`, and `docs/features/example-flow.md` once you add your first real feature. Run `pnpm check` before every commit; CI runs the exact same command.
 
-For a new Python project, use the template in [templates/python](./templates/python) and follow path C in [INSTALL.md](./INSTALL.md).
+---
 
-For a new Go project, use the template in [templates/go](./templates/go) and follow path D in [INSTALL.md](./INSTALL.md).
+## Inside the `pnpm check` Gate
 
-For a new Rust project, use the template in [templates/rust](./templates/rust) and follow Path E in [INSTALL.md](./INSTALL.md).
+`pnpm check` chains seven deterministic stages with `&&` and halts on the first failure:
 
-## Existing repositories
+<p align="center">
+  <img src="docs/assets/gate-pipeline.svg" alt="Seven sequential stages of pnpm check from Oxlint to Vitest attack probes" width="960" />
+</p>
 
-Adoption mode puts the ast-grep rules on a repository that already has code: new and changed files are held to the full rules, the violations already there are recorded in a committed `adoption/baseline.json`, and that baseline can only shrink. Tell the agent the same sentence and pick path B in [INSTALL.md](./INSTALL.md). The design is in [docs/adoption.md](./docs/adoption.md).
+### What the cage blocks
 
-Language packs live in `tools/adoption/packs/` (the built-in packs are `typescript`, `python`, `go` and `rust`), and an optional `mimeograph.json` selects the source root and active packs.
+- **Oxlint (`pnpm lint`):** correctness rules, `no-explicit-any`, no variable shadowing, no circular imports.
+- **ast-grep + boundary & suppression checks (`pnpm ast`):**
+  - **Zero comments** in TS/JS (only exception: `/// <reference types|lib="..." />` without a relative path), plus comment and docstring bans in Python, Go, and Rust packs.
+  - **No swallowed errors:** blocks empty or error-swallowing `catch` (TS), `except` (Python), discarded errors (Go), and `unwrap`/`expect`/panic/swallowed `Err` patterns (Rust).
+  - **Confined side effects:** `useEffect` and friends are allowed only under `src/shared/effects/**`.
+  - **Strict feature boundaries:** features expose a single public entrypoint (`#features/<name>`), cannot use `..` internally, and `src/shared` never imports from a feature.
+  - **Anti-evasion checks:** blocks computed `import()` / `require()` specifiers, hex/unicode string escapes, shadowing native error/prelude/predeclared names, path escapes (`/` or outside source root or non-`node:` schemes or backslashes), symlinks under the source root, and lint-suppression comments or attributes.
+- **Strict types, dead code, rule tests, formatting, and probes:**
+  - `tsc --noEmit` (strict TypeScript)
+  - `knip` (orphan files, unused exports, unused dependencies)
+  - `ast-grep test` (every rule has positive/negative tests and snapshots)
+  - `Prettier` (`--check`, formatting only)
+  - `Vitest` (unit, integration, and **attack probes** that actively attempt to bypass the cage)
 
-## CI runner
+### Growing the cage: Second-Error Rule & Feature Map
 
-`.github/workflows/ci.yml` runs on pushes to `main` and on pull requests, with read-only repository permissions. A new run on the same ref cancels the one in progress. It has one job, `check`, on `ubuntu-latest` with a 10-minute timeout. The job checks out the full history (`fetch-depth: 0`), installs the pnpm version from `packageManager`, sets up Node from `.nvmrc`, runs `pnpm install --frozen-lockfile` and then `pnpm check`.
+- **Second-error rule:** any recurring mistake caught twice in review becomes a permanent rule in `rules/second-error/` with a test in `rules/__tests__/` and an error message that teaches the right pattern.
+- **Feature Map:** every screen or user flow has a short `.md` spec in [docs/features](./docs/features/README.md) kept in sync with the code so agents read intent without leaving comments in source files.
+
+---
+
+## Language Packs & Multi-Language Templates
+
+Language packs live in `tools/adoption/packs/` (built-in packs: `typescript`, `python`, `go`, and `rust`). You can combine them in polyglot repositories via an optional `mimeograph.json` at the repo root:
+
+```json
+{
+  "version": 1,
+  "sourceRoot": "src",
+  "packs": ["typescript", "python", "go", "rust"]
+}
+```
+
+| Pack             | File scope                                                   | Enforced rules                                                                                                                         | Blocked suppressions                                  | Standalone template                             |
+| ---------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ----------------------------------------------- |
+| **`typescript`** | `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs` | Comments, swallowed `catch`, `useEffect`, `#features`/`#shared` boundaries, literal specifiers, escapes, native error shadow, symlinks | `ast-grep-ignore`                                     | Root repo (Path A)                              |
+| **`python`**     | `.py`, `.pyi`                                                | Comments, docstrings, swallowed `except`, feature & shared boundaries, literal imports, escapes, builtin exception shadow, symlinks    | `ast-grep-ignore`, `noqa`, `type: ignore`, `pyright:` | [templates/python](./templates/python) (Path C) |
+| **`go`**         | `.go`                                                        | Comments, swallowed errors, feature boundaries, import allowlist, escapes, predeclared shadow, symlinks                                | `ast-grep-ignore`, `nolint`, `lint:ignore`            | [templates/go](./templates/go) (Path D)         |
+| **`rust`**       | `.rs` + root `Cargo.toml`                                    | Comments, `unsafe`, panic/swallowed `Err`, prelude shadow, escapes, feature boundaries, symlinks, parser `ERROR` nodes                 | `ast-grep-ignore`, `#[allow(...)]`, `#[expect(...)]`  | [templates/rust](./templates/rust) (Path E)     |
+
+---
+
+## Existing Repositories: Adoption Mode
+
+You do not need to clean up an entire legacy codebase to turn on Mimeograph. Adoption mode adds a **one-way ratchet** on top of your existing repository while letting you keep your current linter, formatter, and test runner.
+
+<p align="center">
+  <img src="docs/assets/adoption-ratchet.svg" alt="Adoption Mode one-way ratchet diagram showing strict new files, frozen legacy files, and shrinking baseline" width="960" />
+</p>
+
+1. Run `pnpm adoption:init` once to snapshot current violations into a committed `adoption/baseline.json`.
+2. On every PR, `pnpm ast` compares against the merge-base:
+   - **New or modified files** are **STRICT** (zero violations allowed).
+   - **Untouched legacy files** are **FROZEN** at their baseline count (raising a count by hand fails as **GROWTH**).
+   - **Cleaned legacy files** require `pnpm adoption:update` in the same PR so the baseline locks in the lower number.
+
+Tell your coding agent the same prompt from [Agent-Ready Installation](#agent-ready-installation) and choose **Path B** in [INSTALL.md](./INSTALL.md). Full design details are in [docs/adoption.md](./docs/adoption.md).
+
+---
+
+## CI Workflows
+
+Mimeograph ships with two GitHub Actions workflows running on `ubuntu-latest` with read-only permissions and per-ref concurrency cancellation:
+
+- **[.github/workflows/ci.yml](./.github/workflows/ci.yml):** runs on pushes to `main` and pull requests with full git history (`fetch-depth: 0`) across four jobs:
+  - `check`: installs Node from `.nvmrc` and `pnpm` from `packageManager`, then runs `pnpm check`.
+  - `python-template`: archives `templates/python` + the Python pack into a fresh repo and runs `uv sync --frozen && pnpm install && pnpm check`.
+  - `go-template`: archives `templates/go` + the Go pack into a fresh repo and runs `go mod download && pnpm install && pnpm check`.
+  - `rust-template`: archives `templates/rust` + the Rust pack into a fresh repo, verifies Cargo metadata and Rust `1.99.1`, and runs `pnpm install && pnpm check`.
+- **[.github/workflows/prova-vermelho.yml](./.github/workflows/prova-vermelho.yml):** runs on pull requests to verify that newly added or modified tests actually fail against the base branch (preventing no-op tests).
+
+---
 
 ## Limits
 
-The cage is syntactic and covers what it lists, nothing more. See [docs/limits.md](./docs/limits.md) for what the rules declaredly do not catch.
+The cage is syntactic and enforces only what it explicitly lists — never semantic correctness or security invariants outside its rules. See [docs/limits.md](./docs/limits.md) for the full, declared list of what each language pack does not catch.
 
 ## License
 
