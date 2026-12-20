@@ -198,11 +198,49 @@ function astgrepKey(cwd, args, env) {
   return hash.digest("hex");
 }
 
-function referencesCwd(result, cwd) {
-  return (
-    (typeof result.stdout === "string" && result.stdout.includes(cwd)) ||
-    (typeof result.stderr === "string" && result.stderr.includes(cwd))
-  );
+const cwdToken = "\\u0000mimeograph-cwd\\u0000";
+
+function encodeCwd(value, cwd) {
+  if (typeof value !== "string") {
+    return value;
+  }
+  return value.split(cwd).join(cwdToken);
+}
+
+function decodeCwd(value, cwd) {
+  if (typeof value !== "string") {
+    return value;
+  }
+  return value.split(cwdToken).join(cwd);
+}
+
+function encodeResult(result, cwd) {
+  if (result.error !== undefined && result.error !== null) {
+    const message =
+      typeof result.error.message === "string" ? result.error.message : "";
+    if (message.includes(cwd)) {
+      return null;
+    }
+  }
+  return {
+    ...result,
+    stdout: encodeCwd(result.stdout, cwd),
+    stderr: encodeCwd(result.stderr, cwd),
+    output: Array.isArray(result.output)
+      ? result.output.map((chunk) => encodeCwd(chunk, cwd))
+      : result.output,
+  };
+}
+
+function decodeResult(result, cwd) {
+  return {
+    ...result,
+    stdout: decodeCwd(result.stdout, cwd),
+    stderr: decodeCwd(result.stderr, cwd),
+    output: Array.isArray(result.output)
+      ? result.output.map((chunk) => decodeCwd(chunk, cwd))
+      : result.output,
+  };
 }
 
 function pipeCompatible(stdio) {
@@ -232,11 +270,12 @@ childProcess.spawnSync = function patchedSpawnSync(command, args, options) {
       const key = astgrepKey(cwd, args, options.env);
       const cached = astgrepCache.get(key);
       if (cached !== undefined) {
-        return cached;
+        return decodeResult(cached, cwd);
       }
       const result = originalSpawnSync(command, args, options);
-      if (!referencesCwd(result, cwd)) {
-        astgrepCache.set(key, result);
+      const stored = encodeResult(result, cwd);
+      if (stored !== null) {
+        astgrepCache.set(key, stored);
       }
       return result;
     }
@@ -267,14 +306,18 @@ childProcess.spawn = function patchedSpawn(command, args, options) {
       maxBuffer: 1024 * 1024 * 1024,
       env: options.env,
     });
-    cached = {
+    const entry = {
       status: result.status ?? -1,
       stdout: result.stdout ?? "",
       stderr: result.stderr ?? "",
       error: result.error,
     };
-    if (!referencesCwd(cached, cwd)) {
-      astgrepSpawnCache.set(key, cached);
+    const stored = encodeResult(entry, cwd);
+    if (stored !== null) {
+      astgrepSpawnCache.set(key, stored);
+      cached = stored;
+    } else {
+      cached = entry;
     }
   }
   const child = new EventEmitter();
@@ -290,8 +333,8 @@ childProcess.spawn = function patchedSpawn(command, args, options) {
       child.emit("error", cached.error);
       return;
     }
-    child.stdout.end(cached.stdout);
-    child.stderr.end(cached.stderr);
+    child.stdout.end(decodeCwd(cached.stdout, cwd));
+    child.stderr.end(decodeCwd(cached.stderr, cwd));
     setImmediate(() => {
       child.emit("close", cached.status, null);
     });
