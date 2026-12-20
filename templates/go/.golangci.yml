@@ -1,0 +1,17 @@
+version: "2"
+
+linters:
+  default: all
+  disable:
+    - depguard # no dependency allowlist is configured in this template
+    - exhaustruct # deprecated alias must stay off with exhaustruct_v5
+    - exhaustruct_v5 # zero-valued structs are valid in Go
+    - godoclint # documentation comments are forbidden in Go files
+    - godot # comment punctuation does not apply when comments are forbidden
+  settings:
+    revive:
+      rules:
+        - name: exported
+          disabled: true
+        - name: package-comments
+          disabled: true
