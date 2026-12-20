@@ -4,6 +4,7 @@ import type { LanguagePack } from "./core/pack.mts";
 import { defaults, suppressionAdvice } from "./defaults.mts";
 import goPack from "./packs/go/index.mts";
 import pythonPack from "./packs/python/index.mts";
+import rustPack from "./packs/rust/index.mts";
 import typescriptPack from "./packs/typescript/index.mts";
 
 const usage = "usage: cli.mts scan | init | update";
@@ -12,6 +13,7 @@ const availablePacks: readonly LanguagePack[] = [
   typescriptPack,
   pythonPack,
   goPack,
+  rustPack,
 ];
 
 function loadPacks(ids: readonly string[]): LanguagePack[] {

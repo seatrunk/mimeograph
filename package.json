@@ -19,7 +19,7 @@
     "ast": "node --disable-warning=ExperimentalWarning tools/adoption/cli.mts scan",
     "adoption:init": "node --disable-warning=ExperimentalWarning tools/adoption/cli.mts init",
     "adoption:update": "node --disable-warning=ExperimentalWarning tools/adoption/cli.mts update",
-    "ast:test": "ast-grep test",
+    "ast:test": "ast-grep test && ast-grep test -c rules/rust/sgconfig.yml",
     "typecheck": "tsc --noEmit",
     "knip": "knip",
     "test": "vitest run --maxWorkers=4 --maxConcurrency=16",

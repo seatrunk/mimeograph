@@ -1,0 +1,103 @@
+id: rs-string-escape
+snapshots:
+  "fn f() { let c = '\\\"'; }\n":
+    labels:
+      - source: "'\\\"'"
+        style: primary
+        start: 17
+        end: 21
+  "fn f() { let c = '\\x41'; }\n":
+    labels:
+      - source: "'\\x41'"
+        style: primary
+        start: 17
+        end: 23
+  "fn f() { let c = b'\\x41'; }\n":
+    labels:
+      - source: b'\x41'
+        style: primary
+        start: 17
+        end: 24
+  "fn f() { let s = \"\\0\"; }\n":
+    labels:
+      - source: \0
+        style: primary
+        start: 18
+        end: 20
+      - source: "\"\\0\""
+        style: secondary
+        start: 17
+        end: 21
+  "fn f() { let s = \"\\u{0041}\"; }\n":
+    labels:
+      - source: \u{0041}
+        style: primary
+        start: 18
+        end: 26
+      - source: "\"\\u{0041}\""
+        style: secondary
+        start: 17
+        end: 27
+  "fn f() { let s = \"\\x41\"; }\n":
+    labels:
+      - source: \x41
+        style: primary
+        start: 18
+        end: 22
+      - source: "\"\\x41\""
+        style: secondary
+        start: 17
+        end: 23
+  "fn f() { let s = \"a\\\nb\"; }\n":
+    labels:
+      - source: |
+          \
+        style: primary
+        start: 19
+        end: 21
+      - source: |-
+          "a\
+          b"
+        style: secondary
+        start: 17
+        end: 23
+  "fn f() { let s = \"a\\\r\nb\"; }\n":
+    labels:
+      - source: "\\\r"
+        style: primary
+        start: 19
+        end: 21
+      - source: "\"a\\\r\nb\""
+        style: secondary
+        start: 17
+        end: 24
+  "fn f() { let s = \"a\\'b\"; }\n":
+    labels:
+      - source: \'
+        style: primary
+        start: 19
+        end: 21
+      - source: "\"a\\'b\""
+        style: secondary
+        start: 17
+        end: 23
+  "fn f() { let s = b\"\\x41\"; }\n":
+    labels:
+      - source: \x41
+        style: primary
+        start: 19
+        end: 23
+      - source: b"\x41"
+        style: secondary
+        start: 17
+        end: 24
+  "fn f() { let s = c\"\\x41\"; }\n":
+    labels:
+      - source: \x41
+        style: primary
+        start: 19
+        end: 23
+      - source: c"\x41"
+        style: secondary
+        start: 17
+        end: 24

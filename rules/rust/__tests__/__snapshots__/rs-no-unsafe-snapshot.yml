@@ -1,0 +1,84 @@
+id: rs-no-unsafe
+snapshots:
+  "#[cfg_attr(all(), unsafe(no_mangle))] pub extern \"C\" fn f() {}\n":
+    labels:
+      - source: cfg_attr(all(), unsafe(no_mangle))
+        style: primary
+        start: 2
+        end: 36
+  "#[unsafe(no_mangle)] pub extern \"C\" fn f() {}\n":
+    labels:
+      - source: unsafe
+        style: primary
+        start: 2
+        end: 8
+      - source: unsafe(no_mangle)
+        style: secondary
+        start: 2
+        end: 19
+  "extern \"C\" { fn f(); }\n":
+    labels:
+      - source: extern "C" { fn f(); }
+        style: primary
+        start: 0
+        end: 22
+  "extern { fn f(); }\n":
+    labels:
+      - source: extern { fn f(); }
+        style: primary
+        start: 0
+        end: 18
+  "fn f() { unsafe { let x = 1; } }\n":
+    labels:
+      - source: unsafe { let x = 1; }
+        style: primary
+        start: 9
+        end: 30
+  "fn f(x: u32) -> f32 { std::mem::transmute::<u32, f32>(x) }\n":
+    labels:
+      - source: transmute
+        style: primary
+        start: 32
+        end: 41
+  "fn f(x: u32) -> u32 { std::mem::transmute_copy(&x) }\n":
+    labels:
+      - source: transmute_copy
+        style: primary
+        start: 32
+        end: 46
+  "pub type Callback = unsafe extern \"C\" fn();\n":
+    labels:
+      - source: unsafe extern "C"
+        style: primary
+        start: 20
+        end: 37
+  "type F = unsafe fn();\n":
+    labels:
+      - source: unsafe
+        style: primary
+        start: 9
+        end: 15
+  "unsafe extern \"C\" { fn f(); }\n":
+    labels:
+      - source: unsafe extern "C" { fn f(); }
+        style: primary
+        start: 0
+        end: 29
+  "unsafe fn f() {}\n":
+    labels:
+      - source: unsafe
+        style: primary
+        start: 0
+        end: 6
+  "unsafe impl T for () {}\n":
+    labels:
+      - source: unsafe impl T for () {}
+        style: primary
+        start: 0
+        end: 23
+  "unsafe trait T {}\n":
+    labels:
+      - source: unsafe trait T {}
+        style: primary
+        start: 0
+        end: 17

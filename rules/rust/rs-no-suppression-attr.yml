@@ -1,0 +1,12 @@
+id: rs-no-suppression-attr
+language: Rust
+severity: error
+message: "Do not suppress lints with `#[allow(...)]`, `#![allow(...)]`, `#[expect(...)]` or `#![expect(...)]`, including qualified paths, raw identifiers and nested `cfg_attr`. Remove the suppression attribute and fix the reported violation; ordinary attributes such as `#[derive(...)]`, `#[must_use]`, `#[cfg(...)]` and `#[test]` are allowed."
+files:
+  - "**/*.rs"
+rule:
+  kind: identifier
+  regex: "^(r#)?(allow|expect)$"
+  inside:
+    kind: attribute
+    stopBy: end

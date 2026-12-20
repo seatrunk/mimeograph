@@ -1,0 +1,86 @@
+id: rs-no-comments
+snapshots:
+  "#![doc = \"x\"]\n":
+    labels:
+      - source: doc
+        style: primary
+        start: 3
+        end: 6
+      - source: doc = "x"
+        style: secondary
+        start: 3
+        end: 12
+  "#[cfg_attr(all(), doc = \"x\")]\nfn f() {}\n":
+    labels:
+      - source: doc
+        style: primary
+        start: 18
+        end: 21
+      - source: cfg_attr(all(), doc = "x")
+        style: secondary
+        start: 2
+        end: 28
+  "#[doc = \"x\"]\nfn f() {}\n":
+    labels:
+      - source: doc
+        style: primary
+        start: 2
+        end: 5
+      - source: doc = "x"
+        style: secondary
+        start: 2
+        end: 11
+  "#[r#doc = \"x\"]\nfn f() {}\n":
+    labels:
+      - source: r#doc
+        style: primary
+        start: 2
+        end: 7
+      - source: r#doc = "x"
+        style: secondary
+        start: 2
+        end: 13
+  "/* c */\nfn f() {}\n":
+    labels:
+      - source: /* c */
+        style: primary
+        start: 0
+        end: 7
+  "/*! inner */\nfn f() {}\n":
+    labels:
+      - source: /*! inner */
+        style: primary
+        start: 0
+        end: 12
+  "/** doc */\nfn f() {}\n":
+    labels:
+      - source: /** doc */
+        style: primary
+        start: 0
+        end: 10
+  "// ast-grep-ignore\nfn f() {}\n":
+    labels:
+      - source: // ast-grep-ignore
+        style: primary
+        start: 0
+        end: 18
+  "// c\nfn f() {}\n":
+    labels:
+      - source: // c
+        style: primary
+        start: 0
+        end: 4
+  "//! inner\nfn f() {}\n":
+    labels:
+      - source: |
+          //! inner
+        style: primary
+        start: 0
+        end: 10
+  "/// doc\nfn f() {}\n":
+    labels:
+      - source: |
+          /// doc
+        style: primary
+        start: 0
+        end: 8

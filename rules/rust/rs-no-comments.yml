@@ -1,0 +1,16 @@
+id: rs-no-comments
+language: Rust
+severity: error
+message: "Rust files must not contain any comment or doc attribute. Remove every line and block comment (including doc comments, `ast-grep-ignore`, `///`, `//!`, `/** ... */`, `/*! ... */`) and any `#[doc = ...]` / `#![doc = ...]` attribute, including raw `r#doc` and attributes inside `cfg_attr`; documentation belongs outside the source file."
+files:
+  - "**/*.rs"
+rule:
+  any:
+    - kind: line_comment
+    - kind: block_comment
+    - all:
+        - kind: identifier
+        - regex: "^(r#)?doc$"
+        - inside:
+            kind: attribute
+            stopBy: end

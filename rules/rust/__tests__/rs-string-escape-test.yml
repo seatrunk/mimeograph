@@ -1,0 +1,22 @@
+id: rs-string-escape
+valid:
+  - "fn f() { let s = r\"\\x41\"; }\n"
+  - "fn f() { let s = r#\"\\u{41}\"#; }\n"
+  - "fn f() { let s = br\"\\x41\"; }\n"
+  - "fn f() { let s = cr\"\\x41\"; }\n"
+  - "fn f() { let s = \"a\\nb\\tc\\\"\\\\\"; }\n"
+  - "fn f() { let s = \"\\\\x41\"; }\n"
+  - "fn f() { let c = '\\''; }\n"
+  - "fn f() { let c = b'\\t'; }\n"
+invalid:
+  - "fn f() { let s = \"\\x41\"; }\n"
+  - "fn f() { let s = \"\\u{0041}\"; }\n"
+  - "fn f() { let s = \"\\0\"; }\n"
+  - "fn f() { let s = b\"\\x41\"; }\n"
+  - "fn f() { let s = c\"\\x41\"; }\n"
+  - "fn f() { let c = '\\x41'; }\n"
+  - "fn f() { let c = b'\\x41'; }\n"
+  - "fn f() { let s = \"a\\'b\"; }\n"
+  - "fn f() { let c = '\\\"'; }\n"
+  - "fn f() { let s = \"a\\\nb\"; }\n"
+  - "fn f() { let s = \"a\\\r\nb\"; }\n"
