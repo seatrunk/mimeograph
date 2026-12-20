@@ -350,13 +350,14 @@ describe.concurrent(
 function boundaryLayout(layout: "directory" | "flat"): Record<string, string> {
   const cargo = cargoToml;
   const main =
-    "fn main() {\n    let _ = app::run();\n    let _ = app::features::example_b::greet();\n}\n";
+    "fn main() {\n    app::run();\n    app::features::example_b::greet();\n}\n";
   const lib = "pub mod features;\npub mod shared;\npub fn run() {}\n";
   const exampleA = [
     "use crate::features::example_b;",
     "use crate::features::example_b::greet;",
     "pub fn use_b() -> &'static str {",
-    '    let _ = example_b::Greeting::new("x");',
+    '    let greeting = example_b::Greeting::new("x");',
+    "    let _ = greeting;",
     "    greet()",
     "}",
     "",
@@ -447,13 +448,13 @@ describe.concurrent("rust feature boundaries", { timeout: 120_000 }, () => {
           "src/features/case_use/mod.rs":
             "use crate::features::example_b::core::format_greeting;\n",
           "src/features/case_call/mod.rs":
-            'pub fn f() {\n    let _ = crate::features::example_b::core::format_greeting("x");\n}\n',
+            'pub fn f() {\n    crate::features::example_b::core::format_greeting("x");\n}\n',
           "src/features/case_private/mod.rs":
-            "pub fn f() {\n    let _ = crate::features::example_b::private_fn();\n}\n",
+            "pub fn f() {\n    crate::features::example_b::private_fn();\n}\n",
           "src/features/case_ghost/mod.rs":
-            "pub fn f() {\n    let _ = crate::features::example_b::ghost();\n}\n",
+            "pub fn f() {\n    crate::features::example_b::ghost();\n}\n",
           "src/features/case_alias/mod.rs":
-            'use crate::features::example_b as b;\npub fn f() {\n    let _ = b::core::format_greeting("x");\n}\n',
+            'use crate::features::example_b as b;\npub fn f() {\n    b::core::format_greeting("x");\n}\n',
           "src/features/case_nested/mod.rs":
             "use crate::{features::{example_b::{self as b, core as c}, *}, shared::text};\n",
           "src/features/case_pub_use/mod.rs":
@@ -528,8 +529,10 @@ describe.concurrent("rust feature boundaries", { timeout: 120_000 }, () => {
             expect(result.counts.size).toBe(violatingFiles.length);
             for (const file of violatingFiles) {
               expect(
-                result.diagnostics.filter((line) =>
-                  line.startsWith(`${file}:1: ${boundaryRule}: `),
+                result.diagnostics.filter(
+                  (line) =>
+                    line.startsWith(`${file}:`) &&
+                    line.includes(`: ${boundaryRule}: `),
                 ).length,
               ).toBe(1);
             }
@@ -567,6 +570,8 @@ describe.concurrent("rust feature boundaries", { timeout: 120_000 }, () => {
     "reports shared boundary violations including shared.rs in the %s layout",
     (layout) => {
       const files = boundaryLayout(layout);
+      files["src/shared/neg_run.rs"] = "use crate::features::example_a::run;\n";
+      files["src/shared/neg_root.rs"] = "use crate::features::example_a;\n";
       if (layout === "flat") {
         files["src/shared.rs"] =
           "pub mod text;\nuse crate::features::example_a;\n";

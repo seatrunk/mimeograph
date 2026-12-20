@@ -39,8 +39,9 @@ const walkArgs = [
 ];
 
 const batchSize = 200;
-const syntaxKinds =
-  "line_comment, block_comment, attribute, use_declaration, scoped_identifier, mod_item, function_item, struct_item, enum_item, union_item, trait_item, type_item, const_item, static_item";
+const commentKinds = "line_comment, block_comment, attribute";
+const boundaryKinds =
+  "use_declaration, scoped_identifier, mod_item, function_item, struct_item, enum_item, union_item, trait_item, type_item, const_item, static_item";
 const docIdentifierPattern = /^(?:r#)?doc$/;
 
 const noCommentsMessage =
@@ -439,7 +440,36 @@ function commentBatch(cwd: string, files: readonly string[]): ParsedEntry[] {
     "--lang",
     "rust",
     "--kind",
-    syntaxKinds,
+    commentKinds,
+    "--json=stream",
+    ...walkArgs,
+    ...fileArgs(files),
+  ];
+  const result = spawnSync("ast-grep", args, {
+    cwd,
+    encoding: "utf8",
+    maxBuffer: 1024 * 1024 * 1024,
+  });
+  if (result.error) {
+    throw new Error("could not run ast-grep", { cause: result.error });
+  }
+  if (result.status !== 0 && result.status !== 1) {
+    throw new Error(`ast-grep run failed: ${result.stderr.trim()}`);
+  }
+  const entries: ParsedEntry[] = [];
+  parseStream(result.stdout, (entry) => {
+    entries.push(entry);
+  });
+  return entries;
+}
+
+function boundaryBatch(cwd: string, files: readonly string[]): ParsedEntry[] {
+  const args = [
+    "run",
+    "--lang",
+    "rust",
+    "--kind",
+    boundaryKinds,
     "--json=stream",
     ...walkArgs,
     ...fileArgs(files),
@@ -1259,14 +1289,6 @@ function analyze(ctx: PackContext): Analysis {
           );
         }
         for (const entry of commentBatch(ctx.root, group)) {
-          syntaxEntries.push({
-            file: entry.file,
-            text: entry.text,
-            line: entry.range.line,
-            startByte: entry.range.startByte,
-            endByte: entry.range.endByte,
-          });
-          const trimmed = entry.text.trimStart();
           const isComment =
             entry.text.startsWith("//") || entry.text.startsWith("/*");
           if (isComment) {
@@ -1282,11 +1304,14 @@ function analyze(ctx: PackContext): Analysis {
             );
             continue;
           }
-          const isAttribute =
-            trimmed.startsWith("#[") || trimmed.startsWith("#![");
-          if (!isAttribute) {
-            continue;
-          }
+          syntaxEntries.push({
+            file: entry.file,
+            text: entry.text,
+            line: entry.range.line,
+            startByte: entry.range.startByte,
+            endByte: entry.range.endByte,
+            category: "attribute",
+          });
           if (hasSuppressionAttribute(entry.text)) {
             suppressionFiles.add(entry.file);
           }
@@ -1315,6 +1340,16 @@ function analyze(ctx: PackContext): Analysis {
               noCommentsMessage,
             );
           }
+        }
+        for (const entry of boundaryBatch(ctx.root, group)) {
+          syntaxEntries.push({
+            file: entry.file,
+            text: entry.text,
+            line: entry.range.line,
+            startByte: entry.range.startByte,
+            endByte: entry.range.endByte,
+            category: "syntax",
+          });
         }
       }
     });

@@ -8,6 +8,7 @@ export interface SyntaxEntry {
   readonly line: number;
   readonly startByte: number;
   readonly endByte: number;
+  readonly category: "attribute" | "syntax";
 }
 
 interface BoundaryMatch {
@@ -735,10 +736,6 @@ function classifyEntries(
 ): Map<string, FileSyntax> {
   const files = new Map<string, FileSyntax>();
   for (const entry of entries) {
-    const trimmed = entry.text.trimStart();
-    if (trimmed.startsWith("//") || trimmed.startsWith("/*")) {
-      continue;
-    }
     let syntax = files.get(entry.file);
     if (syntax === undefined) {
       syntax = {
@@ -750,7 +747,7 @@ function classifyEntries(
       };
       files.set(entry.file, syntax);
     }
-    if (trimmed.startsWith("#[") || trimmed.startsWith("#![")) {
+    if (entry.category === "attribute") {
       syntax.attributes.push(entry);
     } else if (isModText(entry.text)) {
       syntax.mods.push(entry);
@@ -808,7 +805,7 @@ function hasCfgTestBefore(
     }
     const from = byteToIndex(content, attribute.endByte);
     const to = byteToIndex(content, cursorByte);
-    if (!/^\s*$/.test(content.slice(from, to))) {
+    if (!/^[\s\]\[#]*$/.test(content.slice(from, to))) {
       break;
     }
     if (isCfgTestAttribute(attribute.text)) {
