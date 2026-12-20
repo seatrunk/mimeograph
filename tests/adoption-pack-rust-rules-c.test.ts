@@ -502,35 +502,42 @@ describe("rust feature boundaries", { timeout: 120_000 }, () => {
     const dir = boundaryDir(layout);
     const base = boundaryLayout(layout);
     const added = Object.keys(changes).filter((path) => !(path in base));
-    const modified = Object.keys(changes).filter((path) => path in base);
+    const restore: Record<string, string> = {};
+    for (const path of Object.keys(changes)) {
+      if (!(path in base)) {
+        continue;
+      }
+      const content = base[path];
+      if (content === undefined) {
+        throw new Error(`missing boundary base file ${path}`);
+      }
+      restore[path] = content;
+    }
+    let failure: Error | null = null;
     try {
       writeFiles(dir, changes);
       body(dir);
-    } finally {
-      const restore: Record<string, string> = {};
-      for (const path of modified) {
-        const content = base[path];
-        if (content === undefined) {
-          throw new Error(`missing boundary base file ${path}`);
-        }
-        restore[path] = content;
+    } catch (error) {
+      failure = error instanceof Error ? error : new Error(String(error));
+    }
+    if (Object.keys(restore).length > 0) {
+      writeFiles(dir, restore);
+    }
+    for (const path of added) {
+      rmSync(join(dir, path), { force: true });
+    }
+    for (const path of added) {
+      if (existsSync(join(dir, path))) {
+        throw new Error(`failed to restore boundary tree at ${path}`);
       }
-      if (Object.keys(restore).length > 0) {
-        writeFiles(dir, restore);
+    }
+    for (const [path, content] of Object.entries(restore)) {
+      if (readFileSync(join(dir, path), "utf8") !== content) {
+        throw new Error(`failed to restore boundary file ${path}`);
       }
-      for (const path of added) {
-        rmSync(join(dir, path), { force: true });
-      }
-      for (const path of added) {
-        if (existsSync(join(dir, path))) {
-          throw new Error(`failed to restore boundary tree at ${path}`);
-        }
-      }
-      for (const [path, content] of Object.entries(restore)) {
-        if (readFileSync(join(dir, path), "utf8") !== content) {
-          throw new Error(`failed to restore boundary file ${path}`);
-        }
-      }
+    }
+    if (failure !== null) {
+      throw failure;
     }
   }
 
