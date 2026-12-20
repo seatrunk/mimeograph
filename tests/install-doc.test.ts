@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, test } from "vitest";
+import { afterAll, describe, expect, test } from "vitest";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
@@ -54,22 +54,38 @@ function blockAfter(body: string, marker: string): string {
   return block;
 }
 
-function repoWith(files: Record<string, string>, commit = true): string {
+function plainDir(files: Record<string, string>): string {
   const dir = mkdtempSync(join(tmpdir(), "install-doc-"));
-  const git = (...args: string[]): void => {
-    const result = spawnSync("git", args, { cwd: dir, encoding: "utf8" });
-    if (result.status !== 0) {
-      throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
-    }
-  };
   for (const [path, content] of Object.entries(files)) {
     mkdirSync(join(dir, path, ".."), { recursive: true });
     writeFileSync(join(dir, path), content);
   }
+  return dir;
+}
+
+function repoWith(files: Record<string, string>, commit = true): string {
+  const dir = plainDir(files);
+  const env = {
+    ...process.env,
+    GIT_AUTHOR_EMAIL: "test@example.com",
+    GIT_AUTHOR_NAME: "test",
+    GIT_COMMITTER_EMAIL: "test@example.com",
+    GIT_COMMITTER_NAME: "test",
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: "commit.gpgsign",
+    GIT_CONFIG_VALUE_0: "false",
+  };
+  const git = (...args: string[]): void => {
+    const result = spawnSync("git", args, {
+      cwd: dir,
+      encoding: "utf8",
+      env,
+    });
+    if (result.status !== 0) {
+      throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
+    }
+  };
   git("init", "-q", "-b", "main");
-  git("config", "user.email", "test@example.com");
-  git("config", "user.name", "test");
-  git("config", "commit.gpgsign", "false");
   if (commit) {
     git("add", "-A", "-f");
     git("commit", "-q", "-m", "base");
@@ -82,6 +98,7 @@ function runBlock(
   target: string,
   extraEnv: Record<string, string> = {},
 ): { status: number; out: string; err: string } {
+  const started = Date.now();
   const result = spawnSync("sh", ["-c", block], {
     cwd: tmpdir(),
     encoding: "utf8",
@@ -92,6 +109,11 @@ function runBlock(
       ...extraEnv,
     },
   });
+  console.error(
+    "TIMING runBlock",
+    Date.now() - started,
+    block.slice(0, 40).replace(/\n/g, " "),
+  );
   return {
     status: result.status ?? -1,
     out: result.stdout,
@@ -162,11 +184,13 @@ function runPnpmScript(
   dir: string,
   script: string,
 ): { status: number; out: string; err: string } {
+  const started = Date.now();
   const result = spawnSync("pnpm", ["--silent", script], {
     cwd: dir,
     encoding: "utf8",
     env: { ...process.env, ...scriptEnv() },
   });
+  console.error("TIMING pnpm", script, Date.now() - started);
   return {
     status: result.status ?? -1,
     out: result.stdout,
@@ -185,15 +209,40 @@ function rustPackage(astTest: string): PackageManifest {
   };
 }
 
+let rustBaseDir: string | undefined;
+
+afterAll(() => {
+  if (rustBaseDir !== undefined) {
+    rmSync(rustBaseDir, { recursive: true, force: true });
+  }
+});
+
+function rustBaseRepo(): string {
+  if (rustBaseDir === undefined) {
+    rustBaseDir = repoWith({
+      "Cargo.toml":
+        '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2024"\nrust-version = "1.99.1"\n',
+      ".gitignore": "node_modules/\ntarget/\n",
+      "mimeograph.json": '{"version":1,"sourceRoot":"src","packs":["rust"]}\n',
+      "package.json": JSON.stringify(b3bPackage(), null, 2) + "\n",
+      "src/lib.rs": "pub fn answer() -> u8 { 42 }\n",
+    });
+  }
+  return rustBaseDir;
+}
+
+function copyBaseRepo(): string {
+  const dir = mkdtempSync(join(tmpdir(), "install-doc-copy-"));
+  cpSync(rustBaseRepo(), dir, { recursive: true });
+  return dir;
+}
+
 function rustAdoptionRepo(files: Record<string, string>): string {
-  const dir = repoWith({
-    "Cargo.toml":
-      '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2024"\nrust-version = "1.99.1"\n',
-    ".gitignore": "node_modules/\ntarget/\n",
-    "mimeograph.json": '{"version":1,"sourceRoot":"src","packs":["rust"]}\n',
-    "package.json": JSON.stringify(b3bPackage(), null, 2) + "\n",
-    ...files,
-  });
+  const dir = copyBaseRepo();
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(join(dir, path, ".."), { recursive: true });
+    writeFileSync(join(dir, path), content);
+  }
   copyRustCage(dir);
   linkNodeModules(dir);
   return dir;
@@ -975,11 +1024,7 @@ describe("INSTALL.md path B Rust", { timeout: 60_000 }, () => {
   });
 
   test("B3 copies the complete rules tree and tooling from the local repository", () => {
-    const dir = repoWith({
-      "Cargo.toml": '[package]\nname = "app"\nversion = "0.1.0"\n',
-      "src/lib.rs": "pub fn probe() -> u8 { 42 }\n",
-      ".gitignore": "node_modules/\ntarget/\n",
-    });
+    const dir = copyBaseRepo();
     const copyBlock = shBlocks(section("Step B3."))[0];
     if (copyBlock === undefined) {
       throw new Error("B3 has no copy block");
@@ -1028,7 +1073,7 @@ describe("INSTALL.md path B Rust", { timeout: 60_000 }, () => {
       },
     ];
     for (const item of cases) {
-      const dir = repoWith({
+      const dir = plainDir({
         "Cargo.toml": cargo,
         "src/lib.rs": "pub fn probe() -> u8 { 42 }\n",
         ".gitignore": "node_modules/\ntarget/\n",
@@ -1074,7 +1119,7 @@ describe("INSTALL.md path B Rust", { timeout: 60_000 }, () => {
     if (guard === undefined) {
       throw new Error("B4 has no version guard block");
     }
-    const declared = repoWith({
+    const declared = plainDir({
       "src/lib.rs": "pub fn probe() -> u8 { 42 }\n",
     });
     writeJson(join(declared, "package.json"), {
@@ -1098,7 +1143,7 @@ describe("INSTALL.md path B Rust", { timeout: 60_000 }, () => {
     } finally {
       rmSync(declared, { recursive: true, force: true });
     }
-    const resolved = repoWith({
+    const resolved = plainDir({
       "src/lib.rs": "pub fn probe() -> u8 { 42 }\n",
     });
     writeJson(join(resolved, "package.json"), {
@@ -1125,7 +1170,7 @@ describe("INSTALL.md path B Rust", { timeout: 60_000 }, () => {
     } finally {
       rmSync(resolved, { recursive: true, force: true });
     }
-    const accepted = repoWith({
+    const accepted = plainDir({
       "src/lib.rs": "pub fn probe() -> u8 { 42 }\n",
     });
     writeJson(join(accepted, "package.json"), {
@@ -1217,7 +1262,7 @@ describe("INSTALL.md path B Rust", { timeout: 60_000 }, () => {
     if (guard === undefined) {
       throw new Error("B6 has no Rust probe path guard");
     }
-    const existing = rustAdoptionRepo({
+    const existing = plainDir({
       "mimeograph-probe.rs": "pub fn keep() {}\n",
     });
     try {
@@ -1230,9 +1275,11 @@ describe("INSTALL.md path B Rust", { timeout: 60_000 }, () => {
     } finally {
       rmSync(existing, { recursive: true, force: true });
     }
-    const ignored = rustAdoptionRepo({
-      ".gitignore": "node_modules/\ntarget/\nmimeograph-probe.rs\n",
-    });
+    const ignored = copyBaseRepo();
+    writeFileSync(
+      join(ignored, ".gitignore"),
+      "node_modules/\ntarget/\nmimeograph-probe.rs\n",
+    );
     try {
       const result = runBlock(guard, ignored, scriptEnv());
       expect(result.status).not.toBe(0);
@@ -1380,6 +1427,7 @@ describe("INSTALL.md path E", { timeout: 60_000 }, () => {
         join(target, "mimeograph-probe.rs"),
         "pub fn probe() {}\n// probe\n",
       );
+      const probeStarted = Date.now();
       const probe = spawnSync(
         "node",
         [
@@ -1389,14 +1437,17 @@ describe("INSTALL.md path E", { timeout: 60_000 }, () => {
         ],
         { cwd: target, encoding: "utf8", env },
       );
+      console.error("TIMING node-probe", Date.now() - probeStarted);
       expect(probe.status).toBe(1);
       expect(probe.stderr).toContain("mimeograph-probe.rs:2: rs-no-comments:");
       rmSync(join(target, "mimeograph-probe.rs"));
+      const astTestStarted = Date.now();
       const astTest = spawnSync(
         join(root, "node_modules/.bin/ast-grep"),
         ["test", "-c", "rules/rust/sgconfig.yml"],
         { cwd: target, encoding: "utf8", env },
       );
+      console.error("TIMING ast-test", Date.now() - astTestStarted);
       expect(astTest.status).toBe(0);
     } finally {
       local.cleanup();
