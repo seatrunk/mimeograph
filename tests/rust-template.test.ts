@@ -485,7 +485,7 @@ describe.concurrent(
       );
       expect(readme).toContain("Rust 1.99.1");
       expect(readme).toContain("pnpm check");
-      expect(readme).toContain("cargo clippy");
+      expect(readme).toContain("strict Clippy");
     });
   },
 );
