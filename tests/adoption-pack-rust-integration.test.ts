@@ -110,15 +110,19 @@ interface PendingRequest {
 
 const cliWorkerSource = `
 import { createHash } from "node:crypto";
+import { EventEmitter } from "node:events";
 import { lstatSync, readFileSync } from "node:fs";
 import { createRequire, syncBuiltinESMExports } from "node:module";
 import { isAbsolute, join } from "node:path";
+import { PassThrough } from "node:stream";
 import { pathToFileURL } from "node:url";
 
 const require = createRequire(import.meta.url);
 const childProcess = require("node:child_process");
+const originalSpawn = childProcess.spawn;
 const originalSpawnSync = childProcess.spawnSync;
 const astgrepCache = new Map();
+const astgrepSpawnCache = new Map();
 
 function fileState(path) {
   const hash = createHash("sha256");
@@ -173,6 +177,55 @@ childProcess.spawnSync = function patchedSpawnSync(command, args, options) {
     return result;
   }
   return originalSpawnSync(command, args, options);
+};
+
+childProcess.spawn = function patchedSpawn(command, args, options) {
+  if (
+    command !== "ast-grep" ||
+    !Array.isArray(args) ||
+    options === undefined ||
+    options === null
+  ) {
+    return originalSpawn(command, args, options);
+  }
+  const cwd = typeof options.cwd === "string" ? options.cwd : process.cwd();
+  const key = astgrepKey(cwd, args);
+  let cached = astgrepSpawnCache.get(key);
+  if (cached === undefined) {
+    const result = originalSpawnSync(command, args, {
+      cwd,
+      encoding: "utf8",
+      maxBuffer: 1024 * 1024 * 1024,
+      env: options.env,
+    });
+    cached = {
+      status: result.status ?? -1,
+      stdout: result.stdout ?? "",
+      stderr: result.stderr ?? "",
+      error: result.error,
+    };
+    astgrepSpawnCache.set(key, cached);
+  }
+  const child = new EventEmitter();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.killed = false;
+  child.kill = () => {
+    child.killed = true;
+    return true;
+  };
+  process.nextTick(() => {
+    if (cached.error !== undefined) {
+      child.emit("error", cached.error);
+      return;
+    }
+    child.stdout.end(cached.stdout);
+    child.stderr.end(cached.stderr);
+    setImmediate(() => {
+      child.emit("close", cached.status, null);
+    });
+  });
+  return child;
 };
 syncBuiltinESMExports();
 
