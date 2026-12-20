@@ -27,12 +27,15 @@ Ask the human which one they want:
 - **B. Existing repository**: add the cage to a repository that already has files or history.
 - **C. New Python project**: create a new directory from the Python template. Continue with step 2, then follow **Path C** (after Path B).
 - **D. New Go project**: create a new directory from the Go template. Continue with step 2, then follow **Path D** (after Path C).
+- **E. New Rust project**: create a new directory from the Rust template (Node 24, pnpm, and `rustup` with Rust `1.99.1` including `rustfmt` and `clippy`). Continue with step 2, then follow **Path E** (after Path D).
 
 If the answer is **B**: do step 2, then follow **Path B** (steps B1 to B7, after step 9). Do not use steps 3 to 9: they copy the whole template and delete files, which is only right for a new project.
 
 If the answer is **C**: do step 2 with the extra `uv --version` check, then follow **Path C** (after Path B). Do not use steps 4 to 9: they copy and strip the TypeScript template, not the Python one.
 
 If the answer is **D**: do step 2 with the extra `go version` check, then follow **Path D** (after Path C). Do not use steps 4 to 9: they copy and strip the TypeScript template, not the Go one.
+
+If the answer is **E**: do step 2 with the extra `rustup`, `rustc`, `cargo fmt` and `cargo clippy` checks for Rust `1.99.1`, then follow **Path E** (after Path D). Do not use steps 4 to 9: they copy and strip the TypeScript template, not the Rust one.
 
 If the human only says "install it" and the current directory already has files or a `.git`, ask; do not assume.
 
@@ -63,6 +66,18 @@ go version
 ```
 
 Check: it prints `go1.27` or a newer version. If it is missing or older than 1.27, stop and ask the human how they want it installed (hard rule 2).
+
+Path E also requires `rustup` and Rust `1.99.1` with the `rustfmt` and `clippy` components. When the answer to step 1 was **E**, also run:
+
+```sh
+rustup --version
+rustup toolchain list
+rustc --version
+cargo fmt --version
+cargo clippy --version
+```
+
+Check: `rustup --version` prints a version, `rustup toolchain list` lists `1.99.1`, `rustc --version` contains `1.99.1`, and `cargo fmt --version` and `cargo clippy --version` print versions. If `rustup`, Rust `1.99.1`, `rustfmt` or `clippy` is missing or the version is different, stop and ask the human how they want it installed (hard rule 2).
 
 ## Step 3. Ask for the name and the directory
 
@@ -247,7 +262,7 @@ These rules are added to the hard rules above, for path B only:
 
 - Never edit, reformat or "fix" a source file that already exists, and never delete one. The baseline is there so that you do not have to.
 - Never edit `adoption/baseline.json` by hand. Only `pnpm adoption:init` creates it.
-- Never add a suppression comment (`ast-grep-ignore` in TS/JS; `ast-grep-ignore`, `noqa`, `type: ignore` or `pyright:` in Python; `ast-grep-ignore`, `nolint` or `lint:ignore` in Go): `pnpm ast`, `pnpm adoption:init` and `pnpm adoption:update` refuse while one exists. Remove it and fix the violation instead.
+- Never add a suppression comment (`ast-grep-ignore` in TS/JS; `ast-grep-ignore`, `noqa`, `type: ignore` or `pyright:` in Python; `ast-grep-ignore`, `nolint` or `lint:ignore` in Go; `ast-grep-ignore`, `#[allow(...)]`, `#![allow(...)]`, `#[expect(...)]` or `#![expect(...)]` in Rust): `pnpm ast`, `pnpm adoption:init` and `pnpm adoption:update` refuse while one exists. Remove it (ask the human first when it already exists in source code) and fix the violation instead.
 - Never commit, push, create a remote, or touch CI. Never set `ADOPTION_BASE` or any other variable to make a failing check pass.
 - Everything you create is untracked or an unstaged edit on a new branch, so the human can read it as one diff.
 
@@ -263,6 +278,7 @@ test -z "$(git -C "$TARGET" status --porcelain)" || echo dirty-tree
 test -f "$TARGET/package.json" || echo no-package-json
 test -z "$(git -C "$TARGET" ls-files -- pyproject.toml '*.py' '*.pyi' ':(exclude,glob)**/node_modules/**' ':(exclude,glob)**/.venv/**' 2>/dev/null)" || echo python-repo
 test -z "$(git -C "$TARGET" ls-files -- go.mod '*.go' ':(exclude,glob)**/node_modules/**' 2>/dev/null)" || echo go-repo
+test -z "$(git -C "$TARGET" ls-files -- Cargo.toml '*.rs' ':(exclude,glob)**/node_modules/**' ':(exclude,glob)target/**' 2>/dev/null)" || echo rust-repo
 test -d "$TARGET/src" || echo no-src-root
 for f in package-lock.json yarn.lock bun.lock bun.lockb; do test ! -e "$TARGET/$f" || echo "other-package-manager:$f"; done
 for p in sgconfig.yml rules tools/adoption adoption pnpm-workspace.yaml; do test ! -e "$TARGET/$p" || echo "exists:$p"; done
@@ -271,10 +287,11 @@ echo b1-done
 
 It must end with `b1-done`. Any other line:
 
-- `not-a-repo-root`, `other-package-manager:...`: stop, change nothing, tell the human that this repository is not supported yet (path B needs a Node project with `package.json`, or a Python or Go project, pnpm, and the directory being the git root).
-- `no-package-json`: allowed only when this is an existing Python repository (for example it has a tracked `pyproject.toml` or tracked Python source files) or an existing Go repository (for example it has a tracked `go.mod` at the root or tracked Go source files). Continue with path B: on a Python repository step B3a makes `mimeograph.json` mandatory with `"packs": ["python"]` and step B3b creates a minimal `package.json` after asking the human; on a Go repository step B3a makes `mimeograph.json` mandatory with `"packs": ["go"]` and step B3b creates the same minimal `package.json` after asking the human. If it is neither, stop, change nothing and tell the human that the repository is not supported yet (path B needs a Node project with `package.json`, or a Python or Go project, pnpm, and the directory being the git root).
+- `not-a-repo-root`, `other-package-manager:...`: stop, change nothing, tell the human that this repository is not supported yet (path B needs a Node project with `package.json`, or a Python, Go or Rust project, pnpm, and the directory being the git root).
+- `no-package-json`: allowed only when this is an existing Python repository (for example it has a tracked `pyproject.toml` or tracked Python source files), an existing Go repository (for example it has a tracked `go.mod` at the root or tracked Go source files) or an existing Rust repository (for example it has a tracked `Cargo.toml` at the root or tracked Rust source files). Continue with path B: on a Python repository step B3a makes `mimeograph.json` mandatory with `"packs": ["python"]` and step B3b creates a minimal `package.json` after asking the human; on a Go repository step B3a makes `mimeograph.json` mandatory with `"packs": ["go"]` and step B3b creates the same minimal `package.json` after asking the human; on a Rust repository step B3a makes `mimeograph.json` mandatory with `"packs": ["rust"]` and step B3b creates the same minimal `package.json` after asking the human. If it is none of those, stop, change nothing and tell the human that the repository is not supported yet (path B needs a Node project with `package.json`, or a Python, Go or Rust project, pnpm, and the directory being the git root).
 - `python-repo`: the repository has a tracked `pyproject.toml` at the root or tracked Python source files (`.py` or `.pyi`) outside `node_modules/` and `.venv/` at any level; untracked and ignored files are not counted. It is an existing Python repository even if it also has `package.json`: continue with path B, step B3a is mandatory and includes the `python` pack, and step B6 uses the Python probe.
 - `go-repo`: the repository has a tracked `go.mod` at the root or tracked Go source files (`.go`) outside `node_modules/` at any level; untracked and ignored files are not counted. It is an existing Go repository even if it also has `package.json` or Python files: continue with path B, step B3a is mandatory and includes the `go` pack, and step B6 uses the Go probe. The `go` pack reads the module path from `go.mod` at the repository root; if `go.mod` or its `module` line is missing, `pnpm ast` fails with a configuration error.
+- `rust-repo`: the repository has a tracked `Cargo.toml` at the root or tracked Rust source files (`.rs`) outside `node_modules/` at any level and outside `target/` at the root; untracked and ignored files are not counted. It is an existing Rust repository even if it also has `package.json`, Python or Go files: continue with path B, step B3a is mandatory and includes the `rust` pack, and step B6 uses the Rust probe. `Cargo.toml` at the repository root must declare a single `[package]` with a non-empty `name` and no workspace; if it is missing or invalid, `pnpm ast` fails with a `Cargo.toml:` configuration error.
 - `no-commits`: this is a new project, not an existing one. Tell the human and go back to step 1 with path A.
 - `dirty-tree`: stop and ask the human to commit or stash their work. Do not do it for them.
 - `no-src-root`: explain to the human that `$TARGET/src` is not a directory: the catch, boundary, import, escape and `useEffect` rules apply under the source root, which defaults to `src/` at the repository root. Ask the human "Em que pasta fica o código-fonte?"; if the answer is another existing directory, do not move files and continue to B3a. On a Go repository, the answer is the folder that contains `features/` and `shared/` (for example `internal`). If the human moves the code into `src/` and commits, run step B1 again; do not move files for them.
@@ -304,7 +321,7 @@ git -C "$TARGET" fetch --depth 1 https://github.com/seatrunk/mimeograph.git HEAD
 git -C "$TARGET" archive FETCH_HEAD sgconfig.yml rules tools/adoption | tar -x -C "$TARGET"
 ```
 
-Use the branch or tag the human names in place of `HEAD`; otherwise take the default branch. `git archive` with paths unpacks only those paths, so nothing else from the template is copied and nothing of the repository is overwritten (step B1 confirmed these paths did not exist). If `git fetch` fails because the repository is private or you have no access, stop and tell the human; do not ask for tokens (hard rule 3).
+Use the branch or tag the human names in place of `HEAD`; otherwise take the default branch. `git archive` with paths unpacks only those paths, so nothing else from the template is copied and nothing of the repository is overwritten (step B1 confirmed these paths did not exist). The copy keeps the complete `rules/` tree, including `rules/rust/sgconfig.yml`, the Rust rules and every other pack, plus the complete `tools/adoption/` with the `rust` pack; pure Rust and mixed repositories use the same copy and must not copy only `rules/rust/`. If `git fetch` fails because the repository is private or you have no access, stop and tell the human; do not ask for tokens (hard rule 3).
 
 Check:
 
@@ -317,9 +334,9 @@ The first prints `ok`. The second prints `only-new-paths` and exits 0: the only 
 
 ### Step B3a. Configure `mimeograph.json`
 
-**Skip if** `$TARGET/mimeograph.json` already exists, or the repository is not a Python or Go repository and the code lives in `$TARGET/src` and `$TARGET/package.json` exists. When step B1 printed `no-package-json`, `python-repo` or `go-repo` (a Python or Go repository), `mimeograph.json` is mandatory even when the code lives in `src/` and `package.json` already exists, and it must select `"packs": ["python"]` on a Python repository or `"packs": ["go"]` on a Go repository; you must not skip this step on a Python or Go repository.
+**Skip if** `$TARGET/mimeograph.json` already exists, or the repository is not a Python, Go or Rust repository and the code lives in `$TARGET/src` and `$TARGET/package.json` exists. When step B1 printed `no-package-json`, `python-repo`, `go-repo` or `rust-repo` (a Python, Go or Rust repository), `mimeograph.json` is mandatory even when the code lives in `src/` and `package.json` already exists, and it must select `"packs": ["python"]` on a Python repository, `"packs": ["go"]` on a Go repository or `"packs": ["rust"]` on a Rust repository; you must not skip this step on a Python, Go or Rust repository.
 
-Only do this step when step B1 printed `no-src-root`, `no-package-json`, `python-repo` or `go-repo`, or the human says the code is not under `src/`. If the code is not under `src/`, ask the human: "Em que pasta fica o código-fonte?" Use the folder they name as `SOURCE_ROOT`, or `src` when the code is already under `src`: a single relative POSIX path that exists as a directory at the repository root, without `..`, a leading or trailing slash, and not a symlink. Create `$TARGET/mimeograph.json` with that folder as `sourceRoot`:
+Only do this step when step B1 printed `no-src-root`, `no-package-json`, `python-repo`, `go-repo` or `rust-repo`, or the human says the code is not under `src/`. If the code is not under `src/`, ask the human: "Em que pasta fica o código-fonte?" Use the folder they name as `SOURCE_ROOT`, or `src` when the code is already under `src`: a single relative POSIX path that exists as a directory at the repository root, without `..`, a leading or trailing slash, and not a symlink. Create `$TARGET/mimeograph.json` with that folder as `sourceRoot`:
 
 ```json
 {
@@ -329,13 +346,13 @@ Only do this step when step B1 printed `no-src-root`, `no-package-json`, `python
 }
 ```
 
-Replace `lib` with the answer. Every Python repository must keep `"python"` in `packs`: replace `["typescript"]` with `["python"]` for a Python-only repository, or use `"packs": ["typescript", "python"]` when the repository also has TypeScript code (`tsconfig.json` or `.ts`/`.tsx` files); `"packs": ["python"]` is mandatory, not optional, even when `package.json` exists. Every Go repository must keep `"go"` in `packs`: use `"packs": ["go"]` for a Go-only repository, or include `"go"` with the other packs the repository needs (for example `["typescript", "go"]` or `["python", "go"]`); `"packs": ["go"]` is mandatory, not optional, even when `package.json` exists. On a Go repository, `sourceRoot` is the folder that contains `features/` and `shared/` (for example `internal` for `internal/features/...` and `internal/shared/...`), and everything outside it (for example `cmd/`) does not go through the ratchet; `go.mod` must exist at the repository root. Do not change any other file in this step. If the repository uses `#features/*` or `#shared/*` imports, tell the human those aliases in `package.json` must point at the configured folder (for example `"#features/*": "./lib/features/*/index.ts"` and `"#shared/*": "./lib/shared/*"`); do not edit `package.json` for them without asking the human first.
+Replace `lib` with the answer. Every Python repository must keep `"python"` in `packs`: replace `["typescript"]` with `["python"]` for a Python-only repository, or use `"packs": ["typescript", "python"]` when the repository also has TypeScript code (`tsconfig.json` or `.ts`/`.tsx` files); `"packs": ["python"]` is mandatory, not optional, even when `package.json` exists. Every Go repository must keep `"go"` in `packs`: use `"packs": ["go"]` for a Go-only repository, or include `"go"` with the other packs the repository needs (for example `["typescript", "go"]` or `["python", "go"]`); `"packs": ["go"]` is mandatory, not optional, even when `package.json` exists. On a Go repository, `sourceRoot` is the folder that contains `features/` and `shared/` (for example `internal` for `internal/features/...` and `internal/shared/...`), and everything outside it (for example `cmd/`) does not go through the ratchet; `go.mod` must exist at the repository root. Every Rust repository must keep `"rust"` in `packs`: use `"packs": ["rust"]` for a Rust-only repository, or include `"rust"` with the other packs the repository needs (for example `"packs": ["typescript", "rust"]` or `"packs": ["python", "rust"]`); `"packs": ["rust"]` is mandatory, not optional, even when the code lives in `src/` and `package.json` already exists. On a Rust repository, `Cargo.toml` must exist at the repository root with a single `[package]` and a non-empty `name`, and no workspace; `sourceRoot` delimits the feature boundary and symlink checks (default `src`, as in `src/lib.rs`, `src/main.rs`, `src/features/...` and `src/shared/...`). The Rust ast-grep rules and suppression checks scan `.rs` files across the repository excluding `node_modules/` at any level and `target/` at the root; in a git repository they read `git ls-files -co --exclude-standard`, which preserves tracked files even when they are listed in `.gitignore`. Do not change any other file in this step. If the repository uses `#features/*` or `#shared/*` imports, tell the human those aliases in `package.json` must point at the configured folder (for example `"#features/*": "./lib/features/*/index.ts"` and `"#shared/*": "./lib/shared/*"`); do not edit `package.json` for them without asking the human first.
 
-### Step B3b. Create a minimal `package.json` for a Python or Go repository
+### Step B3b. Create a minimal `package.json` for a Python, Go or Rust repository
 
 **Skip if** `$TARGET/package.json` exists.
 
-Ask the human exactly: "Posso criar um package.json só para a gaiola (Node 24, sem mudar o projeto Python)?" on a Python repository, or "Posso criar um package.json só para a gaiola (Node 24, sem mudar o projeto Go)?" on a Go repository. Only after a yes, create `$TARGET/package.json` with this content, without touching any Python or Go file:
+Ask the human exactly: "Posso criar um package.json só para a gaiola (Node 24, sem mudar o projeto Python)?" on a Python repository, "Posso criar um package.json só para a gaiola (Node 24, sem mudar o projeto Go)?" on a Go repository, or "Posso criar um package.json só para a gaiola (Node 24, sem mudar o projeto Rust)?" on a Rust repository. Only after a yes, create `$TARGET/package.json` with this content, without touching any Python, Go or Rust file:
 
 ```json
 {
@@ -352,7 +369,7 @@ Ask the human exactly: "Posso criar um package.json só para a gaiola (Node 24, 
 }
 ```
 
-Step B4 creates `pnpm-workspace.yaml` with `allowBuilds` for `@ast-grep/cli` before installing, so pnpm allows the `@ast-grep/cli` build script. If the human says no, stop: path B for a Python or Go repository needs this minimal `package.json`.
+Step B4 creates `pnpm-workspace.yaml` with `allowBuilds` for `@ast-grep/cli` before installing, so pnpm allows the `@ast-grep/cli` build script. If the human says no, stop: path B for a Python, Go or Rust repository needs this minimal `package.json`.
 
 Check:
 
@@ -360,17 +377,17 @@ Check:
 cd "${TARGET:?TARGET is not set}" && node -p "const p = require('./package.json'); [p.private, p.packageManager, p.devDependencies['@ast-grep/cli'], Boolean(p.scripts.ast), Boolean(p.scripts['adoption:init']), Boolean(p.scripts['adoption:update'])].join('\n')"
 ```
 
-It prints `true`, `pnpm@12.23.0`, a version `0.51.x`, and `true` three times.
+It prints `true`, `pnpm@12.23.0`, `0.51.3`, and `true` three times.
 
 ### Step B4. Add the dependency and the scripts
 
-This edits files that existed before you started (and the minimal `package.json` from step B3b on a Python or Go repository), so ask the human first. Show them exactly this list and wait for a yes:
+This edits files that existed before you started (and the minimal `package.json` from step B3b on a Python or Go repository, or on a Rust repository), so ask the human first. Show them exactly this list and wait for a yes:
 
-1. Create `pnpm-workspace.yaml` containing the two lines below. pnpm refuses to finish installing `@ast-grep/cli` without them (error `ERR_PNPM_IGNORED_BUILDS`), including the minimal Python or Go setup from step B3b. If `pnpm-workspace.yaml` already exists, do not edit it: show it to the human and ask how to allow the build script of `@ast-grep/cli`.
-2. Add `@ast-grep/cli` to `devDependencies` with `pnpm add -D`, which also updates `pnpm-lock.yaml`. If it is already in `devDependencies` (the minimal `package.json` from step B3b), run `pnpm install` instead so pnpm installs it and creates `pnpm-lock.yaml`.
+1. Create `pnpm-workspace.yaml` containing the two lines below. pnpm refuses to finish installing `@ast-grep/cli` without them (error `ERR_PNPM_IGNORED_BUILDS`), including the minimal Python or Go setup from step B3b; the same applies to the minimal Rust setup. If `pnpm-workspace.yaml` already exists, do not edit it: show it to the human and ask how to allow the build script of `@ast-grep/cli`.
+2. Add `@ast-grep/cli` to `devDependencies` with `pnpm add -D`, which also updates `pnpm-lock.yaml`. If it is already in `devDependencies` (the minimal `package.json` from step B3b), run `pnpm install` instead so pnpm installs it and creates `pnpm-lock.yaml`. When `mimeograph.json` selects the `rust` pack, require the exact version `0.51.3` resolved from `@ast-grep/cli`: the version guard block below checks the declared version and the installed package before any install or edit. If the project already declares or resolves another version, stop, tell the human that the project uses that version and that the `rust` pack requires exact `0.51.3`, and ask for authorization before changing dependencies; never replace it silently and never proceed with an unvalidated version.
 3. Add the missing scripts from the block below to `package.json`, and nothing else in it. On the minimal `package.json` from step B3b, `ast`, `adoption:init` and `adoption:update` already match these values, so only `ast:test` is missing. If any of the names `ast`, `ast:test`, `adoption:init`, `adoption:update` already exists with a different value, stop and ask.
 4. `check`: if there is no `check` script, add `"check": "pnpm ast && pnpm ast:test"`. If there is one, append ` && pnpm ast && pnpm ast:test` to its value.
-5. On a Python or Go repository (with or without a previous `package.json`), if `.gitignore` does not contain `node_modules/`, ask the human whether you may create `$TARGET/.gitignore` or add `node_modules/` to the existing one, before running the install below, and do it only after a yes. Without it, `pnpm install` leaves `node_modules/` untracked and the check below lists it in `git status --porcelain`. If the human says no, stop.
+5. On a Python or Go repository (with or without a previous `package.json`), if `.gitignore` does not contain `node_modules/`, ask the human whether you may create `$TARGET/.gitignore` or add `node_modules/` to the existing one, before running the install below, and do it only after a yes. Without it, `pnpm install` leaves `node_modules/` untracked and the check below lists it in `git status --porcelain`. If the human says no, stop. On a Rust repository (with or without a previous `package.json`), ask the same question before creating `$TARGET/.gitignore` or editing an existing one so it contains `node_modules/` and `target/`: create the file with both, or add the missing entries while keeping any existing `target/` line and other entries. Do it only after a yes and before running the install below. If the human says no, stop.
 
 ```yaml
 allowBuilds:
@@ -384,14 +401,61 @@ allowBuilds:
 "adoption:update": "node --disable-warning=ExperimentalWarning tools/adoption/cli.mts update"
 ```
 
-After the yes, create `pnpm-workspace.yaml` first, then read the version range the template pins and install it:
+On a repository whose `mimeograph.json` selects the `rust` pack, set `ast:test` to one of these exact values instead of plain `ast-grep test`:
+
+- pure Rust repository: `"ast:test": "ast-grep test -c rules/rust/sgconfig.yml"`;
+- mixed repository (for example `["typescript", "rust"]`, `["python", "rust"]`, or a Rust repository that also has non-Rust sources): `"ast:test": "ast-grep test && ast-grep test -c rules/rust/sgconfig.yml"`.
+
+When `rust` is active, `pnpm ast:test` must run the Rust rule tests from `rules/rust/sgconfig.yml`; do not leave `ast:test` as plain `ast-grep test` on a Rust repository. Do not edit `package.json` for any other script in this step.
+
+After the yes, create `pnpm-workspace.yaml` first. When `mimeograph.json` selects the `rust` pack, run the version guard below before editing any dependency:
 
 ```sh
+cd "${TARGET:?TARGET is not set: ask the human}" \
+  && node -e '
+    const fs = require("node:fs");
+    const config = fs.existsSync("mimeograph.json") ? JSON.parse(fs.readFileSync("mimeograph.json", "utf8")) : { packs: ["typescript"] };
+    const rust = Array.isArray(config.packs) && config.packs.includes("rust");
+    if (!rust) {
+      process.exit(0);
+    }
+    const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+    const declared = pkg.devDependencies?.["@ast-grep/cli"] ?? pkg.dependencies?.["@ast-grep/cli"] ?? null;
+    let resolved = null;
+    try {
+      resolved = require("./node_modules/@ast-grep/cli/package.json").version;
+    } catch (error) {
+      if (error?.code !== "MODULE_NOT_FOUND") {
+        throw error;
+      }
+    }
+    const required = "0.51.3";
+    if ((declared !== null && declared !== required) || (resolved !== null && resolved !== required)) {
+      const shown = declared !== null && resolved !== null && declared !== resolved ? declared + " (resolved " + resolved + ")" : (declared ?? resolved);
+      console.error("divergence: @ast-grep/cli is " + shown + " but the rust pack requires exact " + required + "; inform the human and ask authorization before changing dependencies");
+      process.exit(1);
+    }
+    console.log("ast-grep-version-ok " + (declared ?? resolved ?? "missing"));
+  '
+```
+
+The guard prints `ast-grep-version-ok 0.51.3` (or `ast-grep-version-ok missing`) when the declared and resolved versions allow proceeding. If it prints a `divergence:` line and exits non-zero, stop, show the line to the human, and wait for authorization before editing any dependency.
+
+Then read the version range the template pins and install it; on a repository where the `rust` pack is active, replace the range with the exact version `0.51.3` and save it without a caret:
+
+```sh
+: "${TARGET:?TARGET is not set: ask the human}"
 RANGE="$(git -C "$TARGET" show FETCH_HEAD:package.json | node -p "JSON.parse(require('node:fs').readFileSync(0, 'utf8')).devDependencies['@ast-grep/cli']")"
+RUST="$(cd "$TARGET" && node -p "const fs = require('node:fs'); const p = 'mimeograph.json'; const c = fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')) : { packs: ['typescript'] }; Array.isArray(c.packs) && c.packs.includes('rust') ? '1' : '0'")"
+if [ "$RUST" = "1" ]; then
+  RANGE="0.51.3"
+fi
 echo "$RANGE"
 cd "$TARGET"
 if node -e "process.exit(require('./package.json').devDependencies?.['@ast-grep/cli'] ? 0 : 1)"; then
   pnpm install
+elif [ "$RUST" = "1" ]; then
+  pnpm add -D --save-exact "@ast-grep/cli@$RANGE"
 else
   pnpm add -D "@ast-grep/cli@$RANGE"
 fi
@@ -404,11 +468,11 @@ fi
 Check:
 
 ```sh
-cd "${TARGET:?TARGET is not set}" && test -x node_modules/.bin/ast-grep && node -p "const s = require('./package.json').scripts; ['ast', 'ast:test', 'adoption:init', 'adoption:update', 'check'].map((k) => k + ' = ' + s[k]).join('\n')"
+cd "${TARGET:?TARGET is not set}" && test -x node_modules/.bin/ast-grep && node -p "require('./node_modules/@ast-grep/cli/package.json').version" && node -p "const s = require('./package.json').scripts; ['ast', 'ast:test', 'adoption:init', 'adoption:update', 'check'].map((k) => k + ' = ' + s[k]).join('\n')"
 git -C "$TARGET" status --porcelain
 ```
 
-The first prints the five scripts. The second lists only: `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml` (new or edited), `.gitignore` (if created or edited on a Python or Go repository), `sgconfig.yml`, `rules/`, `tools/adoption/`, and `mimeograph.json` if step B3a created it. Anything else, stop and tell the human.
+The first prints `0.51.3` on a Rust repository (the exact required `@ast-grep/cli` version) and the five scripts. The second lists only: `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml` (new or edited), `.gitignore` (if created or edited on a Python or Go repository), `.gitignore` (if created or edited on a Rust repository), `sgconfig.yml`, `rules/`, `tools/adoption/`, and `mimeograph.json` if step B3a created it. Anything else, stop and tell the human.
 
 ### Step B5. Record the baseline
 
@@ -418,7 +482,7 @@ The first prints the five scripts. The second lists only: `package.json`, `pnpm-
 cd "$TARGET" && pnpm adoption:init
 ```
 
-It prints `wrote adoption/baseline.json: N violation(s) in K file(s)`. Do not edit or "improve" the result, and do not fix any of the listed violations. If it refuses because a file has a suppression comment such as `ast-grep-ignore`, remove that comment and fix the violation, then run step B5 again; suppressions are never recorded in the baseline.
+It prints `wrote adoption/baseline.json: N violation(s) in K file(s)`. Do not edit or "improve" the result, and do not fix any of the listed violations. If it refuses because a file has a suppression comment such as `ast-grep-ignore`, remove that comment and fix the violation, then run step B5 again; suppressions are never recorded in the baseline. On a Rust repository, `pnpm adoption:init` also refuses without writing `adoption/baseline.json` while an existing `.rs` file has a suppression such as `ast-grep-ignore`, `#[allow(...)]` or `#[expect(...)]` (including `#![allow(...)]`, `#![expect(...)]` and nested attributes). The refusal message inherited from the core says `remove the ast-grep-ignore comment and fix the rule violation.` even when the trigger is a Rust attribute such as `#[allow(...)]` or `#[expect(...)]`; that wording is inherited from the core and still cites `ast-grep-ignore`. Do not edit the source file to remove the suppression: stop, show the human the file and the message, and ask for authorization before changing source code; never remove or add a suppression without the human's OK. `adoption:init` writes no baseline while a suppression exists.
 
 Check:
 
@@ -454,6 +518,26 @@ It must print a line starting `STRICT mimeograph-probe.py: py-no-comments x1` an
 
 ```sh
 cd "${TARGET:?TARGET is not set}" && rm -f mimeograph-probe.py && test ! -e mimeograph-probe.py && pnpm ast
+```
+
+If `mimeograph.json` selects the `rust` pack (any Rust repository, with or without `package.json`; this includes a mixed repository such as `["typescript", "rust"]`), use the Rust probe. The Rust pack scans `.rs` files across the repository excluding `node_modules/` at any level and `target/` at the root; `sourceRoot` delimits feature boundaries and symlinks; in Git, `git ls-files -co --exclude-standard` preserves tracked files even when they are listed in `.gitignore`. First refuse if `mimeograph-probe.rs` already exists or is ignored by `.gitignore`; do not overwrite an existing file or write a probe the scan ignores:
+
+```sh
+cd "${TARGET:?TARGET is not set}" \
+  && if [ -e mimeograph-probe.rs ] || git check-ignore -q -- mimeograph-probe.rs; then echo "refused: mimeograph-probe.rs already exists or is ignored by .gitignore: ask the human" >&2; false; fi \
+  && echo probe-path-ok
+```
+
+It must print `probe-path-ok`. Then write the probe and run the scan:
+
+```sh
+cd "${TARGET:?TARGET is not set}" && printf 'pub fn probe() {}\n// probe\n' > mimeograph-probe.rs && pnpm ast; echo "exit=$?"
+```
+
+It must print a line starting `STRICT mimeograph-probe.rs: rs-no-comments x1` and `exit=1`. Then remove the probe, which you created a moment ago, and confirm the gate is green again:
+
+```sh
+cd "${TARGET:?TARGET is not set}" && rm -f mimeograph-probe.rs && test ! -e mimeograph-probe.rs && pnpm ast
 ```
 
 For any other repository, use the TypeScript probe:
@@ -655,6 +739,136 @@ Mimeograph Go project installed in <TARGET>.
 - git: initialized on main, nothing staged, nothing committed, nothing pushed, no remote
 - CI: not created or touched
 - examples: internal/features/examplea, exampleb and internal/shared/text kept; replace them when you have your first real feature
+- needs you: license, first commit, remote, CI, push
+```
+
+Add any step you skipped and why. Then stop.
+
+## Path E. New Rust project
+
+Assembles a new Rust project from `templates/rust/` plus `tools/adoption/` and `rules/rust/` from the same Mimeograph commit. Prerequisites: git, Node 24 or newer, pnpm, and `rustup` with Rust `1.99.1` including `rustfmt` and `clippy`. Rules, the Rust pack and the adoption core are never duplicated inside `templates/rust/`: they are copied to `rules/rust/` and `tools/adoption/` in the new project. The code lives under `src/`, the default source root. Unlike the other paths, path E does not copy or require a root `sgconfig.yml`: it uses `rules/rust/sgconfig.yml`, and `Cargo.toml` and `rules/rust/sgconfig.yml` are the markers for a previous run.
+
+The hard rules above apply. Before overwriting or deleting any file that existed before you started, ask the human "May I overwrite <path>?" Before touching `.github/workflows/ci.yml`, adding files under `.github/` or changing any CI setting, ask the human "May I touch CI?" Before running `git push` or creating a remote repository, ask the human "May I push?". Without a yes to any of them, stop and change nothing. Do not add CI files for the new project unless the human asks.
+
+### Step E1. Check the tools and choose the directory
+
+Run step 2 with the extra `rustup --version`, `rustc --version`, `cargo fmt --version` and `cargo clippy --version` checks: path E requires git, Node 24 or newer, pnpm, and `rustup` with Rust `1.99.1` including `rustfmt` and `clippy`. If anything is missing or a version differs, stop and ask the human how they want it installed (hard rule 2).
+
+Then run only step 3 to choose the project name (`NAME`) and target directory (`TARGET`), with the same empty-target check; ignore its `continue with step 4` lines and continue at step E2. If the target is not empty, accept it only when it is a previous run of this guide: `$TARGET/Cargo.toml`, `$TARGET/rules/rust/sgconfig.yml` and `$TARGET/package.json` exist, the `node` command from step 3 prints `$NAME` from `package.json`, and `$TARGET` has no commits; then continue with step E2, whose **Skip if** skips the copy, and then step E3. Otherwise stop and ask the human before overwriting anything. Do not use `$TARGET/sgconfig.yml` as a resume marker on path E: it is not part of this project.
+
+Check: step 2 prints versions for `git`, `pnpm`, `rustup`, `rustc`, `cargo fmt` and `cargo clippy`, `rustc` reports `1.99.1`, and `node` prints `true`; step 3 ends with `ok-empty`, `ok-git-only`, or with `not-empty` plus the project name from the `node` command for a previous run recognized by the path E markers.
+
+### Step E2. Copy the Rust template and the cage
+
+**Skip if** `$TARGET/Cargo.toml`, `$TARGET/rules/rust/sgconfig.yml` and `$TARGET/tools/adoption` already exist from a previous run of this step.
+
+This copies only the contents of `templates/rust/` to the root of the new project, plus `tools/adoption/` and `rules/rust/`. It does not copy `templates/`, `rules/core/`, `rules/second-error/`, any other language pack or the root `sgconfig.yml` into the new project.
+
+```sh
+: "${TARGET:?TARGET is not set: ask the human}" "${NAME:?NAME is not set: ask the human}" \
+  && if [ -e "$TARGET/.git" ] && git -C "$TARGET" rev-parse --verify -q HEAD >/dev/null 2>&1; then echo "refused: $TARGET already has commits: ask the human before overwriting files" >&2; false; fi \
+  && if [ -e "$TARGET/rules/rust/sgconfig.yml" ] || [ -e "$TARGET/Cargo.toml" ]; then echo "refused: $TARGET already has rules/rust/sgconfig.yml or Cargo.toml: ask the human before overwriting files" >&2; false; fi \
+  && if [ -e "$TARGET" ] && [ -n "$(ls -A "$TARGET")" ] && [ "$(ls -A "$TARGET")" != ".git" ]; then echo "refused: $TARGET is not empty: ask the human before overwriting files" >&2; false; fi \
+  && mkdir -p "$TARGET" \
+  && if ! git -C "$TARGET" rev-parse --show-toplevel >/dev/null 2>&1; then git init -b main "$TARGET"; fi \
+  && test "$(git -C "$TARGET" rev-parse --show-toplevel)" = "$(cd "$TARGET" && pwd -P)" \
+  && git -C "$TARGET" fetch --depth 1 https://github.com/seatrunk/mimeograph.git HEAD \
+  && STAGE="$(mktemp -d)" \
+  && git -C "$TARGET" archive FETCH_HEAD templates/rust tools/adoption rules/rust | tar -x -C "$STAGE" \
+  && cp -R "$STAGE/templates/rust/." "$TARGET/" \
+  && node -e "const fs = require('node:fs'); const p = process.argv[1]; const pkg = JSON.parse(fs.readFileSync(p, 'utf8')); pkg.name = process.argv[2]; fs.writeFileSync(p, JSON.stringify(pkg, null, 2) + '\n');" "$TARGET/package.json" "$NAME" \
+  && mkdir -p "$TARGET/tools" "$TARGET/rules" \
+  && cp -R "$STAGE/tools/adoption" "$TARGET/tools/adoption" \
+  && cp -R "$STAGE/rules/rust" "$TARGET/rules/rust" \
+  && rm -rf "$STAGE" \
+  && echo copy-ok
+```
+
+Use the branch or tag the human names in place of `HEAD`; otherwise take the default branch. If `git fetch` fails because the repository is private or you have no access, stop and tell the human; do not ask for tokens (hard rule 3). If the target already belongs to a different repository root, stop and ask the human. After copying, the script writes `$NAME` into the `"name"` field of `$TARGET/package.json`. Do not rename `Cargo.toml`, `Cargo.lock`, `src/main.rs` or `tests/app.rs`: their Cargo package name stays `app` so the copied `Cargo.lock` stays valid with `--locked` on the first `pnpm check`. To rename the Cargo package later, change `name = "app"` in `Cargo.toml`, update the crate references that use `app` (for example `app::run()` in `src/main.rs` and `tests/app.rs`), and regenerate `Cargo.lock` with `cargo generate-lockfile` before running the gate again.
+
+Check:
+
+```sh
+test -f "$TARGET/Cargo.toml" && test -f "$TARGET/rules/rust/sgconfig.yml" && test -f "$TARGET/tools/adoption/cli.mts" && test -f "$TARGET/tools/adoption/packs/rust/index.mts" && test ! -e "$TARGET/templates" && test ! -e "$TARGET/rules/core" && test ! -e "$TARGET/sgconfig.yml" && test -z "$(git -C "$TARGET" diff --cached --name-only)" && echo ok
+node -p "JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8')).name" "$TARGET/package.json"
+```
+
+It must print `ok`: the template files are at the root, the cage is in `rules/rust/` and `tools/adoption/`, the root `sgconfig.yml` is absent, and nothing is staged. The second command prints `$NAME`.
+
+### Step E3. Verify the toolchain and run the gate
+
+Run the following checks in order, mirroring the `rust-template` job of `.github/workflows/ci.yml`. Do not skip or reorder a block: first the Rust toolchain version, then the locked Cargo metadata of the template, then dependency installation and the full gate (`pnpm install && pnpm check`).
+
+```sh
+cd "${TARGET:?TARGET is not set}"
+version="$(rustc --version)"
+if [ "${version#*1.99.1}" = "$version" ]; then
+  echo "unexpected rustc version: $version" >&2
+  exit 1
+fi
+```
+
+Check: `rustc --version` contains `1.99.1` and the command exits 0. If it exits non-zero, stop and ask the human how they want Rust `1.99.1` installed (hard rule 2).
+
+```sh
+cd "${TARGET:?TARGET is not set}"
+cargo metadata --offline --locked --format-version 1 | node --input-type=module -e '
+  import { readFileSync } from "node:fs";
+  const metadata = JSON.parse(readFileSync(0, "utf8"));
+  if (metadata.packages.length !== 1) {
+    throw new Error("expected exactly one package");
+  }
+  const pkg = metadata.packages[0];
+  if (
+    pkg.name !== "app" ||
+    pkg.edition !== "2024" ||
+    pkg.rust_version !== "1.99.1"
+  ) {
+    throw new Error("unexpected package metadata");
+  }
+  if (pkg.dependencies.length !== 0) {
+    throw new Error("expected zero dependencies");
+  }
+  const hasTarget = (kind, suffix) =>
+    pkg.targets.some(
+      (target) =>
+        target.kind.includes(kind) &&
+        typeof target.src_path === "string" &&
+        target.src_path.endsWith(suffix),
+    );
+  if (
+    !hasTarget("lib", "/src/lib.rs") ||
+    !hasTarget("bin", "/src/main.rs") ||
+    !hasTarget("test", "/tests/app.rs")
+  ) {
+    throw new Error("missing expected Cargo targets");
+  }
+'
+```
+
+Check: the metadata command exits 0 and validates one package named `app`, edition `2024`, `rust_version` `1.99.1`, zero dependencies, and the `src/lib.rs`, `src/main.rs` and `tests/app.rs` targets. If it fails, stop and show the human the output.
+
+```sh
+cd "${TARGET:?TARGET is not set}"
+pnpm install
+pnpm check
+```
+
+`pnpm install` installs `@ast-grep/cli` using the `allowBuilds` entry in `pnpm-workspace.yaml` that allows the `@ast-grep/cli` build script, and writes `pnpm-lock.yaml`. `pnpm check` runs rustfmt format check, strict Clippy, the adoption scan, ast-grep rule tests and `cargo test --all-targets --locked`. Re-running is safe.
+
+Check: all commands exit 0. This is the definition of done. If the gate fails only at the rustfmt format check, run `pnpm format`, then `pnpm check` again. For any other failure, stop and show the human the failing step and its output; do not weaken a rule or a test. Do not edit `.github/workflows/ci.yml`.
+
+### Step E4. Report to the human
+
+Send a short message, in the human's language, with these lines filled in:
+
+```text
+Mimeograph Rust project installed in <TARGET>.
+- project name: <NAME>
+- pnpm check: green (exit 0)
+- git: initialized on main, nothing staged, nothing committed, nothing pushed, no remote
+- CI: not created or touched
+- examples: src/features/example_a, src/features/example_b and tests/app.rs kept; replace them when you have your first real feature
 - needs you: license, first commit, remote, CI, push
 ```
 
