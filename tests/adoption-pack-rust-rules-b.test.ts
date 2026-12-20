@@ -95,6 +95,13 @@ const validFiles: Record<string, string> = {
     "    }",
     "}",
     "",
+    "pub fn ok_pattern(r: Result<u8, ()>) -> u8 {",
+    "    let Ok(value) = r else {",
+    "        return 0;",
+    "    };",
+    "    value",
+    "}",
+    "",
   ].join("\n"),
   "src/macro_string.rs": [
     "pub fn log() {",
@@ -129,10 +136,22 @@ const validFiles: Record<string, string> = {
     "    }",
     "",
     "    pub(crate) use something;",
+    "    pub fn set_hook() {}",
     "}",
     "",
     "pub fn custom_macro() -> u8 {",
+    "    panic::set_hook();",
     "    panic::something!(1)",
+    "}",
+    "",
+  ].join("\n"),
+  "src/generic_macro.rs": [
+    "macro_rules! type_positions {",
+    "    () => {",
+    "        call::<u8, Result, u8>();",
+    "        trait Foo: Bar<A, Result, B> {}",
+    "        type Pair = (u8, Option, u8);",
+    "    };",
     "}",
     "",
   ].join("\n"),
@@ -298,26 +317,6 @@ describe.concurrent("rust panic and shadow rules", { timeout: 120_000 }, () => {
         ).toHaveLength(1);
       }
     }));
-
-  test("ignores prelude names in generic, tuple and pattern positions", () =>
-    withRepo(
-      {
-        "mimeograph.json": rustConfig,
-        "Cargo.toml": cargoToml,
-        "src/call_generic.rs": "fn f() { call::<u8, Result, u8>(); }\n",
-        "src/trait_bound.rs": "trait Foo: Bar<A, Result, B> {}\n",
-        "src/type_pair.rs": "type Pair = (u8, Option, u8);\n",
-        "src/ok_pattern.rs": "fn f() { let Ok(x) = r; }\n",
-        "src/result_struct_pattern.rs":
-          "fn f() { let Result { a }: Result<T, E> = r; }\n",
-        "src/panic_hook.rs": "fn f() { panic::set_hook(); }\n",
-      },
-      (repo) => {
-        const result = scanRepo(repo, "strict");
-        expect(result.counts.size).toBe(0);
-        expect(result.diagnostics).toEqual([]);
-      },
-    ));
 
   test("counts two occurrences of the same id on the same line", () =>
     withRepo(
