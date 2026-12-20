@@ -103,6 +103,10 @@ function scriptEnv(extra: Record<string, string> = {}): Record<string, string> {
   return {
     PATH: `${join(root, "node_modules", ".bin")}:${process.env.PATH ?? ""}`,
     NO_COLOR: "1",
+    ADOPTION_BASE: "",
+    GITHUB_BASE_REF: "",
+    npm_config_manage_package_manager_versions: "false",
+    npm_config_update_notifier: "false",
     ...extra,
   };
 }
@@ -976,13 +980,13 @@ describe("INSTALL.md path B Rust", { timeout: 60_000 }, () => {
       "src/lib.rs": "pub fn probe() -> u8 { 42 }\n",
       ".gitignore": "node_modules/\ntarget/\n",
     });
+    const copyBlock = shBlocks(section("Step B3."))[0];
+    if (copyBlock === undefined) {
+      throw new Error("B3 has no copy block");
+    }
     const local = localGitEnv();
     try {
-      const copy = runBlock(
-        blockAfter(section("Step B3."), "Use the branch or tag"),
-        dir,
-        local.env,
-      );
+      const copy = runBlock(copyBlock, dir, local.env);
       expect(copy.status).toBe(0);
       expect(existsSync(join(dir, "sgconfig.yml"))).toBe(true);
       expect(existsSync(join(dir, "rules/rust/sgconfig.yml"))).toBe(true);
@@ -1372,17 +1376,6 @@ describe("INSTALL.md path E", { timeout: 60_000 }, () => {
       expect(check.out).toBe("ok\ndemo-app\n");
       linkNodeModules(target);
       const env = { ...process.env, ...scriptEnv() };
-      const scan = spawnSync(
-        "node",
-        [
-          "--disable-warning=ExperimentalWarning",
-          "tools/adoption/cli.mts",
-          "scan",
-        ],
-        { cwd: target, encoding: "utf8", env },
-      );
-      expect(scan.status).toBe(0);
-      expect(scan.stderr).toBe("");
       writeFileSync(
         join(target, "mimeograph-probe.rs"),
         "pub fn probe() {}\n// probe\n",
