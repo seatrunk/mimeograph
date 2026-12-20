@@ -690,7 +690,7 @@ describe.concurrent(
         },
       ));
 
-    test("a symlink at sourceRoot is a configuration error", () =>
+    test("a symlink at sourceRoot is a configuration error and Cargo.toml is required", () =>
       withRepo(
         {
           "mimeograph.json": rustConfig,
@@ -702,6 +702,9 @@ describe.concurrent(
           const result = repo.adoption("scan");
           expect(result.status).toBe(2);
           expect(result.text).toContain("symbolic link");
+          withTree({}, {}, (dir) => {
+            expect(() => scanRepo(dir)).toThrow(/Cargo\.toml/);
+          });
         },
       ));
 
