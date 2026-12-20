@@ -16,7 +16,7 @@ const cargoToml = [
   "",
 ].join("\n");
 
-const cleanFiles: Record<string, string> = {
+const fixtureFiles: Record<string, string> = {
   "mimeograph.json": rustConfig,
   "Cargo.toml": cargoToml,
   "src/clean.rs": [
@@ -33,12 +33,6 @@ const cleanFiles: Record<string, string> = {
     "}",
     "",
   ].join("\n"),
-  "notes.txt": "// not rust\n",
-};
-
-const invalidFiles: Record<string, string> = {
-  "mimeograph.json": rustConfig,
-  "Cargo.toml": cargoToml,
   "src/comments.rs": "// nope\npub fn f() {}\n",
   "src/suppression.rs":
     "#[allow(dead_code)]\n#[cfg_attr(all(), r#expect(unused))]\npub fn f() {}\n",
@@ -48,13 +42,8 @@ const invalidFiles: Record<string, string> = {
     "macro_rules! m { () => { unsafe { let _ = 1; } }; }\npub fn use_m() { m!(); }\n",
   "src/println.rs": 'pub fn f() { println!("\\x41"); }\n',
   "src/double.rs": "pub fn f() { unsafe {}; unsafe {}; }\n",
-  "notes.txt": "// not rust\n",
-};
-
-const ignoreFiles: Record<string, string> = {
-  "mimeograph.json": rustConfig,
-  "Cargo.toml": cargoToml,
   "src/ignored.rs": "// ast-grep-ignore\n// segundo\npub fn f() {}\n",
+  "notes.txt": "// not rust\n",
 };
 
 const cliFiles: Record<string, string> = {
@@ -103,79 +92,71 @@ describe.concurrent("rust adoption pack", { timeout: 120_000 }, () => {
     expect(rustPack.showDiagnostics).toBeUndefined();
   });
 
-  test("clean Rust fixtures have no counts or diagnostics", () =>
-    withRepo(cleanFiles, (repo) => {
-      const result = scanRepo(repo);
-      expect(result.counts.size).toBe(0);
-      expect(result.diagnostics).toEqual([]);
-    }));
-
-  test("reports the four rules with counts, line diagnostics and same-line occurrences", () =>
-    withRepo(invalidFiles, (repo) => {
-      const result = scanRepo(repo);
-      expect(result.counts.get("src/comments.rs")?.get("rs-no-comments")).toBe(
-        1,
-      );
-      expect(
-        result.counts.get("src/suppression.rs")?.get("rs-no-suppression-attr"),
-      ).toBe(2);
-      expect(result.counts.get("src/unsafe.rs")?.get("rs-no-unsafe")).toBe(1);
-      expect(result.counts.get("src/escape.rs")?.get("rs-string-escape")).toBe(
-        1,
-      );
-      expect(result.counts.get("src/macro.rs")?.get("rs-no-unsafe")).toBe(1);
-      expect(result.counts.get("src/println.rs")?.get("rs-string-escape")).toBe(
-        1,
-      );
-      expect(result.counts.get("src/double.rs")?.get("rs-no-unsafe")).toBe(2);
-      expect(result.counts.has("notes.txt")).toBe(false);
-      expect(result.diagnostics).toHaveLength(9);
-      expect(
-        result.diagnostics.some((diagnostic) =>
-          diagnostic.startsWith("src/comments.rs:1: rs-no-comments: "),
-        ),
-      ).toBe(true);
-      expect(
-        result.diagnostics.filter((diagnostic) =>
-          diagnostic.startsWith(
-            "src/suppression.rs:1: rs-no-suppression-attr: ",
-          ),
-        ),
-      ).toHaveLength(1);
-      expect(
-        result.diagnostics.filter((diagnostic) =>
-          diagnostic.startsWith(
-            "src/suppression.rs:2: rs-no-suppression-attr: ",
-          ),
-        ),
-      ).toHaveLength(1);
-      expect(
-        result.diagnostics.filter((diagnostic) =>
-          diagnostic.startsWith("src/double.rs:1: rs-no-unsafe: "),
-        ),
-      ).toHaveLength(2);
-      for (const diagnostic of result.diagnostics) {
-        expect(diagnostic).toMatch(/^src\/[a-z]+\.rs:\d+: rs-[a-z-]+: /);
-      }
-    }));
-
-  test("counts comments independently of ast-grep-ignore in strict and adoption modes", () =>
-    withRepo(ignoreFiles, (repo) => {
+  test("reports the four rules with counts, line diagnostics, macros and ignored comments", () =>
+    withRepo(fixtureFiles, (repo) => {
       for (const mode of ["strict", "adoption"] as const) {
         const result = scanRepo(repo, mode);
+        expect(result.counts.size).toBe(8);
+        expect(
+          result.counts.get("src/comments.rs")?.get("rs-no-comments"),
+        ).toBe(1);
+        expect(
+          result.counts
+            .get("src/suppression.rs")
+            ?.get("rs-no-suppression-attr"),
+        ).toBe(2);
+        expect(result.counts.get("src/unsafe.rs")?.get("rs-no-unsafe")).toBe(1);
+        expect(
+          result.counts.get("src/escape.rs")?.get("rs-string-escape"),
+        ).toBe(1);
+        expect(result.counts.get("src/macro.rs")?.get("rs-no-unsafe")).toBe(1);
+        expect(
+          result.counts.get("src/println.rs")?.get("rs-string-escape"),
+        ).toBe(1);
+        expect(result.counts.get("src/double.rs")?.get("rs-no-unsafe")).toBe(2);
         expect(result.counts.get("src/ignored.rs")?.get("rs-no-comments")).toBe(
           2,
         );
+        expect(result.counts.has("src/clean.rs")).toBe(false);
+        expect(result.counts.has("notes.txt")).toBe(false);
+        expect(result.diagnostics).toHaveLength(11);
         expect(
           result.diagnostics.some((diagnostic) =>
+            diagnostic.startsWith("src/comments.rs:1: rs-no-comments: "),
+          ),
+        ).toBe(true);
+        expect(
+          result.diagnostics.filter((diagnostic) =>
+            diagnostic.startsWith(
+              "src/suppression.rs:1: rs-no-suppression-attr: ",
+            ),
+          ),
+        ).toHaveLength(1);
+        expect(
+          result.diagnostics.filter((diagnostic) =>
+            diagnostic.startsWith(
+              "src/suppression.rs:2: rs-no-suppression-attr: ",
+            ),
+          ),
+        ).toHaveLength(1);
+        expect(
+          result.diagnostics.filter((diagnostic) =>
+            diagnostic.startsWith("src/double.rs:1: rs-no-unsafe: "),
+          ),
+        ).toHaveLength(2);
+        expect(
+          result.diagnostics.filter((diagnostic) =>
             diagnostic.startsWith("src/ignored.rs:1: rs-no-comments: "),
           ),
-        ).toBe(true);
+        ).toHaveLength(1);
         expect(
-          result.diagnostics.some((diagnostic) =>
+          result.diagnostics.filter((diagnostic) =>
             diagnostic.startsWith("src/ignored.rs:2: rs-no-comments: "),
           ),
-        ).toBe(true);
+        ).toHaveLength(1);
+        for (const diagnostic of result.diagnostics) {
+          expect(diagnostic).toMatch(/^src\/[a-z]+\.rs:\d+: rs-[a-z-]+: /);
+        }
       }
     }));
 
