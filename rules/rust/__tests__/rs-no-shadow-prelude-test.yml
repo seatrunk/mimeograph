@@ -1,0 +1,22 @@
+id: rs-no-shadow-prelude
+valid:
+  - "struct AppError;"
+  - "fn f() { if let Some(v) = opt {} }"
+  - "fn f() { match x { None => (), Some(_) => () } }"
+  - "fn f() { match r { Ok(v) => v, Err(e) => return Err(e) } }"
+invalid:
+  - "struct Result;"
+  - "enum Option { A }"
+  - "union Option { pub i: u8 }"
+  - "fn Err() {}"
+  - "fn g<Result>(x: Result) -> Result { x }"
+  - "type Ok = u8;"
+  - "fn f() { let Result = 1; }"
+  - "fn f() { let _f = |Result: u8| Result; }"
+  - "fn f(Option: u8) -> u8 { Option }"
+  - "fn f() { for Result in xs {} }"
+  - "use other::Ok;"
+  - "use other::{Result, Bar as None};"
+  - "macro_rules! panic { () => {}; }"
+  - "macro_rules! debug_assert { () => {}; }"
+  - "fn f() { let Some = 1; }"

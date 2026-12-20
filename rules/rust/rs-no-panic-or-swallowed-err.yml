@@ -1,0 +1,98 @@
+id: rs-no-panic-or-swallowed-err
+language: Rust
+severity: error
+message: "Do not panic or swallow fallible results in Rust: never call or reference `unwrap`, `expect`, `unwrap_unchecked`, `unwrap_err`, `expect_err` or `unwrap_err_unchecked` (including UFCS and `r#` names), never invoke `panic!`, `todo!`, `unimplemented!`, `unreachable!` or `dbg!` (including qualified and raw names), never leave an `Err(...)` match or `if let` arm with an empty or unit body, and never discard a call, macro or `await` with `let _ = ...;` or `_ = ...;`. Propagate errors with `?` or return them; assertions are allowed but their arguments are still audited."
+files:
+  - "**/*.rs"
+utils:
+  method-name:
+    regex: "^(r#)?(unwrap|expect|unwrap_unchecked|unwrap_err|expect_err|unwrap_err_unchecked)$"
+  panic-macro-name:
+    regex: "^(r#)?(panic|todo|unimplemented|unreachable|dbg)$"
+  err-type:
+    any:
+      - kind: identifier
+        regex: "^(r#)?Err$"
+      - kind: scoped_identifier
+        has:
+          field: name
+          kind: identifier
+          regex: "^(r#)?Err$"
+  err-pattern:
+    kind: tuple_struct_pattern
+    has:
+      field: type
+      matches: err-type
+  empty-unit-body:
+    any:
+      - kind: unit_expression
+      - kind: parenthesized_expression
+        has:
+          matches: empty-unit-body
+      - kind: block
+        regex: '^\{[\s;(){}]*\}$'
+  discard-rhs:
+    any:
+      - kind: call_expression
+      - kind: macro_invocation
+      - kind: await_expression
+      - kind: parenthesized_expression
+        has:
+          matches: discard-rhs
+rule:
+  any:
+    - all:
+        - kind: field_identifier
+        - matches: method-name
+        - inside:
+            kind: field_expression
+            field: field
+    - all:
+        - kind: identifier
+        - matches: method-name
+        - inside:
+            kind: scoped_identifier
+            field: name
+    - kind: macro_invocation
+      has:
+        field: macro
+        stopBy: end
+        kind: identifier
+        matches: panic-macro-name
+    - kind: match_arm
+      all:
+        - has:
+            field: pattern
+            kind: match_pattern
+            has:
+              matches: err-pattern
+        - has:
+            field: value
+            matches: empty-unit-body
+    - kind: if_expression
+      all:
+        - has:
+            field: condition
+            kind: let_condition
+            has:
+              field: pattern
+              matches: err-pattern
+        - has:
+            field: consequence
+            matches: empty-unit-body
+    - kind: let_declaration
+      all:
+        - any:
+            - pattern: let _ = $RHS;
+            - pattern: let (_) = $RHS;
+        - has:
+            field: value
+            matches: discard-rhs
+    - kind: assignment_expression
+      all:
+        - has:
+            field: left
+            regex: "^_$"
+        - has:
+            field: right
+            matches: discard-rhs
