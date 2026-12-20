@@ -3,6 +3,8 @@ import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { add, type Counts } from "../../core/baseline.mts";
 import type { PackContext, ScanResult } from "../../core/pack.mts";
+import { scanBoundary, type SyntaxEntry } from "./boundary.mts";
+import { readManifest, type RustManifest } from "./manifest.mts";
 import { withRuleConfig } from "./rules.mts";
 
 const walkArgs = [
@@ -38,6 +40,8 @@ const walkArgs = [
 
 const batchSize = 200;
 const commentKinds = "line_comment, block_comment, attribute";
+const boundaryKinds =
+  "use_declaration, scoped_identifier, mod_item, function_item, struct_item, enum_item, union_item, trait_item, type_item, const_item, static_item";
 const docIdentifierPattern = /^(?:r#)?doc$/;
 
 const noCommentsMessage =
@@ -45,6 +49,32 @@ const noCommentsMessage =
 
 const noUnsafeMessage =
   'Do not use `unsafe`: no `unsafe` blocks, functions, traits, impls or function pointer types, no `#[unsafe(...)]` attributes, no `extern` blocks (`foreign_mod_item`) and no `transmute` or `transmute_copy`. Keep code safe; declare FFI functions as safe `pub extern "C" fn` without `#[unsafe(...)]` and use safe function pointer types such as `extern "C" fn()`.';
+
+const parseErrorMessage =
+  "Rust files must parse without parser ERROR nodes; fix the syntax error reported by the Rust parser.";
+const symlinkMessageFor = (sourceRoot: string): string =>
+  `symbolic links are not allowed inside ${sourceRoot}/. Move the real file or directory into ${sourceRoot}/ and use a normal path.`;
+const parseRuleId = "rs-parse-error";
+const symlinkRuleId = "rs-symlink-in-src";
+
+interface ParseErrorRecord {
+  readonly file: string;
+  readonly line: number;
+  readonly startByte: number;
+  readonly endByte: number;
+}
+
+interface Analysis {
+  readonly files: string[];
+  readonly links: string[];
+  readonly counts: Counts;
+  readonly records: MatchRecord[];
+  readonly diagnostics: string[];
+  readonly parseErrors: ParseErrorRecord[];
+  readonly suppressionFiles: string[];
+}
+
+const analysisCache = new WeakMap<PackContext, Analysis | Error>();
 
 const noPanicMessage =
   "Do not panic or swallow fallible results in Rust: never call or reference `unwrap`, `expect`, `unwrap_unchecked`, `unwrap_err`, `expect_err` or `unwrap_err_unchecked` (including UFCS and `r#` names), never invoke `panic!`, `todo!`, `unimplemented!`, `unreachable!` or `dbg!` (including qualified and raw names), never leave an `Err(...)` match or `if let` arm with an empty or unit body, and never discard a call, macro or `await` with `let _ = ...;` or `_ = ...;`. Propagate errors with `?` or return them; assertions are allowed but their arguments are still audited.";
@@ -216,8 +246,23 @@ function parseStream(
 }
 
 function isRustUsableFile(root: string, path: string): boolean {
-  const info = lstatSync(join(root, path), { throwIfNoEntry: false });
-  return info !== undefined && info.isFile() && !info.isSymbolicLink();
+  const parts = path.split("/");
+  let current = "";
+  for (let index = 0; index < parts.length; index += 1) {
+    const part = parts[index] ?? "";
+    current = index === 0 ? part : `${current}/${part}`;
+    const info = lstatSync(join(root, current), { throwIfNoEntry: false });
+    if (info === undefined) {
+      return false;
+    }
+    if (index === parts.length - 1) {
+      return info.isFile() && !info.isSymbolicLink();
+    }
+    if (info.isSymbolicLink() || !info.isDirectory()) {
+      return false;
+    }
+  }
+  return false;
 }
 
 function collectRustFiles(ctx: PackContext): string[] {
@@ -271,6 +316,75 @@ function collectRustFiles(ctx: PackContext): string[] {
   return found.sort();
 }
 
+function walkSourceLinks(cwd: string, sourceRoot: string): string[] {
+  const links: string[] = [];
+  const root = join(cwd, sourceRoot);
+  const rootInfo = lstatSync(root, { throwIfNoEntry: false });
+  if (rootInfo === undefined) {
+    return links;
+  }
+  if (rootInfo.isSymbolicLink()) {
+    links.push(sourceRoot);
+    return links;
+  }
+  if (!rootInfo.isDirectory()) {
+    return links;
+  }
+  const visit = (relativeDir: string): void => {
+    for (const entry of readdirSync(join(cwd, relativeDir), {
+      withFileTypes: true,
+    })) {
+      const relative = `${relativeDir}/${entry.name}`;
+      const info = lstatSync(join(cwd, relative), { throwIfNoEntry: false });
+      if (info === undefined) {
+        continue;
+      }
+      if (info.isSymbolicLink()) {
+        links.push(relative);
+        continue;
+      }
+      if (!info.isDirectory()) {
+        continue;
+      }
+      if (entry.name === ".git" || entry.name === "node_modules") {
+        continue;
+      }
+      if (relative === "target") {
+        continue;
+      }
+      visit(relative);
+    }
+  };
+  visit(sourceRoot);
+  return links.sort();
+}
+
+function adoptionLinks(
+  cwd: string,
+  sourceRoot: string,
+  paths: readonly string[],
+): string[] {
+  const links: string[] = [];
+  const prefix = `${sourceRoot}/`;
+  for (const path of paths) {
+    if (path !== sourceRoot && !path.startsWith(prefix)) {
+      continue;
+    }
+    const info = lstatSync(join(cwd, path), { throwIfNoEntry: false });
+    if (info !== undefined && info.isSymbolicLink()) {
+      links.push(path);
+    }
+  }
+  return [...new Set(links)].sort();
+}
+
+function collectLinks(ctx: PackContext): string[] {
+  if (ctx.mode === "strict" || ctx.paths === null) {
+    return walkSourceLinks(ctx.root, ctx.sourceRoot);
+  }
+  return adoptionLinks(ctx.root, ctx.sourceRoot, ctx.paths);
+}
+
 function batch<T>(items: T[]): T[][] {
   const groups: T[][] = [];
   for (let index = 0; index < items.length; index += batchSize) {
@@ -287,6 +401,7 @@ function scanBatch(
   cwd: string,
   config: string,
   files: readonly string[],
+  hasParseErrors: boolean,
 ): ParsedEntry[] {
   const args = [
     "scan",
@@ -311,7 +426,7 @@ function scanBatch(
   parseStream(result.stdout, (entry) => {
     entries.push(entry);
   });
-  if (result.status === 1 && entries.length === 0) {
+  if (result.status === 1 && entries.length === 0 && !hasParseErrors) {
     throw new Error(
       `ast-grep reported errors but no violations: ${result.stderr.trim()}`,
     );
@@ -345,6 +460,72 @@ function commentBatch(cwd: string, files: readonly string[]): ParsedEntry[] {
   parseStream(result.stdout, (entry) => {
     entries.push(entry);
   });
+  return entries;
+}
+
+function boundaryBatch(cwd: string, files: readonly string[]): ParsedEntry[] {
+  const args = [
+    "run",
+    "--lang",
+    "rust",
+    "--kind",
+    boundaryKinds,
+    "--json=stream",
+    ...walkArgs,
+    ...fileArgs(files),
+  ];
+  const result = spawnSync("ast-grep", args, {
+    cwd,
+    encoding: "utf8",
+    maxBuffer: 1024 * 1024 * 1024,
+  });
+  if (result.error) {
+    throw new Error("could not run ast-grep", { cause: result.error });
+  }
+  if (result.status !== 0 && result.status !== 1) {
+    throw new Error(`ast-grep run failed: ${result.stderr.trim()}`);
+  }
+  const entries: ParsedEntry[] = [];
+  parseStream(result.stdout, (entry) => {
+    entries.push(entry);
+  });
+  return entries;
+}
+
+function parseErrorBatch(cwd: string, files: readonly string[]): ParsedEntry[] {
+  const args = [
+    "run",
+    "--lang",
+    "rust",
+    "--kind",
+    "ERROR",
+    "--json=stream",
+    ...walkArgs,
+    ...fileArgs(files),
+  ];
+  const result = spawnSync("ast-grep", args, {
+    cwd,
+    encoding: "utf8",
+    maxBuffer: 1024 * 1024 * 1024,
+  });
+  if (result.error) {
+    throw new Error("could not run ast-grep", { cause: result.error });
+  }
+  if (result.status !== 0 && result.status !== 1) {
+    throw new Error(`ast-grep run failed: ${result.stderr.trim()}`);
+  }
+  if (result.status === 1) {
+    return [];
+  }
+  const entries: ParsedEntry[] = [];
+  parseStream(result.stdout, (entry) => {
+    entries.push(entry);
+  });
+  if (entries.length === 0) {
+    throw new Error(
+      `ast-grep reported parse errors but no ERROR nodes: ${result.stderr.trim()}`,
+    );
+  }
   return entries;
 }
 
@@ -983,91 +1164,303 @@ function sortRecords(records: readonly MatchRecord[]): MatchRecord[] {
   });
 }
 
-export function scan(ctx: PackContext): ScanResult {
-  return withRuleConfig(ctx, (config) => {
-    const files = collectRustFiles(ctx);
-    if (files.length === 0) {
-      return { counts: new Map(), diagnostics: [] };
+function hasSuppressionAttribute(text: string): boolean {
+  const tokens = lexIdentifiers(text);
+  for (const token of tokens) {
+    const name = normalizedIdentifier(token.text);
+    if (name !== "allow" && name !== "expect") {
+      continue;
     }
-    const accumulator = createAccumulator();
-    for (const group of batch(files)) {
-      for (const entry of scanBatch(ctx.root, config, group)) {
-        if (entry.ruleId === null) {
-          throw new Error("unexpected ast-grep output: missing ruleId");
-        }
-        if (entry.ruleId === "rs-no-unsafe") {
-          const ranges = accumulator.unsafeRanges.get(entry.file) ?? [];
-          ranges.push(entry.range);
-          accumulator.unsafeRanges.set(entry.file, ranges);
-        }
-        if (entry.ruleId === "rs-no-comments") {
-          continue;
-        }
-        if (entry.severity !== null && entry.severity !== "error") {
-          continue;
-        }
-        if (entry.ruleId === panicRuleId || entry.ruleId === shadowRuleId) {
-          addMatchedRange(accumulator, entry.file, entry.ruleId, entry.range);
-        }
-        recordMatch(
-          accumulator,
-          entry.file,
-          entry.ruleId,
-          entry.range,
-          entry.message ?? entry.ruleId,
-        );
-      }
-      for (const entry of commentBatch(ctx.root, group)) {
-        const isComment =
-          entry.text.startsWith("//") || entry.text.startsWith("/*");
-        if (isComment) {
-          recordMatch(
-            accumulator,
-            entry.file,
-            "rs-no-comments",
-            entry.range,
-            noCommentsMessage,
-          );
-          continue;
-        }
-        for (const token of lexIdentifiers(entry.text)) {
-          if (!docIdentifierPattern.test(token.text)) {
+    const next = nextNonWhitespace(text, token.end);
+    if (text[next] === "(") {
+      return true;
+    }
+  }
+  return false;
+}
+
+function cloneCounts(counts: Counts): Counts {
+  const copy: Counts = new Map();
+  for (const [file, rules] of counts) {
+    copy.set(file, new Map(rules));
+  }
+  return copy;
+}
+
+function formatRecord(record: MatchRecord): string {
+  return `${record.file}:${record.line + 1}: ${record.ruleId}: ${record.message}`;
+}
+
+function parseErrorDiagnostic(record: ParseErrorRecord): string {
+  return `${record.file}:${record.line + 1}: ${parseRuleId}: ${parseErrorMessage}`;
+}
+
+function ensureNoParseErrors(analysis: Analysis): void {
+  if (analysis.parseErrors.length === 0) {
+    return;
+  }
+  const files = [...new Set(analysis.parseErrors.map((error) => error.file))];
+  const parts: string[] = [];
+  for (const file of files) {
+    const errors = analysis.parseErrors.filter((error) => error.file === file);
+    for (const error of errors) {
+      parts.push(parseErrorDiagnostic(error));
+    }
+    const recognized = analysis.records
+      .filter((record) => record.file === file)
+      .map(formatRecord);
+    if (recognized.length > 0) {
+      parts.push(
+        `recognized diagnostics in ${file}: ${recognized.join(" | ")}`,
+      );
+    }
+  }
+  throw new Error(
+    `Rust parse error (${parseRuleId}) in examined files: ${parts.join("\n")}`,
+  );
+}
+
+function analyze(ctx: PackContext): Analysis {
+  const manifest: RustManifest = readManifest(ctx.root);
+  const files = collectRustFiles(ctx);
+  const links = collectLinks(ctx);
+  const accumulator = createAccumulator();
+  const suppressionFiles = new Set<string>();
+  const parseErrors: ParseErrorRecord[] = [];
+  const parseSeen = new Set<string>();
+  const syntaxEntries: SyntaxEntry[] = [];
+  const linkMessage = symlinkMessageFor(ctx.sourceRoot);
+  for (const link of links) {
+    recordMatch(
+      accumulator,
+      link,
+      symlinkRuleId,
+      { line: 0, startByte: 0, endByte: 0 },
+      linkMessage,
+    );
+  }
+  if (files.length > 0) {
+    withRuleConfig(ctx, (config) => {
+      for (const group of batch(files)) {
+        const errorEntries = parseErrorBatch(ctx.root, group);
+        for (const entry of errorEntries) {
+          const key = `${entry.file}\0${entry.range.startByte}\0${entry.range.endByte}`;
+          if (parseSeen.has(key)) {
             continue;
           }
-          const startByte =
-            entry.range.startByte +
-            Buffer.byteLength(entry.text.slice(0, token.start), "utf8");
-          const endByte =
-            startByte +
-            Buffer.byteLength(entry.text.slice(token.start, token.end), "utf8");
+          parseSeen.add(key);
+          parseErrors.push({
+            file: entry.file,
+            line: entry.range.line,
+            startByte: entry.range.startByte,
+            endByte: entry.range.endByte,
+          });
+        }
+        const hasParseErrors = errorEntries.length > 0;
+        for (const entry of scanBatch(
+          ctx.root,
+          config,
+          group,
+          hasParseErrors,
+        )) {
+          if (entry.ruleId === null) {
+            throw new Error("unexpected ast-grep output: missing ruleId");
+          }
+          if (entry.ruleId === "rs-no-unsafe") {
+            const ranges = accumulator.unsafeRanges.get(entry.file) ?? [];
+            ranges.push(entry.range);
+            accumulator.unsafeRanges.set(entry.file, ranges);
+          }
+          if (entry.ruleId === "rs-no-comments") {
+            continue;
+          }
+          if (entry.severity !== null && entry.severity !== "error") {
+            continue;
+          }
+          if (entry.ruleId === panicRuleId || entry.ruleId === shadowRuleId) {
+            addMatchedRange(accumulator, entry.file, entry.ruleId, entry.range);
+          }
           recordMatch(
             accumulator,
             entry.file,
-            "rs-no-comments",
-            {
-              line: entry.range.line + lineOf(entry.text, token.start),
-              startByte,
-              endByte,
-            },
-            noCommentsMessage,
+            entry.ruleId,
+            entry.range,
+            entry.message ?? entry.ruleId,
           );
         }
+        for (const entry of commentBatch(ctx.root, group)) {
+          const isComment =
+            entry.text.startsWith("//") || entry.text.startsWith("/*");
+          if (isComment) {
+            if (entry.text.includes("ast-grep-ignore")) {
+              suppressionFiles.add(entry.file);
+            }
+            recordMatch(
+              accumulator,
+              entry.file,
+              "rs-no-comments",
+              entry.range,
+              noCommentsMessage,
+            );
+            continue;
+          }
+          syntaxEntries.push({
+            file: entry.file,
+            text: entry.text,
+            line: entry.range.line,
+            startByte: entry.range.startByte,
+            endByte: entry.range.endByte,
+            category: "attribute",
+          });
+          if (hasSuppressionAttribute(entry.text)) {
+            suppressionFiles.add(entry.file);
+          }
+          for (const token of lexIdentifiers(entry.text)) {
+            if (!docIdentifierPattern.test(token.text)) {
+              continue;
+            }
+            const startByte =
+              entry.range.startByte +
+              Buffer.byteLength(entry.text.slice(0, token.start), "utf8");
+            const endByte =
+              startByte +
+              Buffer.byteLength(
+                entry.text.slice(token.start, token.end),
+                "utf8",
+              );
+            recordMatch(
+              accumulator,
+              entry.file,
+              "rs-no-comments",
+              {
+                line: entry.range.line + lineOf(entry.text, token.start),
+                startByte,
+                endByte,
+              },
+              noCommentsMessage,
+            );
+          }
+        }
+        for (const entry of boundaryBatch(ctx.root, group)) {
+          syntaxEntries.push({
+            file: entry.file,
+            text: entry.text,
+            line: entry.range.line,
+            startByte: entry.range.startByte,
+            endByte: entry.range.endByte,
+            category: "syntax",
+          });
+        }
       }
-    }
+    });
     addUnsafeTokenMatches(ctx.root, files, accumulator);
     addPanicTokenMatches(ctx.root, files, accumulator);
     addShadowTokenMatches(ctx.root, files, accumulator);
-    const records = sortRecords(accumulator.records);
-    return {
-      counts: accumulator.counts,
-      diagnostics: records.map(
-        (record) =>
-          `${record.file}:${record.line + 1}: ${record.ruleId}: ${record.message}`,
-      ),
-    };
+    const boundaryMatches = scanBoundary(
+      ctx,
+      files,
+      syntaxEntries,
+      manifest.cratePrefixes,
+    );
+    for (const match of boundaryMatches) {
+      recordMatch(
+        accumulator,
+        match.file,
+        match.ruleId,
+        {
+          line: match.line,
+          startByte: match.startByte,
+          endByte: match.endByte,
+        },
+        match.message,
+      );
+    }
+  }
+  parseErrors.sort((left, right) => {
+    if (left.file !== right.file) {
+      return left.file < right.file ? -1 : 1;
+    }
+    if (left.line !== right.line) {
+      return left.line - right.line;
+    }
+    if (left.startByte !== right.startByte) {
+      return left.startByte - right.startByte;
+    }
+    return left.endByte - right.endByte;
   });
+  const records = sortRecords(accumulator.records);
+  return {
+    files,
+    links,
+    counts: accumulator.counts,
+    records,
+    diagnostics: records.map(formatRecord),
+    parseErrors,
+    suppressionFiles: [...suppressionFiles].sort(),
+  };
 }
 
-export function suppressions(): string[] {
-  return [];
+function getAnalysis(ctx: PackContext): Analysis {
+  const cached = analysisCache.get(ctx);
+  if (cached instanceof Error) {
+    throw cached;
+  }
+  if (cached !== undefined) {
+    return cached;
+  }
+  try {
+    const analysis = analyze(ctx);
+    analysisCache.set(ctx, analysis);
+    return analysis;
+  } catch (error) {
+    if (error instanceof Error) {
+      analysisCache.set(ctx, error);
+    }
+    throw error;
+  }
+}
+
+export function scan(ctx: PackContext): ScanResult {
+  const analysis = getAnalysis(ctx);
+  if (ctx.mode === "adoption") {
+    ensureNoParseErrors(analysis);
+    return {
+      counts: cloneCounts(analysis.counts),
+      diagnostics: analysis.diagnostics,
+      uncheckedFiles: analysis.links,
+    };
+  }
+  const counts = cloneCounts(analysis.counts);
+  const parseRecords: MatchRecord[] = analysis.parseErrors.map((error) => ({
+    file: error.file,
+    ruleId: parseRuleId,
+    startByte: error.startByte,
+    endByte: error.endByte,
+    line: error.line,
+    message: parseErrorMessage,
+  }));
+  for (const error of analysis.parseErrors) {
+    add(counts, error.file, parseRuleId);
+  }
+  if (parseRecords.length === 0) {
+    return {
+      counts,
+      diagnostics: analysis.diagnostics,
+      uncheckedFiles: analysis.links,
+    };
+  }
+  const records = sortRecords([...analysis.records, ...parseRecords]);
+  return {
+    counts,
+    diagnostics: records.map(formatRecord),
+    uncheckedFiles: analysis.links,
+  };
+}
+
+export function suppressions(ctx: PackContext): string[] {
+  const analysis = getAnalysis(ctx);
+  if (ctx.mode === "adoption") {
+    ensureNoParseErrors(analysis);
+  }
+  return [...analysis.suppressionFiles];
 }

@@ -22,7 +22,7 @@ const pack: LanguagePack = {
   id: "rust",
   extensions,
   scan: (ctx) => scanAstgrep(ctx),
-  suppressions: () => findSuppressions(),
+  suppressions: (ctx) => findSuppressions(ctx),
   ruleIds: () => ruleIds,
 };
 
