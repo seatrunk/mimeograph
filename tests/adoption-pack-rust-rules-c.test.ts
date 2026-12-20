@@ -104,6 +104,7 @@ const invalidCargoManifests: Record<string, string | null> = {
   nonStringPackageName: "[package]\nname = 123\n",
   metadataOnlyName: '[package.metadata]\nname = "x"\n',
   emptyLibName: '[package]\nname = "app"\n[lib]\nname = ""\n',
+  inlineEmptyLibName: 'package = { name = "app" }\nlib = { name = "" }\n',
   duplicatePackageName: '[package]\nname = "app"\nname = "other"\n',
 };
 
@@ -135,6 +136,8 @@ describe.concurrent(
         '[package]\nname = "app"\ndescription = "[workspace]\\n[workspace.members]"\n',
         '[package]\nname = "app"\n[package.metadata]\nname = "metadata-name"\n',
         '[package]\nname = "app"\n[lib]\nname = "aliaslib"\n',
+        '[package]\nname = "app"\ndescription = """foo\\\\"""\n',
+        '[package]\nname = "app"\ndescription = """foo\\"bar"""\n',
       ];
       withTree({ "src/clean.rs": "pub fn clean() {}\n" }, {}, (dir) => {
         for (const manifest of validManifests) {
@@ -149,6 +152,30 @@ describe.concurrent(
           }
         }
       });
+    });
+
+    test("recognizes inline package and lib tables in Cargo.toml", () => {
+      withTree(
+        {
+          "Cargo.toml":
+            'package = { name = "app" }\nlib = { name = "aliaslib" }\n',
+          "src/features/example_b/mod.rs": "pub fn f() {}\n",
+          "src/features/case_aliaslib/mod.rs":
+            "use aliaslib::features::example_b::core::format_greeting;\n",
+        },
+        {},
+        (dir) => {
+          for (const mode of ["strict", "adoption"] as const) {
+            const result = scanRepo(dir, mode);
+            expect(
+              result.counts
+                .get("src/features/case_aliaslib/mod.rs")
+                ?.get(boundaryRule),
+            ).toBe(1);
+            expect(result.counts.size).toBe(1);
+          }
+        },
+      );
     });
 
     test("manifest errors exit 2 through the CLI without creating or changing the baseline", () =>
@@ -431,14 +458,17 @@ describe.concurrent("rust feature boundaries", { timeout: 120_000 }, () => {
 
   test.each(["directory", "flat"] as const)(
     "reports every negative %s boundary case with exact counts",
-    (layout) =>
-      withTree(
+    (layout) => {
+      const caseModPath = (name: string) =>
+        layout === "flat"
+          ? `src/features/${name}.rs`
+          : `src/features/${name}/mod.rs`;
+      return withTree(
         {
           ...boundaryLayout(layout),
-          "src/features/case_pub/mod.rs": "pub mod core;\n",
-          "src/features/case_pubcrate/mod.rs": "pub(crate) mod core;\n",
-          "src/features/case_inline/mod.rs":
-            "mod core {\n    pub fn f() {}\n}\n",
+          [caseModPath("case_pub")]: "pub mod core;\n",
+          [caseModPath("case_pubcrate")]: "pub(crate) mod core;\n",
+          [caseModPath("case_inline")]: "mod core {\n    pub fn f() {}\n}\n",
           "src/features/case_path/mod.rs":
             '#[path = "../example_b/core.rs"]\nmod cheat;\n',
           "src/features/case_cfg_path/mod.rs":
@@ -477,9 +507,9 @@ describe.concurrent("rust feature boundaries", { timeout: 120_000 }, () => {
         {},
         (dir) => {
           const expected: Record<string, string[]> = {
-            "src/features/case_pub/mod.rs": [],
-            "src/features/case_pubcrate/mod.rs": [],
-            "src/features/case_inline/mod.rs": [],
+            [caseModPath("case_pub")]: [],
+            [caseModPath("case_pubcrate")]: [],
+            [caseModPath("case_inline")]: [],
             "src/features/case_path/mod.rs": [],
             "src/features/case_cfg_path/mod.rs": [],
             "src/features/case_include/mod.rs": [],
@@ -538,7 +568,8 @@ describe.concurrent("rust feature boundaries", { timeout: 120_000 }, () => {
             }
           }
         },
-      ),
+      );
+    },
   );
 
   test.each(["directory", "flat"] as const)(
@@ -587,6 +618,31 @@ describe.concurrent("rust feature boundaries", { timeout: 120_000 }, () => {
         if (layout === "flat") {
           expect(result.counts.get("src/shared.rs")?.get(boundaryRule)).toBe(1);
         }
+      });
+    },
+  );
+
+  test.each(["directory", "flat"] as const)(
+    "ignores pub use inside inner blocks when collecting feature exports in the %s layout",
+    (layout) => {
+      const files = boundaryLayout(layout);
+      const exampleBRoot =
+        layout === "flat"
+          ? "src/features/example_b.rs"
+          : "src/features/example_b/mod.rs";
+      const leaker =
+        layout === "flat"
+          ? "src/features/case_leak.rs"
+          : "src/features/case_leak/mod.rs";
+      files[exampleBRoot] = (files[exampleBRoot] ?? "").replace(
+        "    fn works() {}",
+        "    fn works() {}\n    pub use crate::features::example_b::core::format_greeting as leaked;",
+      );
+      files[leaker] = "use crate::features::example_b::leaked;\n";
+      withTree(files, {}, (dir) => {
+        const result = scanRepo(dir, "strict");
+        expect(result.counts.get(leaker)?.get(boundaryRule)).toBe(1);
+        expect(result.counts.size).toBe(1);
       });
     },
   );

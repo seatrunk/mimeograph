@@ -1152,6 +1152,11 @@ export function scanBoundary(
         feature.exports.set(declaration.name, declaration.kind);
       }
       for (const useEntry of syntax.uses) {
+        if (
+          braceDepthAt(content, byteToIndex(content, useEntry.startByte)) !== 0
+        ) {
+          continue;
+        }
         const parsed = parseUseText(useEntry.text);
         if (!parsed.exported) {
           continue;

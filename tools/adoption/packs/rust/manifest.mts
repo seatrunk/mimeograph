@@ -12,9 +12,15 @@ interface ParserState {
   index: number;
 }
 
+interface InlineEntry {
+  readonly path: readonly string[];
+  readonly value: ValueToken;
+}
+
 interface ValueToken {
   readonly kind: "string" | "other";
   readonly value: string;
+  readonly entries?: readonly InlineEntry[];
 }
 
 interface ManifestValues {
@@ -161,11 +167,7 @@ function parseBasicString(parser: ParserState, multiline: boolean): string {
   }
   let output = "";
   while (parser.index < parser.text.length) {
-    if (
-      multiline &&
-      parser.text.startsWith('"""', parser.index) &&
-      parser.text[parser.index - 1] !== "\\"
-    ) {
+    if (multiline && parser.text.startsWith('"""', parser.index)) {
       parser.index += 3;
       return output;
     }
@@ -309,6 +311,7 @@ function parseValue(parser: ParserState): ValueToken {
   }
   if (char === "{") {
     parser.index += 1;
+    const entries: InlineEntry[] = [];
     while (true) {
       skipInlineSpace(parser);
       if (parser.index >= parser.text.length) {
@@ -316,15 +319,16 @@ function parseValue(parser: ParserState): ValueToken {
       }
       if (parser.text[parser.index] === "}") {
         parser.index += 1;
-        return { kind: "other", value: "" };
+        return { kind: "other", value: "", entries };
       }
-      parseKeyPath(parser);
+      const path = parseKeyPath(parser);
       skipInlineSpace(parser);
       if (parser.text[parser.index] !== "=") {
         throw invalidSyntax(parser, "expected = in inline table");
       }
       parser.index += 1;
-      parseValue(parser);
+      const value = parseValue(parser);
+      entries.push({ path, value });
       skipInlineSpace(parser);
       const separator = parser.text[parser.index];
       if (separator === ",") {
@@ -333,7 +337,7 @@ function parseValue(parser: ParserState): ValueToken {
       }
       if (separator === "}") {
         parser.index += 1;
-        return { kind: "other", value: "" };
+        return { kind: "other", value: "", entries };
       }
       throw invalidSyntax(parser, "expected , or } in inline table");
     }
@@ -429,6 +433,52 @@ function setRelevantValue(
   }
 }
 
+function recordRelevantValues(
+  values: ManifestValues,
+  seen: Set<string>,
+  fullPath: readonly string[],
+  value: ValueToken,
+  parser: ParserState,
+): void {
+  if (isWorkspacePath(fullPath)) {
+    rejectWorkspace(parser);
+  }
+  if (
+    fullPath.length === 2 &&
+    fullPath[0] === "package" &&
+    fullPath[1] === "name"
+  ) {
+    setRelevantValue(
+      values,
+      seen,
+      "packageName",
+      "package.name",
+      value,
+      parser,
+    );
+    return;
+  }
+  if (
+    fullPath.length === 2 &&
+    fullPath[0] === "lib" &&
+    fullPath[1] === "name"
+  ) {
+    setRelevantValue(values, seen, "libName", "lib.name", value, parser);
+    return;
+  }
+  if (value.entries !== undefined) {
+    for (const entry of value.entries) {
+      recordRelevantValues(
+        values,
+        seen,
+        fullPath.concat(entry.path),
+        entry.value,
+        parser,
+      );
+    }
+  }
+}
+
 function parseDocument(text: string): ManifestValues {
   const parser: ParserState = { text, index: 0 };
   if (parser.text.startsWith("\uFEFF")) {
@@ -455,31 +505,7 @@ function parseDocument(text: string): ManifestValues {
     const value = parseValue(parser);
     consumeNewline(parser);
     const fullPath = currentTable.concat(keyPath);
-    if (isWorkspacePath(fullPath)) {
-      rejectWorkspace(parser);
-    }
-    if (
-      fullPath.length === 2 &&
-      fullPath[0] === "package" &&
-      fullPath[1] === "name"
-    ) {
-      setRelevantValue(
-        values,
-        seen,
-        "packageName",
-        "package.name",
-        value,
-        parser,
-      );
-      continue;
-    }
-    if (
-      fullPath.length === 2 &&
-      fullPath[0] === "lib" &&
-      fullPath[1] === "name"
-    ) {
-      setRelevantValue(values, seen, "libName", "lib.name", value, parser);
-    }
+    recordRelevantValues(values, seen, fullPath, value, parser);
   }
   return values;
 }
