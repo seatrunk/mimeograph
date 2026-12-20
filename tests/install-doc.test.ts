@@ -297,13 +297,13 @@ describe("INSTALL.md path B Python", () => {
     expect(body).toContain("pnpm install");
   });
 
-  test("B4 asks for .gitignore before installing on a Python repository", () => {
+  test("B4 asks for .gitignore before installing on a Python or Go repository", () => {
     const b4 = section("Step B4.");
     expect(b4).toContain(
       "ask the human whether you may create `$TARGET/.gitignore` or add `node_modules/` to the existing one",
     );
     expect(b4).toContain(
-      "`.gitignore` (if created or edited on a Python repository)",
+      "`.gitignore` (if created or edited on a Python or Go repository)",
     );
     const b7 = section("Step B7.");
     expect(b7).toContain(".gitignore (if created or edited)");
