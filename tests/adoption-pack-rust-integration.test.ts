@@ -65,19 +65,6 @@ function runCli(
   };
 }
 
-function expectBrokenReport(text: string): void {
-  expect(text).toContain("src/broken.rs:1: rs-parse-error: ");
-  expect(text).toContain(parseReason);
-  expect(text).toContain("src/allow_broken.rs:1: rs-parse-error: ");
-  expect(text).toContain("recognized diagnostics in src/allow_broken.rs:");
-  expect(text).toContain("src/allow_broken.rs:1: rs-no-suppression-attr: ");
-}
-
-const brokenFiles: Record<string, string> = {
-  "src/broken.rs": "fn broken() {\n",
-  "src/allow_broken.rs": "#[allow(dead_code)] fn broken() {\n",
-};
-
 const suppressionFiles: Record<string, string> = {
   "src/ignore.rs": "// ast-grep-ignore\npub fn ignore() {}\n",
   "src/allow.rs": "#[allow(dead_code)]\npub fn allow() {}\n",
@@ -286,29 +273,6 @@ describe.concurrent(
         expect(result.text).toContain(
           "src/allow_broken.rs: suppression is prohibited",
         );
-      }));
-
-    test("parse errors exit 2 in adoption mode without creating or changing the baseline", () =>
-      withRepo(legacyRust, (repo) => {
-        repo.write(brokenFiles);
-        for (const command of ["init", "update"] as const) {
-          const result = runCli(repo, command);
-          expect(result.status).toBe(2);
-          expectBrokenReport(result.text);
-          expect(repo.exists(baselineFile)).toBe(false);
-        }
-        adopted(repo);
-        repo.write(brokenFiles);
-        repo.commit("add broken files");
-        const before = repo.read(baselineFile);
-        expect(repo.git("show", `main:${baselineFile}`)).toBe(before);
-        for (const command of ["init", "update", "scan"] as const) {
-          const result = runCli(repo, command);
-          expect(result.status).toBe(2);
-          expectBrokenReport(result.text);
-          expect(repo.read(baselineFile)).toBe(before);
-        }
-        expect(repo.git("status", "--porcelain")).toBe("");
       }));
 
     test("each parse-error fixture alone exits 2 in adoption mode with and without a baseline", () =>
