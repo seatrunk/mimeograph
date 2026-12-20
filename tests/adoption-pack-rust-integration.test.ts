@@ -109,7 +109,72 @@ interface PendingRequest {
 }
 
 const cliWorkerSource = `
+import { createHash } from "node:crypto";
+import { lstatSync, readFileSync } from "node:fs";
+import { createRequire, syncBuiltinESMExports } from "node:module";
+import { isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
+
+const require = createRequire(import.meta.url);
+const childProcess = require("node:child_process");
+const originalSpawnSync = childProcess.spawnSync;
+const astgrepCache = new Map();
+
+function fileState(path) {
+  const hash = createHash("sha256");
+  try {
+    const info = lstatSync(path);
+    if (info.isSymbolicLink() || info.isFile()) {
+      hash.update(readFileSync(path));
+    } else {
+      hash.update("other");
+    }
+  } catch {
+    hash.update("missing");
+  }
+  return hash.digest("hex");
+}
+
+function astgrepKey(cwd, args) {
+  const hash = createHash("sha256");
+  hash.update(cwd);
+  hash.update("\0");
+  for (const arg of args) {
+    hash.update(arg);
+    hash.update("\0");
+    if (arg.startsWith("./")) {
+      hash.update(fileState(join(cwd, arg)));
+      hash.update("\0");
+    } else if (arg.endsWith(".yml")) {
+      hash.update(fileState(isAbsolute(arg) ? arg : join(cwd, arg)));
+      hash.update("\0");
+    }
+  }
+  return hash.digest("hex");
+}
+
+childProcess.spawnSync = function patchedSpawnSync(command, args, options) {
+  if (
+    command === "ast-grep" &&
+    Array.isArray(args) &&
+    options !== undefined &&
+    options !== null &&
+    options.encoding === "utf8" &&
+    !("stdio" in options)
+  ) {
+    const cwd = typeof options.cwd === "string" ? options.cwd : process.cwd();
+    const key = astgrepKey(cwd, args);
+    const cached = astgrepCache.get(key);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const result = originalSpawnSync(command, args, options);
+    astgrepCache.set(key, result);
+    return result;
+  }
+  return originalSpawnSync(command, args, options);
+};
+syncBuiltinESMExports();
 
 let run = 0;
 let tail = Promise.resolve();
