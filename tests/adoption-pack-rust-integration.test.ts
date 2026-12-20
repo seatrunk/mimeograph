@@ -140,7 +140,7 @@ async function handle(message) {
       process.env[key] = value;
     }
     process.chdir(message.cwd);
-    delete process.exitCode;
+    process.exitCode = 0;
     run += 1;
     await import(pathToFileURL(message.cliPath).href + "?run=" + run);
     const code = process.exitCode;
@@ -166,11 +166,7 @@ async function handle(message) {
       process.env[key] = value;
     }
     process.argv = savedArgv;
-    if (savedExitCode === undefined) {
-      delete process.exitCode;
-    } else {
-      process.exitCode = savedExitCode;
-    }
+    process.exitCode = savedExitCode === undefined ? 0 : savedExitCode;
   }
 }
 
