@@ -79,12 +79,16 @@ describe("Rust documentation", () => {
     expect(line).toContain("Path E");
   });
 
-  test("adoption docs list the rust pack and all nine rules", () => {
+  test("adoption docs and config cover the rust pack and rules", () => {
     const adoption = read("docs/adoption.md");
+    const config = read("rules/rust/sgconfig.yml");
     expect(adoption).toContain("The `rust` pack covers `.rs` files");
     expect(adoption).toContain("rules/rust/sgconfig.yml");
     for (const ruleId of rustRuleIds) {
       expect(adoption).toContain(`| \`${ruleId}\``);
+    }
+    for (const ruleId of rustRuleIds.slice(0, 6)) {
+      expect(config).toContain(`- ${ruleId}.yml`);
     }
   });
 
