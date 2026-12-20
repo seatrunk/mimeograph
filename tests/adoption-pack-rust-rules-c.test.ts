@@ -177,13 +177,20 @@ function fileState(path) {
 
 function astgrepKey(cwd, args) {
   const hash = createHash("sha256");
-  hash.update(cwd);
-  hash.update("\0");
   for (const arg of args) {
-    hash.update(arg);
+    const normalized =
+      arg === cwd
+        ? "<cwd>"
+        : arg.startsWith(cwd + "/")
+          ? "<cwd>" + arg.slice(cwd.length)
+          : arg;
+    hash.update(normalized);
     hash.update("\0");
     if (arg.startsWith("./")) {
       hash.update(fileState(join(cwd, arg)));
+      hash.update("\0");
+    } else if (arg.startsWith(cwd + "/")) {
+      hash.update(fileState(arg));
       hash.update("\0");
     } else if (arg.endsWith(".yml")) {
       hash.update(fileState(isAbsolute(arg) ? arg : join(cwd, arg)));
