@@ -66,9 +66,21 @@ function tomlEntryLines(section: string): string[] {
 }
 
 function rustFiles(directory: string): string[] {
-  return readdirSync(directory, { recursive: true })
-    .filter((entry) => entry.endsWith(".rs"))
-    .sort();
+  const found: string[] = [];
+  const visit = (relative: string): void => {
+    const current = relative === "" ? directory : join(directory, relative);
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      const relativePath =
+        relative === "" ? entry.name : `${relative}/${entry.name}`;
+      if (entry.isDirectory()) {
+        visit(relativePath);
+      } else if (entry.isFile() && entry.name.endsWith(".rs")) {
+        found.push(relativePath);
+      }
+    }
+  };
+  visit("");
+  return found.sort();
 }
 
 const violations: Record<string, { path: string; content: string }> = {
