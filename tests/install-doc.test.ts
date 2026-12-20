@@ -175,7 +175,7 @@ function rustPackage(astTest: string): PackageManifest {
   return {
     ...pkg,
     scripts: {
-      ...(pkg.scripts ?? {}),
+      ...pkg.scripts,
       "ast:test": astTest,
     },
   };
