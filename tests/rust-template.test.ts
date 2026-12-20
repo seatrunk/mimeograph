@@ -196,27 +196,24 @@ describe.concurrent(
   "rust template adoption ratchet",
   { timeout: 60_000 },
   () => {
-    test(
-      "clean assembled template passes pnpm ast with empty stderr",
-      async () => {
-        await withTemplate({}, async (dir) => {
-          const result = await runAst(dir);
-          expect(result.status).toBe(0);
-          expect(result.stderr).toBe("");
-        });
-        expect(rustFiles(join(root, "templates/rust"))).toEqual([
-          "src/features/example_a/mod.rs",
-          "src/features/example_b/core.rs",
-          "src/features/example_b/mod.rs",
-          "src/features/mod.rs",
-          "src/lib.rs",
-          "src/main.rs",
-          "src/shared/mod.rs",
-          "src/shared/text.rs",
-          "tests/app.rs",
-        ]);
-      },
-    );
+    test("clean assembled template passes pnpm ast with empty stderr", async () => {
+      await withTemplate({}, async (dir) => {
+        const result = await runAst(dir);
+        expect(result.status).toBe(0);
+        expect(result.stderr).toBe("");
+      });
+      expect(rustFiles(join(root, "templates/rust"))).toEqual([
+        "src/features/example_a/mod.rs",
+        "src/features/example_b/core.rs",
+        "src/features/example_b/mod.rs",
+        "src/features/mod.rs",
+        "src/lib.rs",
+        "src/main.rs",
+        "src/shared/mod.rs",
+        "src/shared/text.rs",
+        "tests/app.rs",
+      ]);
+    });
 
     test.each(fileRuleIds)(
       "violation of %s fails pnpm ast once",
@@ -249,137 +246,125 @@ describe.concurrent(
       });
     });
 
-    test(
-      "two occurrences of the same rule on one line produce two diagnostics",
-      async () => {
-        const path = "src/shared/probe.rs";
-        await withTemplate(
-          {
-            files: {
-              [path]:
-                "fn p(){let a=Some(1).unwrap();let b=Some(2).unwrap();}\n",
-            },
+    test("two occurrences of the same rule on one line produce two diagnostics", async () => {
+      const path = "src/shared/probe.rs";
+      await withTemplate(
+        {
+          files: {
+            [path]:
+              "fn p(){let a=Some(1).unwrap();let b=Some(2).unwrap();}\n",
           },
-          async (dir) => {
-            const result = await runAst(dir);
-            expect(result.status).toBe(1);
-            const diagnostics = diagnosticsFor(result.stderr, path);
-            expect(diagnostics).toHaveLength(2);
-            for (const diagnostic of diagnostics) {
-              expect(diagnostic).toContain("rs-no-panic-or-swallowed-err:");
-            }
-          },
-        );
-      },
-    );
-
-    test(
-      "suppression attribute fails pnpm ast with the injected file",
-      async () => {
-        const path = "src/shared/probe.rs";
-        const content = "#[allow(dead_code)]\npub fn probe() {}\n";
-        await withTemplate({ files: { [path]: content } }, async (dir) => {
+        },
+        async (dir) => {
           const result = await runAst(dir);
           expect(result.status).toBe(1);
           const diagnostics = diagnosticsFor(result.stderr, path);
-          expect(diagnostics).toHaveLength(1);
-          expect(diagnostics[0] ?? "").toContain("suppression is prohibited");
-        });
-      },
-    );
+          expect(diagnostics).toHaveLength(2);
+          for (const diagnostic of diagnostics) {
+            expect(diagnostic).toContain("rs-no-panic-or-swallowed-err:");
+          }
+        },
+      );
+    });
 
-    test(
-      "ast-grep-ignore comment fails pnpm ast with the injected file",
-      async () => {
-        const path = "src/shared/probe.rs";
-        const content = "// ast-grep-ignore\npub fn probe() {}\n";
-        await withTemplate({ files: { [path]: content } }, async (dir) => {
-          const result = await runAst(dir);
-          expect(result.status).toBe(1);
-          const diagnostics = diagnosticsFor(result.stderr, path);
-          expect(diagnostics).toHaveLength(1);
-          expect(diagnostics[0] ?? "").toContain("suppression is prohibited");
-        });
-      },
-    );
+    test("suppression attribute fails pnpm ast with the injected file", async () => {
+      const path = "src/shared/probe.rs";
+      const content = "#[allow(dead_code)]\npub fn probe() {}\n";
+      await withTemplate({ files: { [path]: content } }, async (dir) => {
+        const result = await runAst(dir);
+        expect(result.status).toBe(1);
+        const diagnostics = diagnosticsFor(result.stderr, path);
+        expect(diagnostics).toHaveLength(1);
+        expect(diagnostics[0] ?? "").toContain("suppression is prohibited");
+      });
+    });
 
-    test(
-      "Cargo.toml declares package, zero dependencies and strict Rust lints",
-      () => {
-        const cargo = readFileSync(
-          join(root, "templates/rust/Cargo.toml"),
-          "utf8",
-        );
-        const pkg = tomlSection(cargo, "package");
-        expect(tomlValue(pkg, "name")).toBe('"app"');
-        expect(tomlValue(pkg, "version")).toBe('"0.1.0"');
-        expect(tomlValue(pkg, "edition")).toBe('"2024"');
-        expect(tomlValue(pkg, "rust-version")).toBe('"1.99.1"');
-        const dependencies = tomlSection(cargo, "dependencies");
-        const devDependencies = tomlSection(cargo, "dev-dependencies");
-        expect(tomlEntryLines(dependencies)).toEqual([]);
-        expect(tomlEntryLines(devDependencies)).toEqual([]);
-        const rust = tomlSection(cargo, "lints.rust");
-        expect(tomlValue(rust, "unsafe_code")).toBe('"forbid"');
-        expect(tomlValue(rust, "warnings")).toBe('"deny"');
-        const clippy = tomlSection(cargo, "lints.clippy");
-        for (const group of ["all", "pedantic"]) {
-          const value = tomlValue(clippy, group) ?? "";
-          expect(value).toMatch(/\blevel\s*=\s*"deny"/);
-          expect(value).toMatch(/\bpriority\s*=\s*-1/);
+    test("ast-grep-ignore comment fails pnpm ast with the injected file", async () => {
+      const path = "src/shared/probe.rs";
+      const content = "// ast-grep-ignore\npub fn probe() {}\n";
+      await withTemplate({ files: { [path]: content } }, async (dir) => {
+        const result = await runAst(dir);
+        expect(result.status).toBe(1);
+        const diagnostics = diagnosticsFor(result.stderr, path);
+        expect(diagnostics).toHaveLength(1);
+        expect(diagnostics[0] ?? "").toContain("suppression is prohibited");
+      });
+    });
+
+    test("Cargo.toml declares package, zero dependencies and strict Rust lints", () => {
+      const cargo = readFileSync(
+        join(root, "templates/rust/Cargo.toml"),
+        "utf8",
+      );
+      const pkg = tomlSection(cargo, "package");
+      expect(tomlValue(pkg, "name")).toBe('"app"');
+      expect(tomlValue(pkg, "version")).toBe('"0.1.0"');
+      expect(tomlValue(pkg, "edition")).toBe('"2024"');
+      expect(tomlValue(pkg, "rust-version")).toBe('"1.99.1"');
+      const dependencies = tomlSection(cargo, "dependencies");
+      const devDependencies = tomlSection(cargo, "dev-dependencies");
+      expect(tomlEntryLines(dependencies)).toEqual([]);
+      expect(tomlEntryLines(devDependencies)).toEqual([]);
+      const rust = tomlSection(cargo, "lints.rust");
+      expect(tomlValue(rust, "unsafe_code")).toBe('"forbid"');
+      expect(tomlValue(rust, "warnings")).toBe('"deny"');
+      const clippy = tomlSection(cargo, "lints.clippy");
+      for (const group of ["all", "pedantic"]) {
+        const value = tomlValue(clippy, group) ?? "";
+        expect(value).toMatch(/\blevel\s*=\s*"deny"/);
+        expect(value).toMatch(/\bpriority\s*=\s*-1/);
+      }
+      for (const lint of panicLints) {
+        expect(tomlValue(clippy, lint)).toBe('"deny"');
+      }
+      const allowedAllowKeys = new Set([
+        "missing_errors_doc",
+        "missing_panics_doc",
+      ]);
+      const allowedClippyKeys = new Set([
+        "all",
+        "pedantic",
+        ...panicLints,
+        ...allowedAllowKeys,
+      ]);
+      const allowKeys: string[] = [];
+      let previousComment = false;
+      for (const line of clippy.split("\n")) {
+        const trimmed = line.trim();
+        if (trimmed === "") {
+          continue;
         }
-        for (const lint of panicLints) {
-          expect(tomlValue(clippy, lint)).toBe('"deny"');
+        if (trimmed.startsWith("#")) {
+          previousComment = true;
+          continue;
         }
-        const allowedAllowKeys = new Set([
-          "missing_errors_doc",
-          "missing_panics_doc",
-        ]);
-        const allowedClippyKeys = new Set([
-          "all",
-          "pedantic",
-          ...panicLints,
-          ...allowedAllowKeys,
-        ]);
-        const allowKeys: string[] = [];
-        let previousComment = false;
-        for (const line of clippy.split("\n")) {
-          const trimmed = line.trim();
-          if (trimmed === "") {
-            continue;
-          }
-          if (trimmed.startsWith("#")) {
-            previousComment = true;
-            continue;
-          }
-          const equals = trimmed.indexOf("=");
-          if (equals === -1) {
-            previousComment = false;
-            continue;
-          }
-          const key = trimmed.slice(0, equals).trim();
-          const rawValue = trimmed.slice(equals + 1).trim();
-          const commentAt = rawValue.indexOf("#");
-          let value = rawValue;
-          if (commentAt !== -1) {
-            value = rawValue.slice(0, commentAt);
-          }
-          value = value.trim();
-          const hasComment = previousComment || commentAt !== -1;
+        const equals = trimmed.indexOf("=");
+        if (equals === -1) {
           previousComment = false;
-          expect(allowedClippyKeys.has(key)).toBe(true);
-          const isAllow =
-            value === '"allow"' || /\blevel\s*=\s*"allow"/.test(value);
-          if (isAllow) {
-            expect(allowedAllowKeys.has(key)).toBe(true);
-            expect(hasComment).toBe(true);
-            allowKeys.push(key);
-          }
+          continue;
         }
-        expect(allowKeys.length).toBeLessThanOrEqual(2);
-        expect(new Set(allowKeys).size).toBe(allowKeys.length);
-      },
-    );
+        const key = trimmed.slice(0, equals).trim();
+        const rawValue = trimmed.slice(equals + 1).trim();
+        const commentAt = rawValue.indexOf("#");
+        let value = rawValue;
+        if (commentAt !== -1) {
+          value = rawValue.slice(0, commentAt);
+        }
+        value = value.trim();
+        const hasComment = previousComment || commentAt !== -1;
+        previousComment = false;
+        expect(allowedClippyKeys.has(key)).toBe(true);
+        const isAllow =
+          value === '"allow"' || /\blevel\s*=\s*"allow"/.test(value);
+        if (isAllow) {
+          expect(allowedAllowKeys.has(key)).toBe(true);
+          expect(hasComment).toBe(true);
+          allowKeys.push(key);
+        }
+      }
+      expect(allowKeys.length).toBeLessThanOrEqual(2);
+      expect(new Set(allowKeys).size).toBe(allowKeys.length);
+    });
 
     test("rust-toolchain.toml pins Rust 1.99.1 with rustfmt and clippy", () => {
       const toolchain = readFileSync(
@@ -392,38 +377,35 @@ describe.concurrent(
       expect(tomlValue(section, "profile")).toBe('"minimal"');
     });
 
-    test(
-      "template package.json pins the ast-grep CLI and ordered gate scripts",
-      () => {
-        const manifest = JSON.parse(
-          readFileSync(join(root, "templates/rust/package.json"), "utf8"),
-        ) as {
-          scripts: Record<string, string>;
-          devDependencies?: Record<string, string>;
-          dependencies?: Record<string, string>;
-        };
-        expect(manifest.scripts["format:check"]).toBe(
-          "cargo fmt --all -- --check",
-        );
-        expect(manifest.scripts.lint).toBe(
-          "cargo clippy --all-targets --all-features --locked -- -D warnings",
-        );
-        expect(manifest.scripts.ast).toBe(
-          "node --disable-warning=ExperimentalWarning tools/adoption/cli.mts scan",
-        );
-        expect(manifest.scripts["ast:test"]).toBe(
-          "ast-grep test -c rules/rust/sgconfig.yml",
-        );
-        expect(manifest.scripts.test).toBe("cargo test --all-targets --locked");
-        expect(manifest.scripts.check).toBe(
-          "pnpm format:check && pnpm lint && pnpm ast && pnpm ast:test && pnpm test",
-        );
-        expect(manifest.devDependencies).toEqual({
-          "@ast-grep/cli": "0.51.3",
-        });
-        expect(manifest.dependencies ?? {}).toEqual({});
-      },
-    );
+    test("template package.json pins the ast-grep CLI and ordered gate scripts", () => {
+      const manifest = JSON.parse(
+        readFileSync(join(root, "templates/rust/package.json"), "utf8"),
+      ) as {
+        scripts: Record<string, string>;
+        devDependencies?: Record<string, string>;
+        dependencies?: Record<string, string>;
+      };
+      expect(manifest.scripts["format:check"]).toBe(
+        "cargo fmt --all -- --check",
+      );
+      expect(manifest.scripts.lint).toBe(
+        "cargo clippy --all-targets --all-features --locked -- -D warnings",
+      );
+      expect(manifest.scripts.ast).toBe(
+        "node --disable-warning=ExperimentalWarning tools/adoption/cli.mts scan",
+      );
+      expect(manifest.scripts["ast:test"]).toBe(
+        "ast-grep test -c rules/rust/sgconfig.yml",
+      );
+      expect(manifest.scripts.test).toBe("cargo test --all-targets --locked");
+      expect(manifest.scripts.check).toBe(
+        "pnpm format:check && pnpm lint && pnpm ast && pnpm ast:test && pnpm test",
+      );
+      expect(manifest.devDependencies).toEqual({
+        "@ast-grep/cli": "0.51.3",
+      });
+      expect(manifest.dependencies ?? {}).toEqual({});
+    });
 
     test("template workspace allows the ast-grep build script", () => {
       const workspace = readFileSync(
@@ -434,25 +416,22 @@ describe.concurrent(
       expect(workspace).toContain('"@ast-grep/cli": true');
     });
 
-    test(
-      "template ignores build outputs and selects the rust pack on src",
-      () => {
-        const gitignore = readFileSync(
-          join(root, "templates/rust/.gitignore"),
-          "utf8",
-        );
-        const ignored = gitignore.split("\n").filter((line) => line !== "");
-        expect(ignored).toEqual(["node_modules/", "target/"]);
-        const config = JSON.parse(
-          readFileSync(join(root, "templates/rust/mimeograph.json"), "utf8"),
-        ) as { version: number; sourceRoot: string; packs: string[] };
-        expect(config).toEqual({
-          version: 1,
-          sourceRoot: "src",
-          packs: ["rust"],
-        });
-      },
-    );
+    test("template ignores build outputs and selects the rust pack on src", () => {
+      const gitignore = readFileSync(
+        join(root, "templates/rust/.gitignore"),
+        "utf8",
+      );
+      const ignored = gitignore.split("\n").filter((line) => line !== "");
+      expect(ignored).toEqual(["node_modules/", "target/"]);
+      const config = JSON.parse(
+        readFileSync(join(root, "templates/rust/mimeograph.json"), "utf8"),
+      ) as { version: number; sourceRoot: string; packs: string[] };
+      expect(config).toEqual({
+        version: 1,
+        sourceRoot: "src",
+        packs: ["rust"],
+      });
+    });
 
     test("Cargo.lock is version 4 with a single app package", () => {
       const lock = readFileSync(
