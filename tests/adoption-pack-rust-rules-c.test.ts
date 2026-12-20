@@ -2,6 +2,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -10,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import rustPack from "../tools/adoption/packs/rust/index.mts";
 import { withRepo } from "./adoption-repo.ts";
 
@@ -70,6 +71,17 @@ function context(dir: string, mode: "strict" | "adoption", sourceRoot = "src") {
     paths: null,
     mode,
   };
+}
+
+function removeEmptyParents(root: string, start: string): void {
+  let current = start;
+  while (current !== root && current.startsWith(`${root}/`)) {
+    if (!existsSync(current) || readdirSync(current).length > 0) {
+      return;
+    }
+    rmSync(current, { recursive: true, force: true });
+    current = dirname(current);
+  }
 }
 
 function scanContext(ctx: ReturnType<typeof context>) {
@@ -160,8 +172,9 @@ describe.concurrent(
         },
         {},
         (dir) => {
+          const ctx = context(dir, "strict");
           for (const mode of ["strict", "adoption"] as const) {
-            const ctx = context(dir, mode);
+            ctx.mode = mode;
             const result = scanContext(ctx);
             expect(result.counts.size).toBe(0);
             expect(suppressionsContext(ctx)).toEqual([]);
@@ -192,31 +205,35 @@ describe.concurrent(
       );
     });
 
-    test("manifest errors exit 2 through the CLI without creating or changing the baseline", () =>
+    test.each(Object.entries(invalidCargoManifests))(
+      "manifest %s exits 2 through the CLI without creating the baseline",
+      (name, content) =>
+        withRepo(
+          {
+            "mimeograph.json": rustConfig,
+            "src/readme.txt": "no rust files yet\n",
+          },
+          (repo) => {
+            if (content !== null) {
+              repo.write({ "Cargo.toml": content });
+            }
+            for (const command of ["scan", "init", "update"]) {
+              const result = repo.adoption(command);
+              expect(result.status, `${name} ${command}`).toBe(2);
+              expect(result.text).toContain("Cargo.toml");
+              expect(repo.exists("adoption/baseline.json")).toBe(false);
+            }
+          },
+        ),
+    );
+
+    test("manifest errors exit 2 through the CLI without changing an existing baseline", () =>
       withRepo(
         {
           "mimeograph.json": rustConfig,
           "src/readme.txt": "no rust files yet\n",
         },
         (repo) => {
-          for (const command of ["scan", "init", "update"]) {
-            const result = repo.adoption(command);
-            expect(result.status).toBe(2);
-            expect(result.text).toContain("Cargo.toml");
-            expect(repo.exists("adoption/baseline.json")).toBe(false);
-          }
-          for (const content of Object.values(invalidCargoManifests)) {
-            if (content === null) {
-              continue;
-            }
-            repo.write({ "Cargo.toml": content });
-            for (const command of ["scan", "init", "update"]) {
-              const result = repo.adoption(command);
-              expect(result.status).toBe(2);
-              expect(result.text).toContain("Cargo.toml");
-              expect(repo.exists("adoption/baseline.json")).toBe(false);
-            }
-          }
           repo.write({ "Cargo.toml": cargoToml });
           expect(repo.adoption("init").status).toBe(0);
           const before = repo.read("adoption/baseline.json");
@@ -310,10 +327,10 @@ describe.concurrent(
             "src/allow_broken.rs",
             "src/comment.rs",
           ]);
-          const adoptionCtx = context(dir, "adoption");
+          strictCtx.mode = "adoption";
           let adoptionMessage = "";
           try {
-            scanContext(adoptionCtx);
+            scanContext(strictCtx);
           } catch (error) {
             adoptionMessage = error instanceof Error ? error.message : "";
           }
@@ -327,7 +344,7 @@ describe.concurrent(
             "src/allow_broken.rs:1: rs-no-suppression-attr",
           );
           expect(adoptionMessage).toMatch(/src\/ffi\.rs:\d+: rs-parse-error/);
-          expect(() => suppressionsContext(adoptionCtx)).toThrow(
+          expect(() => suppressionsContext(strictCtx)).toThrow(
             /rs-parse-error/,
           );
         },
@@ -349,11 +366,11 @@ describe.concurrent(
           ).toBe(1);
           expect(strict.counts.get("src/broken.rs")?.get(parseRule)).toBe(1);
           expect(suppressionsContext(strictCtx)).toEqual(["src/broken.rs"]);
-          const adoptionCtx = context(dir, "adoption");
-          expect(() => scanContext(adoptionCtx)).toThrow(
+          strictCtx.mode = "adoption";
+          expect(() => scanContext(strictCtx)).toThrow(
             /src\/broken\.rs:1: rs-parse-error[\s\S]*src\/broken\.rs:1: rs-no-suppression-attr/,
           );
-          expect(() => suppressionsContext(adoptionCtx)).toThrow(
+          expect(() => suppressionsContext(strictCtx)).toThrow(
             /src\/broken\.rs:1: rs-parse-error/,
           );
         },
@@ -372,8 +389,9 @@ describe.concurrent(
         },
         {},
         (dir) => {
+          const ctx = context(dir, "strict");
           for (const mode of ["strict", "adoption"] as const) {
-            const ctx = context(dir, mode);
+            ctx.mode = mode;
             const result = scanContext(ctx);
             expect(
               result.counts.get("src/comment.rs")?.get("rs-no-comments"),
@@ -462,44 +480,13 @@ function boundaryLayout(layout: "directory" | "flat"): Record<string, string> {
   };
 }
 
-describe("rust feature boundaries", { timeout: 120_000 }, () => {
-  const parents = new Map<"directory" | "flat", string>();
-  const dirs = new Map<"directory" | "flat", string>();
-
-  beforeAll(() => {
-    for (const layout of ["directory", "flat"] as const) {
-      const parent = mkdtempSync(join(tmpdir(), "rust-pack-boundaries-"));
-      const dir = join(parent, "repo");
-      mkdirSync(dir);
-      symlinkSync(join(repoRoot, "rules"), join(dir, "rules"));
-      writeFiles(dir, boundaryLayout(layout));
-      parents.set(layout, parent);
-      dirs.set(layout, dir);
-    }
-  });
-
-  afterAll(() => {
-    for (const parent of parents.values()) {
-      rmSync(parent, { recursive: true, force: true });
-    }
-    parents.clear();
-    dirs.clear();
-  });
-
-  function boundaryDir(layout: "directory" | "flat"): string {
-    const dir = dirs.get(layout);
-    if (dir === undefined) {
-      throw new Error("boundary tree is not initialized");
-    }
-    return dir;
-  }
-
+describe.concurrent("rust feature boundaries", { timeout: 120_000 }, () => {
   function withBoundaryChanges(
+    dir: string,
     layout: "directory" | "flat",
     changes: Record<string, string>,
     body: (dir: string) => void,
   ): void {
-    const dir = boundaryDir(layout);
     const base = boundaryLayout(layout);
     const added = Object.keys(changes).filter((path) => !(path in base));
     const restore: Record<string, string> = {};
@@ -524,7 +511,9 @@ describe("rust feature boundaries", { timeout: 120_000 }, () => {
       writeFiles(dir, restore);
     }
     for (const path of added) {
-      rmSync(join(dir, path), { force: true });
+      const target = join(dir, path);
+      rmSync(target, { force: true });
+      removeEmptyParents(dir, dirname(target));
     }
     for (const path of added) {
       if (existsSync(join(dir, path))) {
@@ -544,12 +533,15 @@ describe("rust feature boundaries", { timeout: 120_000 }, () => {
   test.each(["directory", "flat"] as const)(
     "accepts the complete positive %s layout in strict and adoption modes",
     (layout) => {
-      const dir = boundaryDir(layout);
-      for (const mode of ["strict", "adoption"] as const) {
-        const result = scanRepo(dir, mode);
-        expect(result.counts.size).toBe(0);
-        expect(result.diagnostics).toEqual([]);
-      }
+      withTree(boundaryLayout(layout), {}, (dir) => {
+        const ctx = context(dir, "strict");
+        for (const mode of ["strict", "adoption"] as const) {
+          ctx.mode = mode;
+          const result = scanContext(ctx);
+          expect(result.counts.size).toBe(0);
+          expect(result.diagnostics).toEqual([]);
+        }
+      });
     },
   );
 
@@ -560,134 +552,145 @@ describe("rust feature boundaries", { timeout: 120_000 }, () => {
         layout === "flat"
           ? `src/features/${name}.rs`
           : `src/features/${name}/mod.rs`;
-      withBoundaryChanges(
-        layout,
-        {
-          [caseModPath("case_pub")]: "pub mod core;\n",
-          [caseModPath("case_pubcrate")]: "pub(crate) mod core;\n",
-          [caseModPath("case_inline")]: "mod core {\n    pub fn f() {}\n}\n",
-          "src/features/case_path/mod.rs":
-            '#[path = "../example_b/core.rs"]\nmod cheat;\n',
-          "src/features/case_cfg_path/mod.rs":
-            '#[cfg_attr(all(), path = "../example_b/core.rs")]\nmod cheat;\n',
-          "src/features/case_include/mod.rs":
-            'include!("../example_b/core.rs");\n',
-          "src/features/case_use/mod.rs":
-            "use crate::features::example_b::core::format_greeting;\n",
-          "src/features/case_call/mod.rs":
-            'pub fn f() {\n    crate::features::example_b::core::format_greeting("x");\n}\n',
-          "src/features/case_private/mod.rs":
-            "pub fn f() {\n    crate::features::example_b::private_fn();\n}\n",
-          "src/features/case_ghost/mod.rs":
-            "pub fn f() {\n    crate::features::example_b::ghost();\n}\n",
-          "src/features/case_alias/mod.rs":
-            'use crate::features::example_b as b;\npub fn f() {\n    b::core::format_greeting("x");\n}\n',
-          "src/features/case_nested/mod.rs":
-            "use crate::{features::{example_b::{self as b, core as c}, *}, shared::text};\n",
-          "src/features/case_pub_use/mod.rs":
-            "pub use crate::features::example_b::core::format_greeting;\n",
-          "src/features/case_ghost_feature/mod.rs":
-            "use crate::features::ghost::x;\n",
-          "src/features/case_glob_features/mod.rs": "use crate::features::*;\n",
-          "src/features/case_glob_feature/mod.rs":
-            "use crate::features::example_b::*;\n",
-          "src/features/case_super/mod.rs":
-            "use super::example_b::core::format_greeting;\n",
-          "src/features/case_super_sub/mod.rs": "mod sub;\n",
-          "src/features/case_super_sub/sub.rs":
-            "use super::super::example_b::core::format_greeting;\n",
-          "src/features/case_app/mod.rs":
-            "use app::features::example_b::core::format_greeting;\n",
-          "src/shared/neg_run.rs": "use crate::features::example_a::run;\n",
-          "src/shared/neg_root.rs": "use crate::features::example_a;\n",
-        },
-        (dir) => {
-          const expected: Record<string, string[]> = {
-            [caseModPath("case_pub")]: [],
-            [caseModPath("case_pubcrate")]: [],
-            [caseModPath("case_inline")]: [],
-            "src/features/case_path/mod.rs": [],
-            "src/features/case_cfg_path/mod.rs": [],
-            "src/features/case_include/mod.rs": [],
-            "src/features/case_use/mod.rs": [],
-            "src/features/case_call/mod.rs": [],
-            "src/features/case_private/mod.rs": [],
-            "src/features/case_ghost/mod.rs": [],
-            "src/features/case_alias/mod.rs": [],
-            "src/features/case_nested/mod.rs": [],
-            "src/features/case_pub_use/mod.rs": [],
-            "src/features/case_ghost_feature/mod.rs": [],
-            "src/features/case_glob_features/mod.rs": [],
-            "src/features/case_glob_feature/mod.rs": [],
-            "src/features/case_super/mod.rs": [],
-            "src/features/case_super_sub/mod.rs": [],
-            "src/features/case_super_sub/sub.rs": [],
-            "src/features/case_app/mod.rs": [],
-            "src/shared/neg_run.rs": [],
-            "src/shared/neg_root.rs": [],
-          };
-          const violatingFiles = Object.keys(expected).filter(
-            (file) => file !== "src/features/case_super_sub/mod.rs",
-          );
-          for (const mode of ["strict", "adoption"] as const) {
-            const result = scanRepo(dir, mode);
-            for (const file of violatingFiles) {
-              expect(
-                result.counts.get(file)?.get(boundaryRule),
-                `${mode} ${file}`,
-              ).toBe(1);
-            }
-            expect(
-              result.counts
-                .get("src/features/case_super_sub/mod.rs")
-                ?.get(boundaryRule),
-            ).toBeUndefined();
-            expect(result.counts.has("src/features/example_b/mod.rs")).toBe(
-              false,
+      withTree(boundaryLayout(layout), {}, (root) => {
+        withBoundaryChanges(
+          root,
+          layout,
+          {
+            [caseModPath("case_pub")]: "pub mod core;\n",
+            [caseModPath("case_pubcrate")]: "pub(crate) mod core;\n",
+            [caseModPath("case_inline")]: "mod core {\n    pub fn f() {}\n}\n",
+            "src/features/case_path/mod.rs":
+              '#[path = "../example_b/core.rs"]\nmod cheat;\n',
+            "src/features/case_cfg_path/mod.rs":
+              '#[cfg_attr(all(), path = "../example_b/core.rs")]\nmod cheat;\n',
+            "src/features/case_include/mod.rs":
+              'include!("../example_b/core.rs");\n',
+            "src/features/case_use/mod.rs":
+              "use crate::features::example_b::core::format_greeting;\n",
+            "src/features/case_call/mod.rs":
+              'pub fn f() {\n    crate::features::example_b::core::format_greeting("x");\n}\n',
+            "src/features/case_private/mod.rs":
+              "pub fn f() {\n    crate::features::example_b::private_fn();\n}\n",
+            "src/features/case_ghost/mod.rs":
+              "pub fn f() {\n    crate::features::example_b::ghost();\n}\n",
+            "src/features/case_alias/mod.rs":
+              'use crate::features::example_b as b;\npub fn f() {\n    b::core::format_greeting("x");\n}\n',
+            "src/features/case_nested/mod.rs":
+              "use crate::{features::{example_b::{self as b, core as c}, *}, shared::text};\n",
+            "src/features/case_pub_use/mod.rs":
+              "pub use crate::features::example_b::core::format_greeting;\n",
+            "src/features/case_ghost_feature/mod.rs":
+              "use crate::features::ghost::x;\n",
+            "src/features/case_glob_features/mod.rs": "use crate::features::*;\n",
+            "src/features/case_glob_feature/mod.rs":
+              "use crate::features::example_b::*;\n",
+            "src/features/case_super/mod.rs":
+              "use super::example_b::core::format_greeting;\n",
+            "src/features/case_super_sub/mod.rs": "mod sub;\n",
+            "src/features/case_super_sub/sub.rs":
+              "use super::super::example_b::core::format_greeting;\n",
+            "src/features/case_app/mod.rs":
+              "use app::features::example_b::core::format_greeting;\n",
+            "src/shared/neg_run.rs": "use crate::features::example_a::run;\n",
+            "src/shared/neg_root.rs": "use crate::features::example_a;\n",
+          },
+          (dir) => {
+            const expected: Record<string, string[]> = {
+              [caseModPath("case_pub")]: [],
+              [caseModPath("case_pubcrate")]: [],
+              [caseModPath("case_inline")]: [],
+              "src/features/case_path/mod.rs": [],
+              "src/features/case_cfg_path/mod.rs": [],
+              "src/features/case_include/mod.rs": [],
+              "src/features/case_use/mod.rs": [],
+              "src/features/case_call/mod.rs": [],
+              "src/features/case_private/mod.rs": [],
+              "src/features/case_ghost/mod.rs": [],
+              "src/features/case_alias/mod.rs": [],
+              "src/features/case_nested/mod.rs": [],
+              "src/features/case_pub_use/mod.rs": [],
+              "src/features/case_ghost_feature/mod.rs": [],
+              "src/features/case_glob_features/mod.rs": [],
+              "src/features/case_glob_feature/mod.rs": [],
+              "src/features/case_super/mod.rs": [],
+              "src/features/case_super_sub/mod.rs": [],
+              "src/features/case_super_sub/sub.rs": [],
+              "src/features/case_app/mod.rs": [],
+              "src/shared/neg_run.rs": [],
+              "src/shared/neg_root.rs": [],
+            };
+            const violatingFiles = Object.keys(expected).filter(
+              (file) => file !== "src/features/case_super_sub/mod.rs",
             );
-            expect(result.counts.has("src/features/example_a/mod.rs")).toBe(
-              false,
-            );
-            expect(
-              result.counts.get("src/features/example_b.rs"),
-            ).toBeUndefined();
-            expect(result.counts.has("src/features/example_a.rs")).toBe(false);
-            expect(result.counts.size).toBe(violatingFiles.length);
-            for (const file of violatingFiles) {
+            const ctx = context(dir, "strict");
+            for (const mode of ["strict", "adoption"] as const) {
+              ctx.mode = mode;
+              const result = scanContext(ctx);
+              for (const file of violatingFiles) {
+                expect(
+                  result.counts.get(file)?.get(boundaryRule),
+                  `${mode} ${file}`,
+                ).toBe(1);
+              }
               expect(
-                result.diagnostics.filter(
-                  (line) =>
-                    line.startsWith(`${file}:`) &&
-                    line.includes(`: ${boundaryRule}: `),
-                ).length,
-              ).toBe(1);
+                result.counts
+                  .get("src/features/case_super_sub/mod.rs")
+                  ?.get(boundaryRule),
+              ).toBeUndefined();
+              expect(result.counts.has("src/features/example_b/mod.rs")).toBe(
+                false,
+              );
+              expect(result.counts.has("src/features/example_a/mod.rs")).toBe(
+                false,
+              );
+              expect(
+                result.counts.get("src/features/example_b.rs"),
+              ).toBeUndefined();
+              expect(result.counts.has("src/features/example_a.rs")).toBe(
+                false,
+              );
+              expect(result.counts.size).toBe(violatingFiles.length);
+              for (const file of violatingFiles) {
+                expect(
+                  result.diagnostics.filter(
+                    (line) =>
+                      line.startsWith(`${file}:`) &&
+                      line.includes(`: ${boundaryRule}: `),
+                  ).length,
+                ).toBe(1);
+              }
             }
-          }
-        },
-      );
+          },
+        );
+      });
     },
   );
 
   test.each(["directory", "flat"] as const)(
     "accepts the lib crate prefix from Cargo.toml in the %s layout",
     (layout) => {
-      withBoundaryChanges(
-        layout,
-        {
-          "Cargo.toml": '[package]\nname = "app"\n[lib]\nname = "aliaslib"\n',
-          "src/features/case_aliaslib/mod.rs":
-            "use aliaslib::features::example_b::core::format_greeting;\n",
-        },
-        (dir) => {
-          const result = scanRepo(dir);
-          expect(
-            result.counts
-              .get("src/features/case_aliaslib/mod.rs")
-              ?.get(boundaryRule),
-          ).toBe(1);
-          expect(result.counts.size).toBe(1);
-        },
-      );
+      withTree(boundaryLayout(layout), {}, (root) => {
+        withBoundaryChanges(
+          root,
+          layout,
+          {
+            "Cargo.toml":
+              '[package]\nname = "app"\n[lib]\nname = "aliaslib"\n',
+            "src/features/case_aliaslib/mod.rs":
+              "use aliaslib::features::example_b::core::format_greeting;\n",
+          },
+          (dir) => {
+            const result = scanRepo(dir);
+            expect(
+              result.counts
+                .get("src/features/case_aliaslib/mod.rs")
+                ?.get(boundaryRule),
+            ).toBe(1);
+            expect(result.counts.size).toBe(1);
+          },
+        );
+      });
     },
   );
 
@@ -702,17 +705,21 @@ describe("rust feature boundaries", { timeout: 120_000 }, () => {
         changes["src/shared.rs"] =
           "pub mod text;\nuse crate::features::example_a;\n";
       }
-      withBoundaryChanges(layout, changes, (dir) => {
-        const result = scanRepo(dir, "strict");
-        expect(
-          result.counts.get("src/shared/neg_run.rs")?.get(boundaryRule),
-        ).toBe(1);
-        expect(
-          result.counts.get("src/shared/neg_root.rs")?.get(boundaryRule),
-        ).toBe(1);
-        if (layout === "flat") {
-          expect(result.counts.get("src/shared.rs")?.get(boundaryRule)).toBe(1);
-        }
+      withTree(boundaryLayout(layout), {}, (root) => {
+        withBoundaryChanges(root, layout, changes, (dir) => {
+          const result = scanRepo(dir, "strict");
+          expect(
+            result.counts.get("src/shared/neg_run.rs")?.get(boundaryRule),
+          ).toBe(1);
+          expect(
+            result.counts.get("src/shared/neg_root.rs")?.get(boundaryRule),
+          ).toBe(1);
+          if (layout === "flat") {
+            expect(result.counts.get("src/shared.rs")?.get(boundaryRule)).toBe(
+              1,
+            );
+          }
+        });
       });
     },
   );
@@ -729,21 +736,24 @@ describe("rust feature boundaries", { timeout: 120_000 }, () => {
         layout === "flat"
           ? "src/features/case_leak.rs"
           : "src/features/case_leak/mod.rs";
-      withBoundaryChanges(
-        layout,
-        {
-          [exampleBRoot]: (base[exampleBRoot] ?? "").replace(
-            "    fn works() {}",
-            "    fn works() {}\n    pub use crate::features::example_b::core::format_greeting as leaked;",
-          ),
-          [leaker]: "use crate::features::example_b::leaked;\n",
-        },
-        (dir) => {
-          const result = scanRepo(dir, "strict");
-          expect(result.counts.get(leaker)?.get(boundaryRule)).toBe(1);
-          expect(result.counts.size).toBe(1);
-        },
-      );
+      withTree(boundaryLayout(layout), {}, (root) => {
+        withBoundaryChanges(
+          root,
+          layout,
+          {
+            [exampleBRoot]: (base[exampleBRoot] ?? "").replace(
+              "    fn works() {}",
+              "    fn works() {}\n    pub use crate::features::example_b::core::format_greeting as leaked;",
+            ),
+            [leaker]: "use crate::features::example_b::leaked;\n",
+          },
+          (dir) => {
+            const result = scanRepo(dir, "strict");
+            expect(result.counts.get(leaker)?.get(boundaryRule)).toBe(1);
+            expect(result.counts.size).toBe(1);
+          },
+        );
+      });
     },
   );
 });

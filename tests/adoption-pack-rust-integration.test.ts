@@ -96,6 +96,71 @@ const mixedViolatingFiles: Record<string, string> = {
   "src/c.go": "package c\n\n// one\n",
 };
 
+const parseErrorFixtures = [
+  {
+    path: "src/broken.rs",
+    source: "fn broken() {\n",
+    report: ["src/broken.rs:1: rs-parse-error: "],
+  },
+  {
+    path: "src/allow_broken.rs",
+    source: "#[allow(dead_code)] fn broken() {\n",
+    report: [
+      "src/allow_broken.rs:1: rs-parse-error: ",
+      "recognized diagnostics in src/allow_broken.rs:",
+      "src/allow_broken.rs:1: rs-no-suppression-attr: ",
+    ],
+  },
+] as const;
+
+const multiPackFiles: Record<string, string> = {
+  "go.mod": "module app\n\ngo 1.27\n",
+  "Cargo.toml": cargoToml,
+  "src/a.ts": "// one\n// two\nexport const a = 1;\n",
+  "src/b.py": "# one\n# two\nx = 1\n",
+  "src/c.go": "package c\n\n// one\n// two\n",
+  "src/d.rs": "// one\n// two\npub fn f() {}\n",
+};
+
+const multiPackExpectations: Record<
+  string,
+  {
+    readonly packs: readonly string[];
+    readonly counts: Record<string, Record<string, number>>;
+  }
+> = {
+  tsRust: {
+    packs: ["typescript", "rust"],
+    counts: {
+      "src/a.ts": { "no-comments": 2 },
+      "src/d.rs": { "rs-no-comments": 2 },
+    },
+  },
+  pyRust: {
+    packs: ["python", "rust"],
+    counts: {
+      "src/b.py": { "py-no-comments": 2 },
+      "src/d.rs": { "rs-no-comments": 2 },
+    },
+  },
+  goRust: {
+    packs: ["go", "rust"],
+    counts: {
+      "src/c.go": { "go-no-comments": 2 },
+      "src/d.rs": { "rs-no-comments": 2 },
+    },
+  },
+  all: {
+    packs: ["typescript", "python", "go", "rust"],
+    counts: {
+      "src/a.ts": { "no-comments": 2 },
+      "src/b.py": { "py-no-comments": 2 },
+      "src/c.go": { "go-no-comments": 2 },
+      "src/d.rs": { "rs-no-comments": 2 },
+    },
+  },
+};
+
 beforeAll(async () => {
   await withRepo(legacyRust, adopted);
 });
@@ -275,39 +340,21 @@ describe.concurrent(
         );
       }));
 
-    test("each parse-error fixture alone exits 2 in adoption mode with and without a baseline", () =>
-      withRepo(legacyRust, (repo) => {
-        const fixtures = [
-          {
-            path: "src/broken.rs",
-            source: "fn broken() {\n",
-            report: ["src/broken.rs:1: rs-parse-error: "],
-          },
-          {
-            path: "src/allow_broken.rs",
-            source: "#[allow(dead_code)] fn broken() {\n",
-            report: [
-              "src/allow_broken.rs:1: rs-parse-error: ",
-              "recognized diagnostics in src/allow_broken.rs:",
-              "src/allow_broken.rs:1: rs-no-suppression-attr: ",
-            ],
-          },
-        ] as const;
-        const checkReport = (
-          text: string,
-          fixture: (typeof fixtures)[number],
-        ): void => {
-          expect(text).toContain(parseReason);
-          for (const needle of fixture.report) {
-            expect(text).toContain(needle);
-          }
-          for (const other of fixtures) {
-            if (other.path !== fixture.path) {
-              expect(text).not.toContain(other.path);
+    test.each(parseErrorFixtures)(
+      "parse-error fixture $path alone exits 2 in adoption mode with and without a baseline",
+      (fixture) =>
+        withRepo(legacyRust, (repo) => {
+          const checkReport = (text: string): void => {
+            expect(text).toContain(parseReason);
+            for (const needle of fixture.report) {
+              expect(text).toContain(needle);
             }
-          }
-        };
-        for (const fixture of fixtures) {
+            for (const other of parseErrorFixtures) {
+              if (other.path !== fixture.path) {
+                expect(text).not.toContain(other.path);
+              }
+            }
+          };
           repo.write({ [fixture.path]: fixture.source });
           for (const command of ["init", "update"] as const) {
             const result = runCli(repo, command);
@@ -315,40 +362,37 @@ describe.concurrent(
               result.status,
               `${fixture.path} ${command} no baseline`,
             ).toBe(2);
-            checkReport(result.text, fixture);
+            checkReport(result.text);
             expect(repo.exists(baselineFile)).toBe(false);
           }
           rmSync(join(repo.dir, fixture.path), { force: true });
-        }
-        adopted(repo);
-        const before = repo.read(baselineFile);
-        expect(repo.git("show", `main:${baselineFile}`)).toBe(before);
-        for (const fixture of fixtures) {
+          adopted(repo);
+          const before = repo.read(baselineFile);
+          expect(repo.git("show", `main:${baselineFile}`)).toBe(before);
           repo.write({ [fixture.path]: fixture.source });
           repo.commit(`add ${fixture.path}`);
           for (const command of ["init", "update", "scan"] as const) {
             const result = runCli(repo, command);
             expect(result.status, `${fixture.path} ${command}`).toBe(2);
-            checkReport(result.text, fixture);
+            checkReport(result.text);
             expect(repo.read(baselineFile)).toBe(before);
           }
           rmSync(join(repo.dir, fixture.path), { force: true });
           repo.commit(`remove ${fixture.path}`);
-        }
-        expect(repo.git("status", "--porcelain")).toBe("");
-      }));
+          expect(repo.git("status", "--porcelain")).toBe("");
+        }),
+    );
 
-    test("Cargo.toml errors exit 2 for scan, init and update without touching the baseline", () =>
-      withRepo(
-        {
-          "mimeograph.json": rustConfig,
-          "src/readme.txt": "no rust files yet\n",
-        },
-        (repo) => {
-          for (const [name, content] of Object.entries(invalidCargoManifests)) {
-            if (content === null) {
-              rmSync(join(repo.dir, "Cargo.toml"), { force: true });
-            } else {
+    test.each(Object.entries(invalidCargoManifests))(
+      "Cargo.toml %s errors exit 2 for scan, init and update without touching the baseline",
+      (name, content) =>
+        withRepo(
+          {
+            "mimeograph.json": rustConfig,
+            "src/readme.txt": "no rust files yet\n",
+          },
+          (repo) => {
+            if (content !== null) {
               repo.write({ "Cargo.toml": content });
             }
             for (const command of ["scan", "init", "update"] as const) {
@@ -357,7 +401,17 @@ describe.concurrent(
               expect(result.text).toContain("Cargo.toml");
               expect(repo.exists(baselineFile)).toBe(false);
             }
-          }
+          },
+        ),
+    );
+
+    test("Cargo.toml errors exit 2 for scan, init and update without changing an existing baseline", () =>
+      withRepo(
+        {
+          "mimeograph.json": rustConfig,
+          "src/readme.txt": "no rust files yet\n",
+        },
+        (repo) => {
           repo.write({ "Cargo.toml": cargoToml });
           const seeded = runCli(repo, "init");
           expect(seeded.status).toBe(0);
@@ -372,74 +426,28 @@ describe.concurrent(
         },
       ));
 
-    test("all multi-pack pairs and the four-pack combination keep exact counts without collisions", () =>
-      withRepo(
-        {
-          "go.mod": "module app\n\ngo 1.27\n",
-          "Cargo.toml": cargoToml,
-          "src/a.ts": "// one\n// two\nexport const a = 1;\n",
-          "src/b.py": "# one\n# two\nx = 1\n",
-          "src/c.go": "package c\n\n// one\n// two\n",
-          "src/d.rs": "// one\n// two\npub fn f() {}\n",
-        },
-        (repo) => {
-          const expectations: Record<
-            string,
-            {
-              readonly packs: readonly string[];
-              readonly counts: Record<string, Record<string, number>>;
-            }
-          > = {
-            tsRust: {
-              packs: ["typescript", "rust"],
-              counts: {
-                "src/a.ts": { "no-comments": 2 },
-                "src/d.rs": { "rs-no-comments": 2 },
-              },
-            },
-            pyRust: {
-              packs: ["python", "rust"],
-              counts: {
-                "src/b.py": { "py-no-comments": 2 },
-                "src/d.rs": { "rs-no-comments": 2 },
-              },
-            },
-            goRust: {
-              packs: ["go", "rust"],
-              counts: {
-                "src/c.go": { "go-no-comments": 2 },
-                "src/d.rs": { "rs-no-comments": 2 },
-              },
-            },
-            all: {
-              packs: ["typescript", "python", "go", "rust"],
-              counts: {
-                "src/a.ts": { "no-comments": 2 },
-                "src/b.py": { "py-no-comments": 2 },
-                "src/c.go": { "go-no-comments": 2 },
-                "src/d.rs": { "rs-no-comments": 2 },
-              },
-            },
-          };
-          for (const { packs, counts } of Object.values(expectations)) {
-            repo.write({
-              "mimeograph.json": JSON.stringify({
-                version: 1,
-                sourceRoot: "src",
-                packs,
-              }),
-            });
-            const init = runCli(repo, "init");
-            expect(init.status).toBe(0);
-            expect(repo.baseline()).toEqual(counts);
-            rmSync(join(repo.dir, baselineFile), { force: true });
-          }
-        },
-      ));
+    test.each(Object.entries(multiPackExpectations))(
+      "multi-pack %s keeps exact counts without collisions",
+      (_name, { packs, counts }) =>
+        withRepo(multiPackFiles, (repo) => {
+          repo.write({
+            "mimeograph.json": JSON.stringify({
+              version: 1,
+              sourceRoot: "src",
+              packs,
+            }),
+          });
+          const init = runCli(repo, "init");
+          expect(init.status).toBe(0);
+          expect(repo.baseline()).toEqual(counts);
+          rmSync(join(repo.dir, baselineFile), { force: true });
+        }),
+    );
 
-    test("pack isolation holds with and without git and strict scan reports one parse diagnostic", () =>
-      withRepo(mixedCleanFiles, (repo) => {
-        for (const withGit of [true, false]) {
+    test.each([true, false])(
+      "pack isolation holds with git=%s and strict scan reports one parse diagnostic",
+      (withGit) =>
+        withRepo(mixedCleanFiles, (repo) => {
           if (!withGit) {
             rmSync(join(repo.dir, ".git"), { recursive: true, force: true });
           }
@@ -480,7 +488,7 @@ describe.concurrent(
           expect(rustOnly.text).not.toContain("src/b.py");
           expect(rustOnly.text).not.toContain("src/c.go");
           expect(rustOnly.text).not.toContain("no-comments");
-        }
-      }));
+        }),
+    );
   },
 );
