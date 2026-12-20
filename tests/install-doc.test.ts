@@ -986,17 +986,12 @@ describe("INSTALL.md path B Rust", { timeout: 60_000 }, () => {
       expect(copy.status).toBe(0);
       expect(existsSync(join(dir, "sgconfig.yml"))).toBe(true);
       expect(existsSync(join(dir, "rules/rust/sgconfig.yml"))).toBe(true);
-      expect(existsSync(join(dir, "rules/rust/rs-no-comments.yml"))).toBe(
+      expect(existsSync(join(dir, "rules/rust/rs-no-comments.yml"))).toBe(true);
+      expect(existsSync(join(dir, "rules/core/no-comments.yml"))).toBe(true);
+      expect(existsSync(join(dir, "tools/adoption/packs/rust/index.mts"))).toBe(
         true,
       );
-      expect(existsSync(join(dir, "rules/core/no-comments.yml"))).toBe(true);
-      expect(
-        existsSync(join(dir, "tools/adoption/packs/rust/index.mts")),
-      ).toBe(true);
-      const check = runBlock(
-        blockAfter(section("Step B3."), "Check:"),
-        dir,
-      );
+      const check = runBlock(blockAfter(section("Step B3."), "Check:"), dir);
       expect(check.status).toBe(0);
       expect(check.out).toBe("ok\nonly-new-paths\n");
     } finally {
@@ -1025,8 +1020,7 @@ describe("INSTALL.md path B Rust", { timeout: 60_000 }, () => {
         name: "mixed",
         files: { "src/index.ts": "export const x = 1;\n" },
         packs: ["typescript", "rust"],
-        astTest:
-          "ast-grep test && ast-grep test -c rules/rust/sgconfig.yml",
+        astTest: "ast-grep test && ast-grep test -c rules/rust/sgconfig.yml",
       },
     ];
     for (const item of cases) {
@@ -1039,10 +1033,11 @@ describe("INSTALL.md path B Rust", { timeout: 60_000 }, () => {
       try {
         copyRustCage(dir);
         linkNodeModules(dir);
-        writeJson(
-          join(dir, "mimeograph.json"),
-          { ...b3a, sourceRoot: "src", packs: item.packs },
-        );
+        writeJson(join(dir, "mimeograph.json"), {
+          ...b3a,
+          sourceRoot: "src",
+          packs: item.packs,
+        });
         writeJson(join(dir, "package.json"), rustPackage(item.astTest));
         if (item.name === "pure") {
           const check = runBlock(
@@ -1095,9 +1090,7 @@ describe("INSTALL.md path B Rust", { timeout: 60_000 }, () => {
       expect(result.err).toContain("0.50.0");
       expect(result.err).toContain("0.51.3");
       expect(result.err).toContain("ask authorization");
-      expect(readFileSync(join(declared, "package.json"), "utf8")).toBe(
-        before,
-      );
+      expect(readFileSync(join(declared, "package.json"), "utf8")).toBe(before);
     } finally {
       rmSync(declared, { recursive: true, force: true });
     }
@@ -1227,9 +1220,9 @@ describe("INSTALL.md path B Rust", { timeout: 60_000 }, () => {
       const result = runBlock(guard, existing, scriptEnv());
       expect(result.status).not.toBe(0);
       expect(result.err).toContain("already exists");
-      expect(
-        readFileSync(join(existing, "mimeograph-probe.rs"), "utf8"),
-      ).toBe("pub fn keep() {}\n");
+      expect(readFileSync(join(existing, "mimeograph-probe.rs"), "utf8")).toBe(
+        "pub fn keep() {}\n",
+      );
     } finally {
       rmSync(existing, { recursive: true, force: true });
     }
@@ -1294,7 +1287,7 @@ describe("INSTALL.md path E", { timeout: 60_000 }, () => {
     expect(copy).toContain("rules/rust/sgconfig.yml");
     expect(copy).toContain("Cargo.toml");
     expect(copy).toContain("not empty");
-    expect(e2).toContain("name = \"app\"");
+    expect(e2).toContain('name = "app"');
     expect(e2).toContain("Cargo.lock");
     expect(e2).toContain("src/main.rs");
     expect(e2).toContain("tests/app.rs");
