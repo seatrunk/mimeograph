@@ -147,7 +147,7 @@ let cliRequestId = 0;
 const cliWorkerSource = `
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { lstatSync, readFileSync } from "node:fs";
+import { lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { createRequire, syncBuiltinESMExports } from "node:module";
 import { isAbsolute, join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -164,19 +164,53 @@ function fileState(path) {
   const hash = createHash("sha256");
   try {
     const info = lstatSync(path);
-    if (info.isSymbolicLink() || info.isFile()) {
+    if (info.isSymbolicLink()) {
+      hash.update("symlink:");
+      hash.update(readlinkSync(path));
+    } else if (info.isFile()) {
+      hash.update("file:");
       hash.update(readFileSync(path));
     } else {
       hash.update("other");
     }
-  } catch {
-    hash.update("missing");
+  } catch (error) {
+    if (
+      error !== null &&
+      typeof error === "object" &&
+      "code" in error &&
+      error.code === "ENOENT"
+    ) {
+      hash.update("missing");
+    } else {
+      throw error;
+    }
   }
   return hash.digest("hex");
 }
 
-function astgrepKey(cwd, args) {
+function isFileTarget(cwd, args) {
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg.startsWith("./")) {
+      return true;
+    }
+    if (arg.startsWith(cwd + "/") && args[index - 1] !== "--config") {
+      return true;
+    }
+  }
+  return false;
+}
+
+function astgrepKey(cwd, args, env) {
   const hash = createHash("sha256");
+  const source = env === undefined || env === null ? process.env : env;
+  for (const key of Object.keys(source).sort()) {
+    const value = source[key];
+    hash.update(key);
+    hash.update("\0");
+    hash.update(typeof value === "string" ? value : "");
+    hash.update("\0");
+  }
   for (const arg of args) {
     const normalized =
       arg === cwd
@@ -200,6 +234,26 @@ function astgrepKey(cwd, args) {
   return hash.digest("hex");
 }
 
+function referencesCwd(result, cwd) {
+  return (
+    (typeof result.stdout === "string" && result.stdout.includes(cwd)) ||
+    (typeof result.stderr === "string" && result.stderr.includes(cwd))
+  );
+}
+
+function pipeCompatible(stdio) {
+  if (stdio === undefined) {
+    return true;
+  }
+  return (
+    Array.isArray(stdio) &&
+    stdio.length === 3 &&
+    stdio[0] === "ignore" &&
+    stdio[1] === "pipe" &&
+    stdio[2] === "pipe"
+  );
+}
+
 childProcess.spawnSync = function patchedSpawnSync(command, args, options) {
   if (
     command === "ast-grep" &&
@@ -210,14 +264,18 @@ childProcess.spawnSync = function patchedSpawnSync(command, args, options) {
     !("stdio" in options)
   ) {
     const cwd = typeof options.cwd === "string" ? options.cwd : process.cwd();
-    const key = astgrepKey(cwd, args);
-    const cached = astgrepCache.get(key);
-    if (cached !== undefined) {
-      return cached;
+    if (isFileTarget(cwd, args)) {
+      const key = astgrepKey(cwd, args, options.env);
+      const cached = astgrepCache.get(key);
+      if (cached !== undefined) {
+        return cached;
+      }
+      const result = originalSpawnSync(command, args, options);
+      if (!referencesCwd(result, cwd)) {
+        astgrepCache.set(key, result);
+      }
+      return result;
     }
-    const result = originalSpawnSync(command, args, options);
-    astgrepCache.set(key, result);
-    return result;
   }
   return originalSpawnSync(command, args, options);
 };
@@ -227,12 +285,16 @@ childProcess.spawn = function patchedSpawn(command, args, options) {
     command !== "ast-grep" ||
     !Array.isArray(args) ||
     options === undefined ||
-    options === null
+    options === null ||
+    !pipeCompatible(options.stdio)
   ) {
     return originalSpawn(command, args, options);
   }
   const cwd = typeof options.cwd === "string" ? options.cwd : process.cwd();
-  const key = astgrepKey(cwd, args);
+  if (!isFileTarget(cwd, args)) {
+    return originalSpawn(command, args, options);
+  }
+  const key = astgrepKey(cwd, args, options.env);
   let cached = astgrepSpawnCache.get(key);
   if (cached === undefined) {
     const result = originalSpawnSync(command, args, {
@@ -247,7 +309,9 @@ childProcess.spawn = function patchedSpawn(command, args, options) {
       stderr: result.stderr ?? "",
       error: result.error,
     };
-    astgrepSpawnCache.set(key, cached);
+    if (!referencesCwd(cached, cwd)) {
+      astgrepSpawnCache.set(key, cached);
+    }
   }
   const child = new EventEmitter();
   child.stdout = new PassThrough();
