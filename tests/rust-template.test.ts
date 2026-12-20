@@ -151,7 +151,7 @@ function runAst(dir: string): Promise<AstResult> {
   env.PATH = `${join(root, "node_modules", ".bin")}:${env.PATH ?? ""}`;
   env.NO_COLOR = "1";
   return new Promise((resolve, reject) => {
-    const child = spawn("pnpm", ["ast"], {
+    const child = spawn("pnpm", ["--silent", "ast"], {
       cwd: dir,
       env,
       stdio: ["ignore", "pipe", "pipe"],
@@ -474,7 +474,7 @@ describe.concurrent(
       expect(agents).toContain("Do not panic");
       expect(agents).toContain("`unsafe`");
       expect(agents).toContain("prelude");
-      expect(agents).toContain("symbolic links");
+      expect(agents).toContain("Symbolic links");
       expect(agents).not.toContain("TypeScript");
       expect(agents).not.toContain("Python");
       expect(agents).not.toContain("React");
