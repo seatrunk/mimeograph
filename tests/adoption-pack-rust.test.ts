@@ -130,9 +130,11 @@ describe.concurrent("rust adoption pack", { timeout: 120_000 }, () => {
       expect(result.counts.get("src/double.rs")?.get("rs-no-unsafe")).toBe(2);
       expect(result.counts.has("notes.txt")).toBe(false);
       expect(result.diagnostics).toHaveLength(9);
-      expect(result.diagnostics).toContain(
-        expect.stringMatching(/^src\/comments\.rs:1: rs-no-comments: /),
-      );
+      expect(
+        result.diagnostics.some((diagnostic) =>
+          diagnostic.startsWith("src/comments.rs:1: rs-no-comments: "),
+        ),
+      ).toBe(true);
       expect(
         result.diagnostics.filter((diagnostic) =>
           diagnostic.startsWith(
