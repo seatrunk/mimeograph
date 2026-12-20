@@ -6,14 +6,24 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, test } from "vitest";
+import { afterAll, describe, expect, test } from "vitest";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
+
+interface PackageManifest {
+  name?: string;
+  private?: boolean;
+  packageManager?: string;
+  scripts?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+  dependencies?: Record<string, string>;
+}
 
 function section(title: string, hashes = "###"): string {
   const text = readFileSync(join(root, "INSTALL.md"), "utf8");
@@ -44,22 +54,38 @@ function blockAfter(body: string, marker: string): string {
   return block;
 }
 
-function repoWith(files: Record<string, string>, commit = true): string {
+function plainDir(files: Record<string, string>): string {
   const dir = mkdtempSync(join(tmpdir(), "install-doc-"));
-  const git = (...args: string[]): void => {
-    const result = spawnSync("git", args, { cwd: dir, encoding: "utf8" });
-    if (result.status !== 0) {
-      throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
-    }
-  };
   for (const [path, content] of Object.entries(files)) {
     mkdirSync(join(dir, path, ".."), { recursive: true });
     writeFileSync(join(dir, path), content);
   }
+  return dir;
+}
+
+function repoWith(files: Record<string, string>, commit = true): string {
+  const dir = plainDir(files);
+  const env = {
+    ...process.env,
+    GIT_AUTHOR_EMAIL: "test@example.com",
+    GIT_AUTHOR_NAME: "test",
+    GIT_COMMITTER_EMAIL: "test@example.com",
+    GIT_COMMITTER_NAME: "test",
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: "commit.gpgsign",
+    GIT_CONFIG_VALUE_0: "false",
+  };
+  const git = (...args: string[]): void => {
+    const result = spawnSync("git", args, {
+      cwd: dir,
+      encoding: "utf8",
+      env,
+    });
+    if (result.status !== 0) {
+      throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
+    }
+  };
   git("init", "-q", "-b", "main");
-  git("config", "user.email", "test@example.com");
-  git("config", "user.name", "test");
-  git("config", "commit.gpgsign", "false");
   if (commit) {
     git("add", "-A", "-f");
     git("commit", "-q", "-m", "base");
@@ -70,17 +96,148 @@ function repoWith(files: Record<string, string>, commit = true): string {
 function runBlock(
   block: string,
   target: string,
+  extraEnv: Record<string, string> = {},
 ): { status: number; out: string; err: string } {
   const result = spawnSync("sh", ["-c", block], {
     cwd: tmpdir(),
     encoding: "utf8",
-    env: { ...process.env, TARGET: target, NAME: "demo-app" },
+    env: {
+      ...process.env,
+      TARGET: target,
+      NAME: "demo-app",
+      ...extraEnv,
+    },
   });
   return {
     status: result.status ?? -1,
     out: result.stdout,
     err: result.stderr,
   };
+}
+
+function scriptEnv(extra: Record<string, string> = {}): Record<string, string> {
+  return {
+    PATH: `${join(root, "node_modules", ".bin")}:${process.env.PATH ?? ""}`,
+    NO_COLOR: "1",
+    ADOPTION_BASE: "",
+    GITHUB_BASE_REF: "",
+    npm_config_manage_package_manager_versions: "false",
+    npm_config_update_notifier: "false",
+    ...extra,
+  };
+}
+
+function localGitEnv(): { env: Record<string, string>; cleanup: () => void } {
+  const dir = mkdtempSync(join(tmpdir(), "install-doc-git-"));
+  const config = join(dir, "gitconfig");
+  const url = new URL("../", import.meta.url).href;
+  writeFileSync(
+    config,
+    `[url "${url}"]\n\tinsteadOf = https://github.com/seatrunk/mimeograph.git\n`,
+  );
+  return {
+    env: { GIT_CONFIG_GLOBAL: config },
+    cleanup: () => rmSync(dir, { recursive: true, force: true }),
+  };
+}
+
+function firstJson(body: string): Record<string, unknown> {
+  const match = /```json\n([\s\S]*?)```/.exec(body);
+  if (match === null) {
+    throw new Error("missing json block");
+  }
+  const parsed: unknown = JSON.parse(match[1] ?? "{}");
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error("json block is not an object");
+  }
+  return parsed as Record<string, unknown>;
+}
+
+function b3bPackage(): PackageManifest {
+  return firstJson(section("Step B3b.")) as unknown as PackageManifest;
+}
+
+function writeJson(path: string, value: unknown): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify(value, null, 2) + "\n");
+}
+
+function copyRustCage(dir: string): void {
+  cpSync(join(root, "sgconfig.yml"), join(dir, "sgconfig.yml"));
+  cpSync(join(root, "rules"), join(dir, "rules"), { recursive: true });
+  cpSync(join(root, "tools/adoption"), join(dir, "tools/adoption"), {
+    recursive: true,
+  });
+}
+
+function linkNodeModules(dir: string): void {
+  symlinkSync(join(root, "node_modules"), join(dir, "node_modules"));
+}
+
+function runPnpmScript(
+  dir: string,
+  script: string,
+): { status: number; out: string; err: string } {
+  const result = spawnSync("pnpm", ["--silent", script], {
+    cwd: dir,
+    encoding: "utf8",
+    env: { ...process.env, ...scriptEnv() },
+  });
+  return {
+    status: result.status ?? -1,
+    out: result.stdout,
+    err: result.stderr,
+  };
+}
+
+function rustPackage(astTest: string): PackageManifest {
+  const pkg = b3bPackage();
+  return {
+    ...pkg,
+    scripts: {
+      ...pkg.scripts,
+      "ast:test": astTest,
+    },
+  };
+}
+
+let rustBaseDir: string | undefined;
+
+afterAll(() => {
+  if (rustBaseDir !== undefined) {
+    rmSync(rustBaseDir, { recursive: true, force: true });
+  }
+});
+
+function rustBaseRepo(): string {
+  if (rustBaseDir === undefined) {
+    rustBaseDir = repoWith({
+      "Cargo.toml":
+        '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2024"\nrust-version = "1.99.1"\n',
+      ".gitignore": "node_modules/\ntarget/\n",
+      "mimeograph.json": '{"version":1,"sourceRoot":"src","packs":["rust"]}\n',
+      "package.json": JSON.stringify(b3bPackage(), null, 2) + "\n",
+      "src/lib.rs": "pub fn answer() -> u8 { 42 }\n",
+    });
+  }
+  return rustBaseDir;
+}
+
+function copyBaseRepo(): string {
+  const dir = mkdtempSync(join(tmpdir(), "install-doc-copy-"));
+  cpSync(rustBaseRepo(), dir, { recursive: true });
+  return dir;
+}
+
+function rustAdoptionRepo(files: Record<string, string>): string {
+  const dir = copyBaseRepo();
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(join(dir, path, ".."), { recursive: true });
+    writeFileSync(join(dir, path), content);
+  }
+  copyRustCage(dir);
+  linkNodeModules(dir);
+  return dir;
 }
 
 describe("INSTALL.md path B", () => {
@@ -748,6 +905,577 @@ describe("INSTALL.md steps 5 and 6 refuse a target that has commits", () => {
       expect(result.out).toBe("guard-ok\n");
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("INSTALL.md path B Rust", { timeout: 60_000 }, () => {
+  test("documents Rust detection, mandatory rust pack, probe and scope", () => {
+    const b1 = section("Step B1.");
+    expect(b1).toContain("Cargo.toml");
+    expect(b1).toContain("rust-repo");
+    expect(b1).toContain("no-package-json");
+    const b3 = section("Step B3.");
+    expect(b3).toContain("rules/rust/sgconfig.yml");
+    expect(b3).toContain("tools/adoption/");
+    const b3a = section("Step B3a.");
+    expect(b3a).toContain('"packs": ["rust"]');
+    expect(b3a).toContain('"packs": ["typescript", "rust"]');
+    expect(b3a).toContain(
+      "even when the code lives in `src/` and `package.json` already exists",
+    );
+    expect(b3a).toContain("sourceRoot");
+    expect(b3a).toContain("node_modules/");
+    expect(b3a).toContain("target/");
+    expect(b3a).toContain("git ls-files -co --exclude-standard");
+    const b3b = section("Step B3b.");
+    expect(b3b).toContain(
+      '"Posso criar um package.json só para a gaiola (Node 24, sem mudar o projeto Rust)?"',
+    );
+    const b4 = section("Step B4.");
+    expect(b4).toContain("0.51.3");
+    expect(b4).toContain("divergence:");
+    expect(b4).toContain("authorization");
+    expect(b4).toContain(
+      '"ast:test": "ast-grep test -c rules/rust/sgconfig.yml"',
+    );
+    expect(b4).toContain(
+      '"ast:test": "ast-grep test && ast-grep test -c rules/rust/sgconfig.yml"',
+    );
+    expect(b4).toContain("node_modules/");
+    expect(b4).toContain("target/");
+    expect(b4).toContain("allowBuilds:");
+    const b5 = section("Step B5.");
+    expect(b5).toContain("ast-grep-ignore");
+    expect(b5).toContain("#[allow(...)]");
+    expect(b5).toContain("#[expect(...)]");
+    expect(b5).toContain("writes no baseline");
+    expect(b5).toContain("inherited");
+    expect(b5).toContain("ask for authorization");
+    const b6 = section("Step B6.");
+    expect(b6).toContain("mimeograph-probe.rs");
+    expect(b6).toContain("STRICT mimeograph-probe.rs: rs-no-comments x1");
+    expect(b6).toContain("with or without `package.json`");
+    expect(b6).toContain("git check-ignore");
+    expect(b6).toContain("target/");
+  });
+
+  test("B1 detects pure and mixed Rust repositories and a dirty tree", () => {
+    const block = blockAfter(section("Step B1."), "Ask the human");
+    const pure = repoWith({
+      "Cargo.toml":
+        '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2024"\n',
+      "src/lib.rs": "pub fn probe() -> u8 { 42 }\n",
+      ".gitignore": "target/\n",
+    });
+    try {
+      const clean = runBlock(block, pure);
+      expect(clean.status).toBe(0);
+      expect(clean.out).toBe("no-package-json\nrust-repo\nb1-done\n");
+      writeFileSync(join(pure, "stray.txt"), "x\n");
+      const dirty = runBlock(block, pure);
+      expect(dirty.status).toBe(0);
+      expect(dirty.out).toBe(
+        "dirty-tree\nno-package-json\nrust-repo\nb1-done\n",
+      );
+    } finally {
+      rmSync(pure, { recursive: true, force: true });
+    }
+    const mixed = repoWith({
+      "package.json": "{}\n",
+      "Cargo.toml": '[package]\nname = "app"\nversion = "0.1.0"\n',
+      "src/index.ts": "export const x = 1;\n",
+      "src/lib.rs": "pub fn probe() -> u8 { 42 }\n",
+    });
+    try {
+      const result = runBlock(block, mixed);
+      expect(result.status).toBe(0);
+      expect(result.out).toBe("rust-repo\nb1-done\n");
+    } finally {
+      rmSync(mixed, { recursive: true, force: true });
+    }
+  });
+
+  test("B1 ignores tracked Rust files inside node_modules and root target", () => {
+    const dir = repoWith({
+      "package.json": "{}\n",
+      "src/index.ts": "export {};\n",
+      "node_modules/lib/tool.rs": "pub fn tool() {}\n",
+      "target/debug/generated.rs": "pub fn generated() {}\n",
+    });
+    try {
+      const result = runBlock(
+        blockAfter(section("Step B1."), "Ask the human"),
+        dir,
+      );
+      expect(result.status).toBe(0);
+      expect(result.out).toBe("b1-done\n");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("B3 copies the complete rules tree and tooling from the local repository", () => {
+    const dir = copyBaseRepo();
+    const copyBlock = shBlocks(section("Step B3."))[0];
+    if (copyBlock === undefined) {
+      throw new Error("B3 has no copy block");
+    }
+    const local = localGitEnv();
+    try {
+      const copy = runBlock(copyBlock, dir, local.env);
+      expect(copy.status).toBe(0);
+      expect(existsSync(join(dir, "sgconfig.yml"))).toBe(true);
+      expect(existsSync(join(dir, "rules/rust/sgconfig.yml"))).toBe(true);
+      expect(existsSync(join(dir, "rules/rust/rs-no-comments.yml"))).toBe(true);
+      expect(existsSync(join(dir, "rules/core/no-comments.yml"))).toBe(true);
+      expect(existsSync(join(dir, "tools/adoption/packs/rust/index.mts"))).toBe(
+        true,
+      );
+      const check = runBlock(blockAfter(section("Step B3."), "Check:"), dir);
+      expect(check.status).toBe(0);
+      expect(check.out).toBe("ok\nonly-new-paths\n");
+    } finally {
+      local.cleanup();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("B3a and B3b JSON materialize pure and mixed Rust targets and pnpm ast:test passes", () => {
+    const b3a = firstJson(section("Step B3a."));
+    const cargo =
+      '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2024"\nrust-version = "1.99.1"\n';
+    const cases: Array<{
+      name: string;
+      files: Record<string, string>;
+      packs: string[];
+      astTest: string;
+    }> = [
+      {
+        name: "pure",
+        files: {},
+        packs: ["rust"],
+        astTest: "ast-grep test -c rules/rust/sgconfig.yml",
+      },
+      {
+        name: "mixed",
+        files: { "src/index.ts": "export const x = 1;\n" },
+        packs: ["typescript", "rust"],
+        astTest: "ast-grep test && ast-grep test -c rules/rust/sgconfig.yml",
+      },
+    ];
+    for (const item of cases) {
+      const dir = plainDir({
+        "Cargo.toml": cargo,
+        "src/lib.rs": "pub fn probe() -> u8 { 42 }\n",
+        ".gitignore": "node_modules/\ntarget/\n",
+        ...item.files,
+      });
+      try {
+        copyRustCage(dir);
+        linkNodeModules(dir);
+        writeJson(join(dir, "mimeograph.json"), {
+          ...b3a,
+          sourceRoot: "src",
+          packs: item.packs,
+        });
+        writeJson(join(dir, "package.json"), rustPackage(item.astTest));
+        if (item.name === "pure") {
+          const check = runBlock(
+            blockAfter(section("Step B3b."), "Check:"),
+            dir,
+          );
+          expect(check.status).toBe(0);
+          expect(check.out).toBe(
+            "true\npnpm@12.23.0\n0.51.3\ntrue\ntrue\ntrue\n",
+          );
+        }
+        const astTest = runPnpmScript(dir, "ast:test");
+        if (astTest.status !== 0) {
+          throw new Error(
+            `pnpm ast:test failed for ${item.name}: ${astTest.out}${astTest.err}`,
+          );
+        }
+        expect(astTest.status).toBe(0);
+        expect(astTest.out).not.toContain("FAIL");
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
+
+  test("B4 keeps @ast-grep/cli at 0.51.3 and reports a divergent existing version", () => {
+    const guard = shBlocks(section("Step B4.")).find((block) =>
+      block.includes("ast-grep-version-ok"),
+    );
+    if (guard === undefined) {
+      throw new Error("B4 has no version guard block");
+    }
+    const declared = plainDir({
+      "src/lib.rs": "pub fn probe() -> u8 { 42 }\n",
+    });
+    writeJson(join(declared, "package.json"), {
+      name: "demo",
+      devDependencies: { "@ast-grep/cli": "0.50.0" },
+    });
+    writeJson(join(declared, "mimeograph.json"), {
+      version: 1,
+      sourceRoot: "src",
+      packs: ["rust"],
+    });
+    try {
+      const before = readFileSync(join(declared, "package.json"), "utf8");
+      const result = runBlock(guard, declared);
+      expect(result.status).not.toBe(0);
+      expect(result.err).toContain("divergence:");
+      expect(result.err).toContain("0.50.0");
+      expect(result.err).toContain("0.51.3");
+      expect(result.err).toContain("ask authorization");
+      expect(readFileSync(join(declared, "package.json"), "utf8")).toBe(before);
+    } finally {
+      rmSync(declared, { recursive: true, force: true });
+    }
+    const resolved = plainDir({
+      "src/lib.rs": "pub fn probe() -> u8 { 42 }\n",
+    });
+    writeJson(join(resolved, "package.json"), {
+      name: "demo",
+      devDependencies: { "@ast-grep/cli": "0.51.3" },
+    });
+    writeJson(join(resolved, "mimeograph.json"), {
+      version: 1,
+      sourceRoot: "src",
+      packs: ["rust"],
+    });
+    try {
+      mkdirSync(join(resolved, "node_modules/@ast-grep/cli"), {
+        recursive: true,
+      });
+      writeJson(join(resolved, "node_modules/@ast-grep/cli/package.json"), {
+        name: "@ast-grep/cli",
+        version: "0.50.0",
+      });
+      const result = runBlock(guard, resolved);
+      expect(result.status).not.toBe(0);
+      expect(result.err).toContain("divergence:");
+      expect(result.err).toContain("0.50.0");
+    } finally {
+      rmSync(resolved, { recursive: true, force: true });
+    }
+    const accepted = plainDir({
+      "src/lib.rs": "pub fn probe() -> u8 { 42 }\n",
+    });
+    writeJson(join(accepted, "package.json"), {
+      name: "demo",
+      devDependencies: { "@ast-grep/cli": "0.51.3" },
+    });
+    writeJson(join(accepted, "mimeograph.json"), {
+      version: 1,
+      sourceRoot: "src",
+      packs: ["rust"],
+    });
+    try {
+      const result = runBlock(guard, accepted);
+      expect(result.status).toBe(0);
+      expect(result.out).toContain("ast-grep-version-ok 0.51.3");
+    } finally {
+      rmSync(accepted, { recursive: true, force: true });
+    }
+  });
+
+  test("B5 refuses preexisting Rust suppressions without writing a baseline", () => {
+    const original = "#[allow(dead_code)]\npub fn allowed() {}\n";
+    const dir = rustAdoptionRepo({
+      "src/allow.rs": original,
+      "src/expect.rs": "#[expect(dead_code)]\npub fn expected() {}\n",
+    });
+    try {
+      const result = runBlock(
+        shBlocks(section("Step B5."))[0] ?? "",
+        dir,
+        scriptEnv(),
+      );
+      expect(result.status).not.toBe(0);
+      expect(result.err).toContain(
+        "src/allow.rs: suppression is prohibited: remove the ast-grep-ignore comment",
+      );
+      expect(result.err).toContain(
+        "src/expect.rs: suppression is prohibited: remove the ast-grep-ignore comment",
+      );
+      expect(existsSync(join(dir, "adoption/baseline.json"))).toBe(false);
+      expect(readFileSync(join(dir, "src/allow.rs"), "utf8")).toBe(original);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("B6 Rust probe fails as STRICT and returns to green after removal", () => {
+    const blocks = shBlocks(section("Step B6."));
+    const guard = blocks.find((block) => block.includes("git check-ignore"));
+    const probe = blocks.find(
+      (block) =>
+        block.includes("mimeograph-probe.rs") &&
+        block.includes("printf 'pub fn probe()") &&
+        block.includes("pnpm ast; echo"),
+    );
+    const remove = blocks.find((block) =>
+      block.includes("rm -f mimeograph-probe.rs"),
+    );
+    if (guard === undefined || probe === undefined || remove === undefined) {
+      throw new Error("missing Rust probe blocks in B6");
+    }
+    const dir = rustAdoptionRepo({
+      "src/lib.rs": "pub fn answer() -> u8 { 42 }\n",
+      "adoption/baseline.json": '{"version":1,"violations":{}}\n',
+    });
+    try {
+      const pathCheck = runBlock(guard, dir, scriptEnv());
+      expect(pathCheck.status).toBe(0);
+      expect(pathCheck.out).toContain("probe-path-ok");
+      const failed = runBlock(probe, dir, scriptEnv());
+      expect(failed.out).toContain(
+        "STRICT mimeograph-probe.rs: rs-no-comments x1",
+      );
+      expect(failed.out).toContain("exit=1");
+      expect(existsSync(join(dir, "mimeograph-probe.rs"))).toBe(true);
+      const green = runBlock(remove, dir, scriptEnv());
+      expect(green.status).toBe(0);
+      expect(green.out).toContain("adoption: ok");
+      expect(existsSync(join(dir, "mimeograph-probe.rs"))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("B6 refuses an existing or gitignored Rust probe", () => {
+    const guard = shBlocks(section("Step B6.")).find((block) =>
+      block.includes("git check-ignore"),
+    );
+    if (guard === undefined) {
+      throw new Error("B6 has no Rust probe path guard");
+    }
+    const existing = plainDir({
+      "mimeograph-probe.rs": "pub fn keep() {}\n",
+    });
+    try {
+      const result = runBlock(guard, existing, scriptEnv());
+      expect(result.status).not.toBe(0);
+      expect(result.err).toContain("already exists");
+      expect(readFileSync(join(existing, "mimeograph-probe.rs"), "utf8")).toBe(
+        "pub fn keep() {}\n",
+      );
+    } finally {
+      rmSync(existing, { recursive: true, force: true });
+    }
+    const ignored = copyBaseRepo();
+    writeFileSync(
+      join(ignored, ".gitignore"),
+      "node_modules/\ntarget/\nmimeograph-probe.rs\n",
+    );
+    try {
+      const result = runBlock(guard, ignored, scriptEnv());
+      expect(result.status).not.toBe(0);
+      expect(result.err).toContain("ignored");
+      expect(existsSync(join(ignored, "mimeograph-probe.rs"))).toBe(false);
+    } finally {
+      rmSync(ignored, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("INSTALL.md path E", { timeout: 60_000 }, () => {
+  test("documents prerequisites, assembly markers and local package naming", () => {
+    const step1 = section("Step 1.", "##");
+    expect(step1).toContain("**E. New Rust project**");
+    const eLines = step1
+      .split("\n")
+      .filter((line) => line.includes("If the answer is **E**"));
+    expect(eLines.join("\n")).toContain("rustup");
+    expect(eLines.join("\n")).toContain("1.99.1");
+    expect(eLines.join("\n")).toContain("Path E");
+    expect(eLines.join("\n")).toContain("Do not use steps 4 to 9");
+    const step2 = section("Step 2.", "##");
+    expect(step2).toContain("When the answer to step 1 was **E**");
+    expect(step2).toContain("rustup --version");
+    expect(step2).toContain("rustc --version");
+    expect(step2).toContain("1.99.1");
+    expect(step2).toContain("rustfmt");
+    expect(step2).toContain("clippy");
+    const body = section("Path E.", "##");
+    expect(body).toContain("Node 24");
+    expect(body).toContain("pnpm");
+    expect(body).toContain("rustup");
+    expect(body).toContain("templates/rust/");
+    expect(body).toContain("tools/adoption/");
+    expect(body).toContain("rules/rust/");
+    expect(body).toContain("rules/rust/sgconfig.yml");
+    expect(body).toContain("Cargo.toml");
+    expect(body).toContain("overwrite");
+    expect(body).toContain("May I touch CI?");
+    expect(body).toContain("May I push?");
+    expect(body).toContain("ask the human");
+    const e2 = section("Step E2.");
+    const copy = blockAfter(e2, "This copies only");
+    expect(copy).toContain(
+      'git -C "$TARGET" archive FETCH_HEAD templates/rust tools/adoption rules/rust | tar -x -C "$STAGE"',
+    );
+    expect(copy).toContain('cp -R "$STAGE/templates/rust/." "$TARGET/"');
+    expect(copy).toContain(
+      'cp -R "$STAGE/tools/adoption" "$TARGET/tools/adoption"',
+    );
+    expect(copy).toContain('cp -R "$STAGE/rules/rust" "$TARGET/rules/rust"');
+    expect(copy).toContain('git init -b main "$TARGET"');
+    expect(copy).toContain("pkg.name = process.argv[2]");
+    expect(copy).toContain("already has commits");
+    expect(copy).toContain("rules/rust/sgconfig.yml");
+    expect(copy).toContain("Cargo.toml");
+    expect(copy).toContain("not empty");
+    expect(e2).toContain('name = "app"');
+    expect(e2).toContain("Cargo.lock");
+    expect(e2).toContain("src/main.rs");
+    expect(e2).toContain("tests/app.rs");
+    expect(e2).toContain("cargo generate-lockfile");
+    const check = blockAfter(e2, "Check:");
+    expect(check).toContain("rules/rust/sgconfig.yml");
+    expect(check).toContain("tools/adoption/packs/rust/index.mts");
+    expect(check).toContain('test ! -e "$TARGET/sgconfig.yml"');
+    const e3 = section("Step E3.");
+    const blocks = shBlocks(e3);
+    expect(blocks).toHaveLength(3);
+    expect(blocks[0]).toContain("rustc --version");
+    expect(blocks[0]).toContain("1.99.1");
+    const metadata = "cargo metadata --offline --locked --format-version 1";
+    expect(blocks[1]).toContain(metadata);
+    expect(blocks[1]).toContain('pkg.name !== "app"');
+    expect(blocks[1]).toContain('pkg.edition !== "2024"');
+    expect(blocks[1]).toContain('pkg.rust_version !== "1.99.1"');
+    expect(blocks[1]).toContain("pkg.dependencies.length !== 0");
+    expect(blocks[2]).toContain("pnpm install");
+    expect(blocks[2]).toContain("pnpm check");
+    const order = blocks.join("\n");
+    const versionAt = order.indexOf("rustc --version");
+    const metadataAt = order.indexOf(metadata);
+    const installAt = order.indexOf("pnpm install");
+    const checkAt = order.indexOf("pnpm check");
+    expect(versionAt).toBeGreaterThanOrEqual(0);
+    expect(metadataAt).toBeGreaterThanOrEqual(0);
+    expect(versionAt).toBeLessThan(metadataAt);
+    expect(metadataAt).toBeLessThan(installAt);
+    expect(installAt).toBeLessThan(checkAt);
+    const e4 = section("Step E4.");
+    expect(e4).toContain("Mimeograph Rust project installed in <TARGET>.");
+    expect(e4).toContain("src/features/example_a");
+    expect(e4).toContain("tests/app.rs");
+  });
+
+  test("E2 assembles the Rust project locally, renames only package.json and passes Node/AST probes", () => {
+    const parent = mkdtempSync(join(tmpdir(), "install-doc-path-e-"));
+    const target = join(parent, "demo-app");
+    const local = localGitEnv();
+    try {
+      const result = runBlock(
+        blockAfter(section("Step E2."), "This copies only"),
+        target,
+        local.env,
+      );
+      expect(result.status).toBe(0);
+      expect(result.out).toContain("copy-ok");
+      const pkg = JSON.parse(
+        readFileSync(join(target, "package.json"), "utf8"),
+      ) as PackageManifest;
+      expect(pkg.name).toBe("demo-app");
+      expect(pkg.scripts?.["ast:test"]).toBe(
+        "ast-grep test -c rules/rust/sgconfig.yml",
+      );
+      expect(readFileSync(join(target, "Cargo.toml"), "utf8")).toContain(
+        'name = "app"',
+      );
+      expect(readFileSync(join(target, "Cargo.lock"), "utf8")).toContain(
+        'name = "app"',
+      );
+      expect(readFileSync(join(target, "src/main.rs"), "utf8")).toContain(
+        "app::run()",
+      );
+      expect(readFileSync(join(target, "tests/app.rs"), "utf8")).toContain(
+        "app::run()",
+      );
+      expect(existsSync(join(target, "rules/rust/sgconfig.yml"))).toBe(true);
+      expect(
+        existsSync(join(target, "tools/adoption/packs/rust/index.mts")),
+      ).toBe(true);
+      expect(existsSync(join(target, "sgconfig.yml"))).toBe(false);
+      expect(existsSync(join(target, "templates"))).toBe(false);
+      expect(existsSync(join(target, "rules/core"))).toBe(false);
+      const check = runBlock(
+        blockAfter(section("Step E2."), "Check:"),
+        target,
+        local.env,
+      );
+      expect(check.status).toBe(0);
+      expect(check.out).toBe("ok\ndemo-app\n");
+      linkNodeModules(target);
+      const env = { ...process.env, ...scriptEnv() };
+      const nodeProbe = spawnSync(
+        "node",
+        [
+          "-p",
+          "JSON.parse(require('node:fs').readFileSync('mimeograph.json', 'utf8')).packs.join(',')",
+        ],
+        { cwd: target, encoding: "utf8", env },
+      );
+      expect(nodeProbe.status).toBe(0);
+      expect(nodeProbe.stdout.trim()).toBe("rust");
+      const astTest = spawnSync(
+        join(root, "node_modules/.bin/ast-grep"),
+        ["test", "-c", "rules/rust/sgconfig.yml"],
+        { cwd: target, encoding: "utf8", env },
+      );
+      expect(astTest.status).toBe(0);
+    } finally {
+      local.cleanup();
+      rmSync(parent, { recursive: true, force: true });
+    }
+  });
+
+  test("E2 refuses existing markers and a target with commits", () => {
+    const parent = mkdtempSync(join(tmpdir(), "install-doc-path-e-refuse-"));
+    const copyBlock = blockAfter(section("Step E2."), "This copies only");
+    try {
+      const withCargo = join(parent, "cargo");
+      mkdirSync(withCargo, { recursive: true });
+      writeFileSync(join(withCargo, "Cargo.toml"), "[package]\n");
+      const cargoResult = runBlock(copyBlock, withCargo);
+      expect(cargoResult.status).not.toBe(0);
+      expect(cargoResult.err).toContain("Cargo.toml");
+      expect(cargoResult.err).toContain("refused");
+      expect(readFileSync(join(withCargo, "Cargo.toml"), "utf8")).toBe(
+        "[package]\n",
+      );
+      expect(existsSync(join(withCargo, "package.json"))).toBe(false);
+      const withRules = join(parent, "rules");
+      mkdirSync(join(withRules, "rules/rust"), { recursive: true });
+      writeFileSync(
+        join(withRules, "rules/rust/sgconfig.yml"),
+        "ruleDirs: []\n",
+      );
+      const rulesResult = runBlock(copyBlock, withRules);
+      expect(rulesResult.status).not.toBe(0);
+      expect(rulesResult.err).toContain("rules/rust/sgconfig.yml");
+      expect(existsSync(join(withRules, "package.json"))).toBe(false);
+      const committed = repoWith({ "README.md": "base\n" });
+      try {
+        const commitResult = runBlock(copyBlock, committed);
+        expect(commitResult.status).not.toBe(0);
+        expect(commitResult.err).toContain("already has commits");
+        expect(existsSync(join(committed, "package.json"))).toBe(false);
+        expect(readFileSync(join(committed, "README.md"), "utf8")).toBe(
+          "base\n",
+        );
+      } finally {
+        rmSync(committed, { recursive: true, force: true });
+      }
+    } finally {
+      rmSync(parent, { recursive: true, force: true });
     }
   });
 });
