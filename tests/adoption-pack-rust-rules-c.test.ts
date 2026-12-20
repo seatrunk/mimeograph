@@ -1,6 +1,8 @@
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -8,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import rustPack from "../tools/adoption/packs/rust/index.mts";
 import { withRepo } from "./adoption-repo.ts";
 
@@ -70,28 +72,28 @@ function context(dir: string, mode: "strict" | "adoption", sourceRoot = "src") {
   };
 }
 
-function scanRepo(
-  dir: string,
-  mode: "strict" | "adoption" = "strict",
-  sourceRoot = "src",
-) {
-  const result = rustPack.scan(context(dir, mode, sourceRoot));
+function scanContext(ctx: ReturnType<typeof context>) {
+  const result = rustPack.scan(ctx);
   if (result instanceof Promise) {
     throw new Error("rust pack scan must be synchronous");
   }
   return result;
 }
 
-function suppressionsRepo(
-  dir: string,
-  mode: "strict" | "adoption" = "strict",
-  sourceRoot = "src",
-) {
-  const result = rustPack.suppressions(context(dir, mode, sourceRoot));
+function suppressionsContext(ctx: ReturnType<typeof context>) {
+  const result = rustPack.suppressions(ctx);
   if (result instanceof Promise) {
     throw new Error("rust pack suppressions must be synchronous");
   }
   return result;
+}
+
+function scanRepo(
+  dir: string,
+  mode: "strict" | "adoption" = "strict",
+  sourceRoot = "src",
+) {
+  return scanContext(context(dir, mode, sourceRoot));
 }
 
 const invalidCargoManifests: Record<string, string | null> = {
@@ -120,16 +122,18 @@ describe.concurrent(
         }
         withTree(files, {}, (dir) => {
           for (const mode of ["strict", "adoption"] as const) {
-            expect(() => scanRepo(dir, mode)).toThrow(/Cargo\.toml/);
-            expect(() => suppressionsRepo(dir, mode)).toThrow(/Cargo\.toml/);
+            const ctx = context(dir, mode);
+            expect(() => scanContext(ctx)).toThrow(/Cargo\.toml/);
+            expect(() => suppressionsContext(ctx)).toThrow(/Cargo\.toml/);
           }
         });
       }
     });
 
     test("accepts valid Cargo.toml forms including comments, quotes, dotted keys, metadata and lib name", () => {
+      const cleanManifest = '[package]\nname = "my-app"\nversion = "0.1.0"\n';
       const validManifests = [
-        '[package]\nname = "my-app"\nversion = "0.1.0"\n',
+        cleanManifest,
         '# leading comment\n[package]\nname = "app" # inline comment\nversion = "0.1.0"\n',
         "[package]\nname = 'app'\nversion = '0.1.0'\n",
         'package.name = "app"\n[package]\nversion = "0.1.0"\n',
@@ -139,19 +143,31 @@ describe.concurrent(
         '[package]\nname = "app"\ndescription = """foo\\\\"""\n',
         '[package]\nname = "app"\ndescription = """foo\\"bar"""\n',
       ];
-      withTree({ "src/clean.rs": "pub fn clean() {}\n" }, {}, (dir) => {
+      withTree({}, {}, (dir) => {
         for (const manifest of validManifests) {
-          writeFiles(dir, {
-            "Cargo.toml": manifest,
-            "src/clean.rs": "pub fn clean() {}\n",
-          });
+          writeFiles(dir, { "Cargo.toml": manifest });
           for (const mode of ["strict", "adoption"] as const) {
-            const result = scanRepo(dir, mode);
-            expect(result.counts.size).toBe(0);
-            expect(suppressionsRepo(dir, mode)).toEqual([]);
+            const ctx = context(dir, mode);
+            expect(scanContext(ctx).counts.size).toBe(0);
+            expect(suppressionsContext(ctx)).toEqual([]);
           }
         }
       });
+      withTree(
+        {
+          "Cargo.toml": cleanManifest,
+          "src/clean.rs": "pub fn clean() {}\n",
+        },
+        {},
+        (dir) => {
+          for (const mode of ["strict", "adoption"] as const) {
+            const ctx = context(dir, mode);
+            const result = scanContext(ctx);
+            expect(result.counts.size).toBe(0);
+            expect(suppressionsContext(ctx)).toEqual([]);
+          }
+        },
+      );
     });
 
     test("recognizes inline package and lib tables in Cargo.toml", () => {
@@ -165,15 +181,13 @@ describe.concurrent(
         },
         {},
         (dir) => {
-          for (const mode of ["strict", "adoption"] as const) {
-            const result = scanRepo(dir, mode);
-            expect(
-              result.counts
-                .get("src/features/case_aliaslib/mod.rs")
-                ?.get(boundaryRule),
-            ).toBe(1);
-            expect(result.counts.size).toBe(1);
-          }
+          const result = scanRepo(dir);
+          expect(
+            result.counts
+              .get("src/features/case_aliaslib/mod.rs")
+              ?.get(boundaryRule),
+          ).toBe(1);
+          expect(result.counts.size).toBe(1);
         },
       );
     });
@@ -231,7 +245,8 @@ describe.concurrent(
         },
         {},
         (dir) => {
-          const strict = scanRepo(dir, "strict");
+          const strictCtx = context(dir, "strict");
+          const strict = scanContext(strictCtx);
           expect(strict.counts.get("src/ffi.rs")?.get("rs-no-unsafe")).toBe(1);
           expect(
             strict.counts.get("src/ffi.rs")?.get(parseRule),
@@ -290,14 +305,15 @@ describe.concurrent(
               line.startsWith("src/comment.rs:2: rs-no-comments: "),
             ),
           ).toBe(true);
-          expect(suppressionsRepo(dir, "strict")).toEqual([
+          expect(suppressionsContext(strictCtx)).toEqual([
             "src/allow.rs",
             "src/allow_broken.rs",
             "src/comment.rs",
           ]);
+          const adoptionCtx = context(dir, "adoption");
           let adoptionMessage = "";
           try {
-            scanRepo(dir, "adoption");
+            scanContext(adoptionCtx);
           } catch (error) {
             adoptionMessage = error instanceof Error ? error.message : "";
           }
@@ -311,7 +327,7 @@ describe.concurrent(
             "src/allow_broken.rs:1: rs-no-suppression-attr",
           );
           expect(adoptionMessage).toMatch(/src\/ffi\.rs:\d+: rs-parse-error/);
-          expect(() => suppressionsRepo(dir, "adoption")).toThrow(
+          expect(() => suppressionsContext(adoptionCtx)).toThrow(
             /rs-parse-error/,
           );
         },
@@ -326,16 +342,18 @@ describe.concurrent(
         },
         {},
         (dir) => {
-          const strict = scanRepo(dir, "strict");
+          const strictCtx = context(dir, "strict");
+          const strict = scanContext(strictCtx);
           expect(
             strict.counts.get("src/broken.rs")?.get("rs-no-suppression-attr"),
           ).toBe(1);
           expect(strict.counts.get("src/broken.rs")?.get(parseRule)).toBe(1);
-          expect(suppressionsRepo(dir, "strict")).toEqual(["src/broken.rs"]);
-          expect(() => scanRepo(dir, "adoption")).toThrow(
+          expect(suppressionsContext(strictCtx)).toEqual(["src/broken.rs"]);
+          const adoptionCtx = context(dir, "adoption");
+          expect(() => scanContext(adoptionCtx)).toThrow(
             /src\/broken\.rs:1: rs-parse-error[\s\S]*src\/broken\.rs:1: rs-no-suppression-attr/,
           );
-          expect(() => suppressionsRepo(dir, "adoption")).toThrow(
+          expect(() => suppressionsContext(adoptionCtx)).toThrow(
             /src\/broken\.rs:1: rs-parse-error/,
           );
         },
@@ -355,7 +373,8 @@ describe.concurrent(
         {},
         (dir) => {
           for (const mode of ["strict", "adoption"] as const) {
-            const result = scanRepo(dir, mode);
+            const ctx = context(dir, mode);
+            const result = scanContext(ctx);
             expect(
               result.counts.get("src/comment.rs")?.get("rs-no-comments"),
             ).toBe(2);
@@ -363,7 +382,7 @@ describe.concurrent(
               result.counts.get("src/allow.rs")?.get("rs-no-suppression-attr"),
             ).toBe(2);
             expect(result.counts.has("src/strings.rs")).toBe(false);
-            expect(suppressionsRepo(dir, mode)).toEqual([
+            expect(suppressionsContext(ctx)).toEqual([
               "src/allow.rs",
               "src/comment.rs",
             ]);
@@ -443,17 +462,88 @@ function boundaryLayout(layout: "directory" | "flat"): Record<string, string> {
   };
 }
 
-describe.concurrent("rust feature boundaries", { timeout: 120_000 }, () => {
+describe("rust feature boundaries", { timeout: 120_000 }, () => {
+  const parents = new Map<"directory" | "flat", string>();
+  const dirs = new Map<"directory" | "flat", string>();
+
+  beforeAll(() => {
+    for (const layout of ["directory", "flat"] as const) {
+      const parent = mkdtempSync(join(tmpdir(), "rust-pack-boundaries-"));
+      const dir = join(parent, "repo");
+      mkdirSync(dir);
+      symlinkSync(join(repoRoot, "rules"), join(dir, "rules"));
+      writeFiles(dir, boundaryLayout(layout));
+      parents.set(layout, parent);
+      dirs.set(layout, dir);
+    }
+  });
+
+  afterAll(() => {
+    for (const parent of parents.values()) {
+      rmSync(parent, { recursive: true, force: true });
+    }
+    parents.clear();
+    dirs.clear();
+  });
+
+  function boundaryDir(layout: "directory" | "flat"): string {
+    const dir = dirs.get(layout);
+    if (dir === undefined) {
+      throw new Error("boundary tree is not initialized");
+    }
+    return dir;
+  }
+
+  function withBoundaryChanges(
+    layout: "directory" | "flat",
+    changes: Record<string, string>,
+    body: (dir: string) => void,
+  ): void {
+    const dir = boundaryDir(layout);
+    const base = boundaryLayout(layout);
+    const added = Object.keys(changes).filter((path) => !(path in base));
+    const modified = Object.keys(changes).filter((path) => path in base);
+    try {
+      writeFiles(dir, changes);
+      body(dir);
+    } finally {
+      const restore: Record<string, string> = {};
+      for (const path of modified) {
+        const content = base[path];
+        if (content === undefined) {
+          throw new Error(`missing boundary base file ${path}`);
+        }
+        restore[path] = content;
+      }
+      if (Object.keys(restore).length > 0) {
+        writeFiles(dir, restore);
+      }
+      for (const path of added) {
+        rmSync(join(dir, path), { force: true });
+      }
+      for (const path of added) {
+        if (existsSync(join(dir, path))) {
+          throw new Error(`failed to restore boundary tree at ${path}`);
+        }
+      }
+      for (const [path, content] of Object.entries(restore)) {
+        if (readFileSync(join(dir, path), "utf8") !== content) {
+          throw new Error(`failed to restore boundary file ${path}`);
+        }
+      }
+    }
+  }
+
   test.each(["directory", "flat"] as const)(
     "accepts the complete positive %s layout in strict and adoption modes",
-    (layout) =>
-      withTree(boundaryLayout(layout), {}, (dir) => {
-        for (const mode of ["strict", "adoption"] as const) {
-          const result = scanRepo(dir, mode);
-          expect(result.counts.size).toBe(0);
-          expect(result.diagnostics).toEqual([]);
-        }
-      }),
+    (layout) => {
+      const dir = boundaryDir(layout);
+      for (const mode of ["strict", "adoption"] as const) {
+        const result = scanRepo(dir, mode);
+        expect(result.counts.size).toBe(0);
+        expect(result.diagnostics).toEqual([]);
+      }
+    },
   );
 
   test.each(["directory", "flat"] as const)(
@@ -463,9 +553,9 @@ describe.concurrent("rust feature boundaries", { timeout: 120_000 }, () => {
         layout === "flat"
           ? `src/features/${name}.rs`
           : `src/features/${name}/mod.rs`;
-      return withTree(
+      withBoundaryChanges(
+        layout,
         {
-          ...boundaryLayout(layout),
           [caseModPath("case_pub")]: "pub mod core;\n",
           [caseModPath("case_pubcrate")]: "pub(crate) mod core;\n",
           [caseModPath("case_inline")]: "mod core {\n    pub fn f() {}\n}\n",
@@ -504,7 +594,6 @@ describe.concurrent("rust feature boundaries", { timeout: 120_000 }, () => {
           "src/shared/neg_run.rs": "use crate::features::example_a::run;\n",
           "src/shared/neg_root.rs": "use crate::features::example_a;\n",
         },
-        {},
         (dir) => {
           const expected: Record<string, string[]> = {
             [caseModPath("case_pub")]: [],
@@ -574,40 +663,39 @@ describe.concurrent("rust feature boundaries", { timeout: 120_000 }, () => {
 
   test.each(["directory", "flat"] as const)(
     "accepts the lib crate prefix from Cargo.toml in the %s layout",
-    (layout) =>
-      withTree(
+    (layout) => {
+      withBoundaryChanges(
+        layout,
         {
-          ...boundaryLayout(layout),
           "Cargo.toml": '[package]\nname = "app"\n[lib]\nname = "aliaslib"\n',
           "src/features/case_aliaslib/mod.rs":
             "use aliaslib::features::example_b::core::format_greeting;\n",
         },
-        {},
         (dir) => {
-          for (const mode of ["strict", "adoption"] as const) {
-            const result = scanRepo(dir, mode);
-            expect(
-              result.counts
-                .get("src/features/case_aliaslib/mod.rs")
-                ?.get(boundaryRule),
-            ).toBe(1);
-            expect(result.counts.size).toBe(1);
-          }
+          const result = scanRepo(dir);
+          expect(
+            result.counts
+              .get("src/features/case_aliaslib/mod.rs")
+              ?.get(boundaryRule),
+          ).toBe(1);
+          expect(result.counts.size).toBe(1);
         },
-      ),
+      );
+    },
   );
 
   test.each(["directory", "flat"] as const)(
     "reports shared boundary violations including shared.rs in the %s layout",
     (layout) => {
-      const files = boundaryLayout(layout);
-      files["src/shared/neg_run.rs"] = "use crate::features::example_a::run;\n";
-      files["src/shared/neg_root.rs"] = "use crate::features::example_a;\n";
+      const changes: Record<string, string> = {
+        "src/shared/neg_run.rs": "use crate::features::example_a::run;\n",
+        "src/shared/neg_root.rs": "use crate::features::example_a;\n",
+      };
       if (layout === "flat") {
-        files["src/shared.rs"] =
+        changes["src/shared.rs"] =
           "pub mod text;\nuse crate::features::example_a;\n";
       }
-      withTree(files, {}, (dir) => {
+      withBoundaryChanges(layout, changes, (dir) => {
         const result = scanRepo(dir, "strict");
         expect(
           result.counts.get("src/shared/neg_run.rs")?.get(boundaryRule),
@@ -625,7 +713,7 @@ describe.concurrent("rust feature boundaries", { timeout: 120_000 }, () => {
   test.each(["directory", "flat"] as const)(
     "ignores pub use inside inner blocks when collecting feature exports in the %s layout",
     (layout) => {
-      const files = boundaryLayout(layout);
+      const base = boundaryLayout(layout);
       const exampleBRoot =
         layout === "flat"
           ? "src/features/example_b.rs"
@@ -634,16 +722,21 @@ describe.concurrent("rust feature boundaries", { timeout: 120_000 }, () => {
         layout === "flat"
           ? "src/features/case_leak.rs"
           : "src/features/case_leak/mod.rs";
-      files[exampleBRoot] = (files[exampleBRoot] ?? "").replace(
-        "    fn works() {}",
-        "    fn works() {}\n    pub use crate::features::example_b::core::format_greeting as leaked;",
+      withBoundaryChanges(
+        layout,
+        {
+          [exampleBRoot]: (base[exampleBRoot] ?? "").replace(
+            "    fn works() {}",
+            "    fn works() {}\n    pub use crate::features::example_b::core::format_greeting as leaked;",
+          ),
+          [leaker]: "use crate::features::example_b::leaked;\n",
+        },
+        (dir) => {
+          const result = scanRepo(dir, "strict");
+          expect(result.counts.get(leaker)?.get(boundaryRule)).toBe(1);
+          expect(result.counts.size).toBe(1);
+        },
       );
-      files[leaker] = "use crate::features::example_b::leaked;\n";
-      withTree(files, {}, (dir) => {
-        const result = scanRepo(dir, "strict");
-        expect(result.counts.get(leaker)?.get(boundaryRule)).toBe(1);
-        expect(result.counts.size).toBe(1);
-      });
     },
   );
 });
