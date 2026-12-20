@@ -159,6 +159,7 @@ const originalSpawn = childProcess.spawn;
 const originalSpawnSync = childProcess.spawnSync;
 const astgrepCache = new Map();
 const astgrepSpawnCache = new Map();
+let activeEnvKey = "";
 
 function fileState(path) {
   const hash = createHash("sha256");
@@ -201,16 +202,24 @@ function isFileTarget(cwd, args) {
   return false;
 }
 
-function astgrepKey(cwd, args, env) {
+function envFingerprint(env) {
   const hash = createHash("sha256");
-  const source = env === undefined || env === null ? process.env : env;
-  for (const key of Object.keys(source).sort()) {
-    const value = source[key];
+  for (const key of Object.keys(env).sort()) {
+    const value = env[key];
     hash.update(key);
     hash.update("\0");
     hash.update(typeof value === "string" ? value : "");
     hash.update("\0");
   }
+  return hash.digest("hex");
+}
+
+function astgrepKey(cwd, args, env) {
+  const hash = createHash("sha256");
+  hash.update(
+    env === undefined || env === null ? activeEnvKey : envFingerprint(env),
+  );
+  hash.update("\0");
   for (const arg of args) {
     const normalized =
       arg === cwd
@@ -237,14 +246,14 @@ function astgrepKey(cwd, args, env) {
 const cwdToken = "\\u0000mimeograph-cwd\\u0000";
 
 function encodeCwd(value, cwd) {
-  if (typeof value !== "string") {
+  if (typeof value !== "string" || !value.includes(cwd)) {
     return value;
   }
   return value.split(cwd).join(cwdToken);
 }
 
 function decodeCwd(value, cwd) {
-  if (typeof value !== "string") {
+  if (typeof value !== "string" || !value.includes(cwdToken)) {
     return value;
   }
   return value.split(cwdToken).join(cwd);
@@ -407,6 +416,7 @@ async function handle(message) {
     for (const [key, value] of Object.entries(message.env)) {
       process.env[key] = value;
     }
+    activeEnvKey = envFingerprint(process.env);
     process.chdir(message.cwd);
     process.exitCode = 0;
     run += 1;
