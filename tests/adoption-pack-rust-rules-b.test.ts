@@ -123,7 +123,8 @@ const invalidFiles: Record<string, string> = {
     "",
   ].join("\n"),
   "src/panic_macro.rs": 'pub fn f() {\n    panic!("boom");\n}\n',
-  "src/discard.rs": "fn fetch() -> u32 {\n    1\n}\n\npub fn f() {\n    let _ = fetch();\n}\n",
+  "src/discard.rs":
+    "fn fetch() -> u32 {\n    1\n}\n\npub fn f() {\n    let _ = fetch();\n}\n",
   "src/format_discard.rs": 'pub fn f() {\n    let _ = format!("x");\n}\n',
   "src/underscore_assign.rs":
     "fn fetch() -> u32 {\n    1\n}\n\npub fn f() {\n    _ = fetch();\n}\n",
@@ -155,7 +156,8 @@ const invalidFiles: Record<string, string> = {
   "src/shadow_decl.rs": "pub struct Result;\n",
   "src/shadow_import.rs": "use std::result::Result as Ok;\n",
   "src/shadow_enum.rs": "pub enum Option {\n    A,\n}\n",
-  "src/shadow_generic.rs": "pub fn g<Result>(x: Result) -> Result {\n    x\n}\n",
+  "src/shadow_generic.rs":
+    "pub fn g<Result>(x: Result) -> Result {\n    x\n}\n",
   "src/shadow_macro.rs": [
     "macro_rules! panic {",
     "    () => {};",

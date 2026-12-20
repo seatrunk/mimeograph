@@ -81,13 +81,7 @@ const shadowPreludeNames = new Set([
   "None",
 ]);
 
-const shadowBindingNames = new Set([
-  "Result",
-  "Ok",
-  "Err",
-  "Option",
-  "Some",
-]);
+const shadowBindingNames = new Set(["Result", "Ok", "Err", "Option", "Some"]);
 
 const shadowMacroNames = new Set([
   "panic",
@@ -780,9 +774,7 @@ function addShadowTokenMatches(
         continue;
       }
       const macroRedefinition =
-        isMacro &&
-        previousName === "macro_rules" &&
-        between.includes("!");
+        isMacro && previousName === "macro_rules" && between.includes("!");
       if (macroRedefinition) {
         recordMatch(
           accumulator,

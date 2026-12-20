@@ -9,18 +9,18 @@ valid:
 invalid:
   - "fn f() { x.unwrap(); }"
   - "fn f() { x.r#unwrap(); }"
-  - "fn f() { x.expect(\"m\"); }"
+  - 'fn f() { x.expect("m"); }'
   - "fn f() { x.unwrap_unchecked(); }"
   - "fn f() { x.unwrap_err(); }"
-  - "fn f() { x.expect_err(\"m\"); }"
+  - 'fn f() { x.expect_err("m"); }'
   - "fn f() { x.unwrap_err_unchecked(); }"
   - "fn f() { Option::unwrap(x); }"
   - "fn f() { <Option<u32>>::unwrap(x); }"
   - "fn f() { let f = Option::<u32>::unwrap; }"
-  - "fn f() { std::result::Result::expect(r, \"m\"); }"
-  - "fn f() { panic!(\"x\"); }"
-  - "fn f() { r#panic!(\"x\"); }"
-  - "fn f() { std::panic!(\"x\"); }"
+  - 'fn f() { std::result::Result::expect(r, "m"); }'
+  - 'fn f() { panic!("x"); }'
+  - 'fn f() { r#panic!("x"); }'
+  - 'fn f() { std::panic!("x"); }'
   - "fn f() { todo!(); }"
   - "fn f() { unimplemented!(); }"
   - "fn f() { unreachable!(); }"
@@ -40,5 +40,5 @@ invalid:
   - "fn f() { _ = fallible(); }"
   - "fn f() { let _ = fetch().await; }"
   - "fn f() { _ = fetch().await; }"
-  - "fn f() { let _ = format!(\"x\"); }"
-  - "fn f() { _ = format!(\"x\"); }"
+  - 'fn f() { let _ = format!("x"); }'
+  - 'fn f() { _ = format!("x"); }'
