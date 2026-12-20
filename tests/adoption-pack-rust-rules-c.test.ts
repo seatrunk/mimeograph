@@ -676,8 +676,7 @@ describe.concurrent("rust feature boundaries", { timeout: 120_000 }, () => {
           root,
           layout,
           {
-            "Cargo.toml":
-              '[package]\nname = "app"\n[lib]\nname = "aliaslib"\n',
+            "Cargo.toml": '[package]\nname = "app"\n[lib]\nname = "aliaslib"\n',
             "src/features/case_aliaslib/mod.rs":
               "use aliaslib::features::example_b::core::format_greeting;\n",
           },
