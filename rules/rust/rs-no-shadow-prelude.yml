@@ -106,3 +106,13 @@ rule:
             inside:
               kind: use_as_clause
               stopBy: end
+        - not:
+            inside:
+              kind: scoped_identifier
+              field: path
+              stopBy: end
+        - not:
+            inside:
+              kind: scoped_use_list
+              field: path
+              stopBy: end

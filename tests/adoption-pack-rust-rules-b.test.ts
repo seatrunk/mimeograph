@@ -102,6 +102,40 @@ const validFiles: Record<string, string> = {
     "}",
     "",
   ].join("\n"),
+  "src/imports.rs": [
+    "use std::result::Result::Ok as MyOk;",
+    "use std::result::Result::{Ok as MyOkAlias};",
+    "",
+    "pub fn valid_imports() -> (Result<u8, ()>, Result<u8, ()>) {",
+    "    (MyOk(1), MyOkAlias(2))",
+    "}",
+    "",
+  ].join("\n"),
+  "src/import_macro.rs": [
+    "macro_rules! import_tokens {",
+    "    () => {",
+    "        use std::result::Result::Ok as MyOk;",
+    "        use std::result::Result::{Ok as MyOkAlias};",
+    "    };",
+    "}",
+    "",
+  ].join("\n"),
+  "src/panic_module.rs": [
+    "mod panic {",
+    "    macro_rules! something {",
+    "        ($value:expr) => {",
+    "            $value",
+    "        };",
+    "    }",
+    "",
+    "    pub(crate) use something;",
+    "}",
+    "",
+    "pub fn custom_macro() -> u8 {",
+    "    panic::something!(1)",
+    "}",
+    "",
+  ].join("\n"),
 };
 
 const invalidFiles: Record<string, string> = {
@@ -178,6 +212,25 @@ const invalidFiles: Record<string, string> = {
     "}",
     "",
   ].join("\n"),
+  "src/shadow_import_qualified.rs": "use std::result::Result;\n",
+  "src/shadow_import_option.rs": "use std::option::Option;\n",
+  "src/shadow_import_ok.rs": "use std::result::Result::Ok;\n",
+  "src/panic_path.rs": 'pub fn f() {\n    core::panic!("boom");\n}\n',
+  "src/closure_macro.rs": [
+    "macro_rules! closure {",
+    "    () => {",
+    "        let _ = |_, Result| Result;",
+    "    };",
+    "}",
+    "",
+  ].join("\n"),
+  "src/closure_binding.rs": [
+    "pub fn closure_binding() -> u8 {",
+    "    let closure = |_, Result: u8| Result;",
+    "    closure(0u8, 1u8)",
+    "}",
+    "",
+  ].join("\n"),
 };
 
 const expectedCounts: Record<string, Record<string, number>> = {
@@ -196,6 +249,12 @@ const expectedCounts: Record<string, Record<string, number>> = {
   "src/shadow_generic.rs": { [shadowRule]: 1 },
   "src/shadow_macro.rs": { [shadowRule]: 2 },
   "src/shadow_binding.rs": { [shadowRule]: 4 },
+  "src/shadow_import_qualified.rs": { [shadowRule]: 1 },
+  "src/shadow_import_option.rs": { [shadowRule]: 1 },
+  "src/shadow_import_ok.rs": { [shadowRule]: 1 },
+  "src/panic_path.rs": { [panicRule]: 1 },
+  "src/closure_macro.rs": { [shadowRule]: 1 },
+  "src/closure_binding.rs": { [shadowRule]: 1 },
 };
 
 describe.concurrent("rust panic and shadow rules", { timeout: 120_000 }, () => {
@@ -218,7 +277,7 @@ describe.concurrent("rust panic and shadow rules", { timeout: 120_000 }, () => {
             expect(result.counts.get(file)?.get(rule)).toBe(count);
           }
         }
-        expect(result.diagnostics).toHaveLength(20);
+        expect(result.diagnostics).toHaveLength(26);
         for (const diagnostic of result.diagnostics) {
           expect(diagnostic).toMatch(/^src\/[a-z_]+\.rs:\d+: rs-[a-z-]+: /);
         }
@@ -239,6 +298,26 @@ describe.concurrent("rust panic and shadow rules", { timeout: 120_000 }, () => {
         ).toHaveLength(1);
       }
     }));
+
+  test("ignores prelude names in generic, tuple and pattern positions", () =>
+    withRepo(
+      {
+        "mimeograph.json": rustConfig,
+        "Cargo.toml": cargoToml,
+        "src/call_generic.rs": "fn f() { call::<u8, Result, u8>(); }\n",
+        "src/trait_bound.rs": "trait Foo: Bar<A, Result, B> {}\n",
+        "src/type_pair.rs": "type Pair = (u8, Option, u8);\n",
+        "src/ok_pattern.rs": "fn f() { let Ok(x) = r; }\n",
+        "src/result_struct_pattern.rs":
+          "fn f() { let Result { a }: Result<T, E> = r; }\n",
+        "src/panic_hook.rs": "fn f() { panic::set_hook(); }\n",
+      },
+      (repo) => {
+        const result = scanRepo(repo, "strict");
+        expect(result.counts.size).toBe(0);
+        expect(result.diagnostics).toEqual([]);
+      },
+    ));
 
   test("counts two occurrences of the same id on the same line", () =>
     withRepo(

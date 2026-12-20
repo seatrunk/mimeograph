@@ -676,6 +676,93 @@ function previousNonWhitespace(content: string, index: number): number {
   return cursor;
 }
 
+function followedByDoubleColon(content: string, index: number): boolean {
+  const next = nextNonWhitespace(content, index);
+  return content[next] === ":" && content[next + 1] === ":";
+}
+
+interface ClosureEvent {
+  readonly char: string;
+  readonly position: number;
+}
+
+function closureEvents(content: string): ClosureEvent[] {
+  const events: ClosureEvent[] = [];
+  const tracked = "|()[]{}<>";
+  let cursor = 0;
+  while (cursor < content.length) {
+    const char = content[cursor] ?? "";
+    if (content.startsWith("//", cursor)) {
+      const newline = content.indexOf("\n", cursor + 2);
+      cursor = newline === -1 ? content.length : newline + 1;
+      continue;
+    }
+    if (content.startsWith("/*", cursor)) {
+      cursor = skipBlockComment(content, cursor);
+      continue;
+    }
+    const hashes = rawStringHashCount(content, cursor);
+    if (hashes !== null) {
+      cursor = skipRawString(content, cursor, hashes);
+      continue;
+    }
+    if ((char === "b" || char === "c") && content[cursor + 1] === '"') {
+      cursor = skipQuoted(content, cursor + 1, '"');
+      continue;
+    }
+    if ((char === "b" || char === "c") && content[cursor + 1] === "'") {
+      const end = skipCharLiteral(content, cursor + 1);
+      cursor = end ?? cursor + 2;
+      continue;
+    }
+    if (char === '"') {
+      cursor = skipQuoted(content, cursor, '"');
+      continue;
+    }
+    if (char === "'") {
+      const end = skipCharLiteral(content, cursor);
+      cursor = end ?? cursor + 1;
+      continue;
+    }
+    if (content.startsWith("||", cursor)) {
+      cursor += 2;
+      continue;
+    }
+    if (tracked.includes(char)) {
+      events.push({ char, position: cursor });
+    }
+    cursor += 1;
+  }
+  return events;
+}
+
+function opensClosureParameters(content: string, position: number): boolean {
+  const previous = previousNonWhitespace(content, position);
+  if (previous < 0) {
+    return false;
+  }
+  const char = content[previous] ?? "";
+  if ("=([{,;:>".includes(char)) {
+    return true;
+  }
+  if (!/[A-Za-z_]/.test(char)) {
+    return false;
+  }
+  let start = previous;
+  while (start >= 0 && /[A-Za-z0-9_]/.test(content[start] ?? "")) {
+    start -= 1;
+  }
+  const word = content.slice(start + 1, previous + 1);
+  return (
+    word === "move" ||
+    word === "async" ||
+    word === "static" ||
+    word === "return" ||
+    word === "yield" ||
+    word === "break"
+  );
+}
+
 function isMemberAccess(content: string, index: number): boolean {
   const previous = previousNonWhitespace(content, index);
   if (previous < 0) {
@@ -736,11 +823,45 @@ function addShadowTokenMatches(
   for (const file of files) {
     const content = readFileSync(join(root, file), "utf8");
     const tokens = lexIdentifiers(content);
+    const events = closureEvents(content);
+    let eventIndex = 0;
+    let inClosureParameters = false;
+    let closureDepth = 0;
     let useSeen = false;
     for (let index = 0; index < tokens.length; index += 1) {
       const token = tokens[index];
       if (token === undefined) {
         continue;
+      }
+      while (eventIndex < events.length) {
+        const event = events[eventIndex];
+        if (event === undefined || event.position >= token.start) {
+          break;
+        }
+        eventIndex += 1;
+        if (event.char === "|") {
+          if (inClosureParameters) {
+            inClosureParameters = false;
+            closureDepth = 0;
+          } else if (opensClosureParameters(content, event.position)) {
+            inClosureParameters = true;
+            closureDepth = 0;
+          }
+          continue;
+        }
+        if (!inClosureParameters) {
+          continue;
+        }
+        if (
+          event.char === "(" ||
+          event.char === "[" ||
+          event.char === "{" ||
+          event.char === "<"
+        ) {
+          closureDepth += 1;
+        } else {
+          closureDepth = Math.max(0, closureDepth - 1);
+        }
       }
       const previous = index > 0 ? tokens[index - 1] : undefined;
       const next = index + 1 < tokens.length ? tokens[index + 1] : undefined;
@@ -822,9 +943,15 @@ function addShadowTokenMatches(
           beforeChar === "<");
       const pipeBinding =
         boundName &&
+        inClosureParameters &&
+        closureDepth === 0 &&
         (beforeChar === "|" || beforeChar === ",") &&
         (afterChar === "|" || afterChar === ",");
-      const useBinding = useSeen && nextName !== "as" && !parameterBinding;
+      const useBinding =
+        useSeen &&
+        nextName !== "as" &&
+        !parameterBinding &&
+        !followedByDoubleColon(content, token.end);
       if (letOrForBinding || parameterBinding || pipeBinding || useBinding) {
         recordMatch(
           accumulator,

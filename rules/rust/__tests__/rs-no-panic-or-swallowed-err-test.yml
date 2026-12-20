@@ -6,6 +6,8 @@ valid:
   - "fn f() { let y = r.ok(); }"
   - "fn f() { match r { Ok(v) => v, Err(e) => return Err(e) } }"
   - "fn f() { assert_eq!(a, b); }"
+  - 'panic::something!("x");'
+  - "panic::set_hook();"
 invalid:
   - "fn f() { x.unwrap(); }"
   - "fn f() { x.r#unwrap(); }"
@@ -42,3 +44,4 @@ invalid:
   - "fn f() { _ = fetch().await; }"
   - 'fn f() { let _ = format!("x"); }'
   - 'fn f() { _ = format!("x"); }'
+  - 'fn f() { core::panic!("x"); }'

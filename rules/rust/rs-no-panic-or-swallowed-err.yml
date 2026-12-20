@@ -53,12 +53,20 @@ rule:
         - inside:
             kind: scoped_identifier
             field: name
-    - kind: macro_invocation
-      has:
-        field: macro
-        stopBy: end
-        kind: identifier
-        matches: panic-macro-name
+    - any:
+        - kind: macro_invocation
+          has:
+            field: macro
+            kind: identifier
+            matches: panic-macro-name
+        - kind: macro_invocation
+          has:
+            field: macro
+            kind: scoped_identifier
+            has:
+              field: name
+              kind: identifier
+              matches: panic-macro-name
     - kind: match_arm
       all:
         - has:
