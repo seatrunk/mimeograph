@@ -276,6 +276,18 @@ describe.concurrent(
         }
       }));
 
+    test("strict scan reports a suppression before a parse error", () =>
+      withRepo(legacyRust, (repo) => {
+        repo.write({
+          "src/allow_broken.rs": "#[allow(dead_code)] fn broken() {\n",
+        });
+        const result = runCli(repo, "scan");
+        expect(result.status).toBe(1);
+        expect(result.text).toContain(
+          "src/allow_broken.rs: suppression is prohibited",
+        );
+      }));
+
     test("parse errors exit 2 in adoption mode without creating or changing the baseline", () =>
       withRepo(legacyRust, (repo) => {
         repo.write(brokenFiles);
@@ -295,6 +307,69 @@ describe.concurrent(
           expect(result.status).toBe(2);
           expectBrokenReport(result.text);
           expect(repo.read(baselineFile)).toBe(before);
+        }
+        expect(repo.git("status", "--porcelain")).toBe("");
+      }));
+
+    test("each parse-error fixture alone exits 2 in adoption mode with and without a baseline", () =>
+      withRepo(legacyRust, (repo) => {
+        const fixtures = [
+          {
+            path: "src/broken.rs",
+            source: "fn broken() {\n",
+            report: ["src/broken.rs:1: rs-parse-error: "],
+          },
+          {
+            path: "src/allow_broken.rs",
+            source: "#[allow(dead_code)] fn broken() {\n",
+            report: [
+              "src/allow_broken.rs:1: rs-parse-error: ",
+              "recognized diagnostics in src/allow_broken.rs:",
+              "src/allow_broken.rs:1: rs-no-suppression-attr: ",
+            ],
+          },
+        ] as const;
+        const checkReport = (
+          text: string,
+          fixture: (typeof fixtures)[number],
+        ): void => {
+          expect(text).toContain(parseReason);
+          for (const needle of fixture.report) {
+            expect(text).toContain(needle);
+          }
+          for (const other of fixtures) {
+            if (other.path !== fixture.path) {
+              expect(text).not.toContain(other.path);
+            }
+          }
+        };
+        for (const fixture of fixtures) {
+          repo.write({ [fixture.path]: fixture.source });
+          for (const command of ["init", "update"] as const) {
+            const result = runCli(repo, command);
+            expect(
+              result.status,
+              `${fixture.path} ${command} no baseline`,
+            ).toBe(2);
+            checkReport(result.text, fixture);
+            expect(repo.exists(baselineFile)).toBe(false);
+          }
+          rmSync(join(repo.dir, fixture.path), { force: true });
+        }
+        adopted(repo);
+        const before = repo.read(baselineFile);
+        expect(repo.git("show", `main:${baselineFile}`)).toBe(before);
+        for (const fixture of fixtures) {
+          repo.write({ [fixture.path]: fixture.source });
+          repo.commit(`add ${fixture.path}`);
+          for (const command of ["init", "update", "scan"] as const) {
+            const result = runCli(repo, command);
+            expect(result.status, `${fixture.path} ${command}`).toBe(2);
+            checkReport(result.text, fixture);
+            expect(repo.read(baselineFile)).toBe(before);
+          }
+          rmSync(join(repo.dir, fixture.path), { force: true });
+          repo.commit(`remove ${fixture.path}`);
         }
         expect(repo.git("status", "--porcelain")).toBe("");
       }));
