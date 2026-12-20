@@ -582,7 +582,8 @@ describe.concurrent("rust feature boundaries", { timeout: 120_000 }, () => {
               "pub use crate::features::example_b::core::format_greeting;\n",
             "src/features/case_ghost_feature/mod.rs":
               "use crate::features::ghost::x;\n",
-            "src/features/case_glob_features/mod.rs": "use crate::features::*;\n",
+            "src/features/case_glob_features/mod.rs":
+              "use crate::features::*;\n",
             "src/features/case_glob_feature/mod.rs":
               "use crate::features::example_b::*;\n",
             "src/features/case_super/mod.rs":
