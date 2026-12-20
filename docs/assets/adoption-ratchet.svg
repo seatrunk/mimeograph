@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 384" width="960" height="384" role="img" aria-label="Adoption Mode one-way ratchet: strict on new or changed files, frozen on untouched legacy files, and baseline shrinks as files are cleaned">
+  <defs>
+    <marker id="ratchet-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#1C1530"/>
+    </marker>
+    <marker id="ratchet-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#B82942"/>
+    </marker>
+  </defs>
+
+  <rect x="14" y="14" width="938" height="362" rx="16" fill="#A78BFA"/>
+  <rect x="8" y="8" width="938" height="362" rx="16" fill="#F4EFE3" stroke="#1C1530" stroke-width="2.5"/>
+
+  <text x="36" y="42" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,Menlo,Consolas,monospace" font-size="11" font-weight="700" fill="#5B2EBF" letter-spacing="1.6">EXISTING REPOSITORIES · ADOPTION MODE</text>
+  <text x="36" y="68" font-family="Inter,system-ui,-apple-system,Segoe UI,sans-serif" font-size="21" font-weight="700" fill="#1C1530">The One-Way Ratchet — Zero Day-One Rewrite, Zero Regressions</text>
+
+  <!-- Left Column: Setup -->
+  <rect x="40" y="96" width="210" height="104" rx="10" fill="#EAE2CE"/>
+  <rect x="36" y="92" width="210" height="104" rx="10" fill="#FCF9F2" stroke="#1C1530" stroke-width="2"/>
+  <text x="50" y="114" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="11" font-weight="700" fill="#5B2EBF">1 · SNAPSHOT LEGACY</text>
+  <rect x="50" y="124" width="182" height="24" rx="5" fill="#1C1530"/>
+  <text x="60" y="140" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="11" font-weight="600" fill="#F4EFE3">$ pnpm adoption:init</text>
+  <text x="50" y="168" font-family="Inter,system-ui,-apple-system,sans-serif" font-size="11" fill="#4E4666">Commits current debt to</text>
+  <text x="50" y="184" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="11" font-weight="600" fill="#1C1530">adoption/baseline.json</text>
+
+  <line x1="141" y1="196" x2="141" y2="218" stroke="#1C1530" stroke-width="2" marker-end="url(#ratchet-arrow)"/>
+
+  <rect x="40" y="228" width="210" height="118" rx="10" fill="#EAE2CE"/>
+  <rect x="36" y="224" width="210" height="118" rx="10" fill="#FCF9F2" stroke="#1C1530" stroke-width="2"/>
+  <text x="50" y="246" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="11" font-weight="700" fill="#5B2EBF">2 · SELECT PACKS</text>
+  <text x="50" y="266" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="10.5" fill="#1C1530">mimeograph.json</text>
+  <rect x="50" y="274" width="182" height="56" rx="6" fill="#F4EFE3" stroke="#1C1530" stroke-width="1"/>
+  <text x="58" y="290" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="10" fill="#4E4666">"sourceRoot": "src",</text>
+  <text x="58" y="305" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="10" fill="#5B2EBF">"packs": ["typescript",</text>
+  <text x="58" y="320" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="10" fill="#5B2EBF">  "python", "go", "rust"]</text>
+
+  <!-- Arrow Left -> Center -->
+  <line x1="246" y1="216" x2="268" y2="216" stroke="#1C1530" stroke-width="2" marker-end="url(#ratchet-arrow)"/>
+
+  <!-- Center Column: Three Enforcement Modes -->
+  <rect x="276" y="92" width="386" height="250" rx="10" fill="#FCF9F2" stroke="#1C1530" stroke-width="2"/>
+  <text x="292" y="114" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="11" font-weight="700" fill="#5B2EBF">3 · ON EVERY PR (pnpm ast vs merge-base)</text>
+
+  <!-- Mode 1: STRICT -->
+  <rect x="292" y="128" width="354" height="62" rx="8" fill="#FCE6EA" stroke="#B82942" stroke-width="1.6"/>
+  <rect x="304" y="139" width="66" height="20" rx="4" fill="#B82942"/>
+  <text x="337" y="153" text-anchor="middle" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="10.5" font-weight="700" fill="#FCF9F2">STRICT</text>
+  <text x="380" y="153" font-family="Inter,system-ui,-apple-system,sans-serif" font-size="12" font-weight="700" fill="#1C1530">New or modified files</text>
+  <text x="304" y="176" font-family="Inter,system-ui,-apple-system,sans-serif" font-size="11" fill="#4E4666">Zero violations allowed. Any rule hit fails the gate.</text>
+
+  <!-- Mode 2: FROZEN -->
+  <rect x="292" y="199" width="354" height="62" rx="8" fill="#FDF1DB" stroke="#9A5B00" stroke-width="1.6"/>
+  <rect x="304" y="210" width="66" height="20" rx="4" fill="#9A5B00"/>
+  <text x="337" y="224" text-anchor="middle" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="10.5" font-weight="700" fill="#FCF9F2">FROZEN</text>
+  <text x="380" y="224" font-family="Inter,system-ui,-apple-system,sans-serif" font-size="12" font-weight="700" fill="#1C1530">Untouched legacy files</text>
+  <text x="304" y="247" font-family="Inter,system-ui,-apple-system,sans-serif" font-size="11" fill="#4E4666">Held at baseline count. Raising it fails as GROWTH.</text>
+
+  <!-- Mode 3: SHRINK -->
+  <rect x="292" y="270" width="354" height="62" rx="8" fill="#E1F3EA" stroke="#176B45" stroke-width="1.6"/>
+  <rect x="304" y="281" width="66" height="20" rx="4" fill="#176B45"/>
+  <text x="337" y="295" text-anchor="middle" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="10.5" font-weight="700" fill="#FCF9F2">SHRINK</text>
+  <text x="380" y="295" font-family="Inter,system-ui,-apple-system,sans-serif" font-size="12" font-weight="700" fill="#1C1530">Cleaned legacy files</text>
+  <text x="304" y="318" font-family="Inter,system-ui,-apple-system,sans-serif" font-size="11" fill="#4E4666">Run pnpm adoption:update to lower baseline in the same PR.</text>
+
+  <!-- Arrow Center -> Right -->
+  <line x1="662" y1="216" x2="682" y2="216" stroke="#1C1530" stroke-width="2" marker-end="url(#ratchet-arrow)"/>
+
+  <!-- Right Column: Step-down Ratchet Chart -->
+  <rect x="690" y="92" width="234" height="250" rx="10" fill="#FCF9F2" stroke="#1C1530" stroke-width="2"/>
+  <text x="706" y="114" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="11" font-weight="700" fill="#5B2EBF">4 · BASELINE ONLY SHRINKS</text>
+
+  <!-- Axes -->
+  <line x1="718" y1="138" x2="718" y2="286" stroke="#1C1530" stroke-width="1.8"/>
+  <line x1="718" y1="286" x2="906" y2="286" stroke="#1C1530" stroke-width="1.8"/>
+  <text x="710" y="146" text-anchor="end" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#4E4666">N</text>
+  <text x="710" y="289" text-anchor="end" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#176B45" font-weight="700">0</text>
+
+  <!-- Shaded area under ratchet steps -->
+  <polygon points="718,156 762,156 762,192 806,192 806,232 850,232 850,266 888,266 888,286 718,286" fill="#EDE7FD"/>
+
+  <!-- Step-down ratchet polyline -->
+  <polyline points="718,156 762,156 762,192 806,192 806,232 850,232 850,266 888,266 888,286" fill="none" stroke="#5B2EBF" stroke-width="3" stroke-linejoin="miter"/>
+
+  <!-- Step dots -->
+  <circle cx="762" cy="192" r="4" fill="#5B2EBF"/>
+  <circle cx="806" cy="232" r="4" fill="#5B2EBF"/>
+  <circle cx="850" cy="266" r="4" fill="#5B2EBF"/>
+  <circle cx="888" cy="286" r="5" fill="#176B45"/>
+
+  <!-- Blocked upward attempt -->
+  <path d="M 806 232 L 836 168" fill="none" stroke="#B82942" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#ratchet-red)"/>
+  <rect x="816" y="140" width="84" height="20" rx="4" fill="#FCE6EA" stroke="#B82942" stroke-width="1.2"/>
+  <text x="858" y="154" text-anchor="middle" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="9.5" font-weight="700" fill="#B82942">✕ GROWTH</text>
+
+  <!-- X-axis labels -->
+  <text x="740" y="302" text-anchor="middle" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#4E4666">init</text>
+  <text x="784" y="302" text-anchor="middle" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#4E4666">PR 1</text>
+  <text x="828" y="302" text-anchor="middle" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#4E4666">PR 2</text>
+  <text x="886" y="302" text-anchor="middle" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="9.5" font-weight="700" fill="#176B45">clean</text>
+
+  <text x="706" y="328" font-family="Inter,system-ui,-apple-system,sans-serif" font-size="11" fill="#4E4666">Keeps your existing linter/formatter</text>
+
+  <!-- Footer -->
+  <text x="36" y="362" font-family="'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace" font-size="10.5" fill="#4E4666">Requires git history (fetch-depth: 0 in CI) · Suppression comments blocked in both strict and adoption modes</text>
+</svg>
