@@ -175,8 +175,8 @@ function runAst(dir: string): Promise<AstResult> {
   });
 }
 
-function diagnosticsFor(stderr: string, path: string): string[] {
-  return stderr.split("\n").filter((line) => line.startsWith(`${path}:`));
+function diagnosticsFor(stderr: string): string[] {
+  return stderr.split("\n").filter((line) => line !== "");
 }
 
 async function withTemplate<T>(
@@ -226,8 +226,11 @@ describe.concurrent(
           async (dir) => {
             const result = await runAst(dir);
             expect(result.status).toBe(1);
-            const diagnostics = diagnosticsFor(result.stderr, violation.path);
+            const diagnostics = diagnosticsFor(result.stderr);
             expect(diagnostics).toHaveLength(1);
+            expect(diagnostics[0]?.startsWith(`${violation.path}:`)).toBe(
+              true,
+            );
             expect(diagnostics[0] ?? "").toContain(`${id}:`);
           },
         );
@@ -239,8 +242,9 @@ describe.concurrent(
       await withTemplate({ symlinks: { [path]: "text.rs" } }, async (dir) => {
         const result = await runAst(dir);
         expect(result.status).toBe(1);
-        const diagnostics = diagnosticsFor(result.stderr, path);
+        const diagnostics = diagnosticsFor(result.stderr);
         expect(diagnostics).toHaveLength(1);
+        expect(diagnostics[0]?.startsWith(`${path}:`)).toBe(true);
         expect(diagnostics[0] ?? "").toContain("rs-symlink-in-src:");
       });
     });
@@ -251,9 +255,10 @@ describe.concurrent(
       await withTemplate({ files: { [path]: content } }, async (dir) => {
         const result = await runAst(dir);
         expect(result.status).toBe(1);
-        const diagnostics = diagnosticsFor(result.stderr, path);
+        const diagnostics = diagnosticsFor(result.stderr);
         expect(diagnostics).toHaveLength(2);
         for (const diagnostic of diagnostics) {
+          expect(diagnostic.startsWith(`${path}:`)).toBe(true);
           expect(diagnostic).toContain("rs-no-panic-or-swallowed-err:");
         }
       });
@@ -265,8 +270,9 @@ describe.concurrent(
       await withTemplate({ files: { [path]: content } }, async (dir) => {
         const result = await runAst(dir);
         expect(result.status).toBe(1);
-        const diagnostics = diagnosticsFor(result.stderr, path);
+        const diagnostics = diagnosticsFor(result.stderr);
         expect(diagnostics).toHaveLength(1);
+        expect(diagnostics[0]?.startsWith(`${path}:`)).toBe(true);
         expect(diagnostics[0] ?? "").toContain("suppression is prohibited");
       });
     });
@@ -277,8 +283,9 @@ describe.concurrent(
       await withTemplate({ files: { [path]: content } }, async (dir) => {
         const result = await runAst(dir);
         expect(result.status).toBe(1);
-        const diagnostics = diagnosticsFor(result.stderr, path);
+        const diagnostics = diagnosticsFor(result.stderr);
         expect(diagnostics).toHaveLength(1);
+        expect(diagnostics[0]?.startsWith(`${path}:`)).toBe(true);
         expect(diagnostics[0] ?? "").toContain("suppression is prohibited");
       });
     });
@@ -327,7 +334,7 @@ describe.concurrent(
           continue;
         }
         if (trimmed.startsWith("#")) {
-          previousComment = true;
+          previousComment = trimmed.slice(1).trim().length > 0;
           continue;
         }
         const equals = trimmed.indexOf("=");
@@ -343,7 +350,10 @@ describe.concurrent(
           value = rawValue.slice(0, commentAt);
         }
         value = value.trim();
-        const hasComment = previousComment || commentAt !== -1;
+        const hasComment =
+          previousComment ||
+          (commentAt !== -1 &&
+            rawValue.slice(commentAt + 1).trim().length > 0);
         previousComment = false;
         expect(allowedClippyKeys.has(key)).toBe(true);
         const allowLiteral = value === '"allow"';
