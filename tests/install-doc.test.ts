@@ -61,7 +61,7 @@ function repoWith(files: Record<string, string>, commit = true): string {
   git("config", "user.name", "test");
   git("config", "commit.gpgsign", "false");
   if (commit) {
-    git("add", "-A");
+    git("add", "-A", "-f");
     git("commit", "-q", "-m", "base");
   }
   return dir;
@@ -407,6 +407,110 @@ describe("INSTALL.md path B Python", () => {
   });
 });
 
+describe("INSTALL.md path B Go", () => {
+  test("B1 allows a Go repository without package.json and flags go-repo", () => {
+    const dir = repoWith({
+      "go.mod": "module demo\n\ngo 1.27\n",
+      "cmd/app/main.go": "package main\n\nfunc main() {}\n",
+    });
+    try {
+      const result = runBlock(
+        blockAfter(section("Step B1."), "Ask the human"),
+        dir,
+      );
+      expect(result.status).toBe(0);
+      expect(result.out).toContain("no-package-json");
+      expect(result.out).toContain("go-repo");
+      expect(result.out).toContain("b1-done");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("B1 ignores tracked Go files inside node_modules", () => {
+    const dir = repoWith({
+      "package.json": "{}\n",
+      "src/index.ts": "export {};\n",
+      "node_modules/pkg/x.go": "package pkg\n",
+    });
+    try {
+      const result = runBlock(
+        blockAfter(section("Step B1."), "Ask the human"),
+        dir,
+      );
+      expect(result.status).toBe(0);
+      expect(result.out).not.toContain("go-repo");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("B3a makes mimeograph.json mandatory with the go pack", () => {
+    const body = section("Step B3a.");
+    expect(body).toContain("go-repo");
+    expect(body).toContain("mandatory");
+    expect(body).toContain('"packs": ["go"]');
+    expect(body).toContain("features/");
+    expect(body).toContain("shared/");
+    expect(body).toContain("cmd/");
+    expect(body).toContain("does not go through the ratchet");
+    expect(body).toContain("go.mod");
+  });
+
+  test("B3b asks the Go question and writes the minimal package.json", () => {
+    const body = section("Step B3b.");
+    expect(body).toContain(
+      '"Posso criar um package.json só para a gaiola (Node 24, sem mudar o projeto Go)?"',
+    );
+    const match = /```json\n([\s\S]*?)```/.exec(body);
+    expect(match).not.toBeNull();
+    const pkg = JSON.parse(match?.[1] ?? "{}") as {
+      private?: boolean;
+      packageManager?: string;
+      scripts?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    };
+    expect(pkg.private).toBe(true);
+    expect(pkg.packageManager).toBe("pnpm@12.23.0");
+    expect(pkg.devDependencies?.["@ast-grep/cli"]).toMatch(/^\^?0\.51/);
+    expect(pkg.scripts?.ast).toContain("tools/adoption/cli.mts scan");
+    expect(pkg.scripts?.["adoption:init"]).toContain(
+      "tools/adoption/cli.mts init",
+    );
+    expect(pkg.scripts?.["adoption:update"]).toContain(
+      "tools/adoption/cli.mts update",
+    );
+  });
+
+  test("B4 asks for .gitignore before installing on a Go repository", () => {
+    const b4 = section("Step B4.");
+    expect(b4).toContain("On a Python or Go repository");
+    expect(b4).toContain(
+      "ask the human whether you may create `$TARGET/.gitignore` or add `node_modules/` to the existing one",
+    );
+    expect(b4).toContain(
+      "`.gitignore` (if created or edited on a Python or Go repository)",
+    );
+  });
+
+  test("B5 warns that suppressions make adoption:init refuse", () => {
+    const b5 = section("Step B5.");
+    expect(b5).toContain("ast-grep-ignore");
+    expect(b5).toContain("refuses");
+    expect(b5).toContain("suppressions are never recorded in the baseline");
+    const pathB = section("Path B. Existing repository", "##");
+    expect(pathB).toContain("Never add a suppression comment");
+  });
+
+  test("B6 uses a Go probe when the go pack is selected", () => {
+    const body = section("Step B6.");
+    expect(body).toContain("mimeograph-probe.go");
+    expect(body).toContain("STRICT mimeograph-probe.go: go-no-comments x1");
+    expect(body).toContain("mimeograph-probe.py");
+    expect(body).toContain("mimeograph-probe.ts");
+  });
+});
+
 describe("INSTALL.md path C", () => {
   test("documents prerequisites and assembly with the cage", () => {
     const body = section("Path C.", "##");
@@ -458,6 +562,96 @@ describe("INSTALL.md path C", () => {
     expect(c1).toContain("previous run");
     expect(c1).toContain("with `not-empty` plus the project name");
     expect(c1).toContain("then step C3");
+  });
+});
+
+describe("INSTALL.md path D", () => {
+  test("documents prerequisites and assembly with the cage", () => {
+    const body = section("Path D.", "##");
+    expect(body).toContain("Node 24");
+    expect(body).toContain("pnpm");
+    expect(body).toContain("Go 1.27");
+    expect(body).toContain("templates/go/");
+    expect(body).toContain("tools/adoption/");
+    expect(body).toContain("rules/go/");
+  });
+
+  test("asks before overwriting, touching CI or pushing", () => {
+    const body = section("Path D.", "##");
+    expect(body).toContain("overwrite");
+    expect(body).toContain("May I touch CI?");
+    expect(body).toContain("May I push?");
+    expect(body).toContain("ask the human");
+  });
+
+  test("does not duplicate rules, pack or core inside templates/go", () => {
+    expect(existsSync(join(root, "templates/go/rules"))).toBe(false);
+    expect(existsSync(join(root, "templates/go/tools"))).toBe(false);
+  });
+
+  test("path D allows step 3 and resumes at step D2", () => {
+    const step1 = section("Step 1.", "##");
+    expect(step1).toContain("**D. New Go project**");
+    const dLines = step1
+      .split("\n")
+      .filter((line) => line.includes("If the answer is **D**"));
+    expect(dLines.join("\n")).toContain("go version");
+    expect(dLines.join("\n")).toContain("Path D");
+    expect(dLines.join("\n")).toContain("Do not use steps 4 to 9");
+    const d1 = section("Step D1.");
+    expect(d1).toContain("run only step 3");
+    expect(d1).toContain("continue at step D2");
+  });
+
+  test("step 2 checks Go 1.27 for path D", () => {
+    const body = section("Step 2.", "##");
+    expect(body).toContain("When the answer to step 1 was **D**");
+    expect(body).toContain("go version");
+    expect(body).toContain("Go 1.27");
+  });
+
+  test("D2 copies the Go template, pack and core and refuses a non-empty target", () => {
+    const body = section("Step D2.");
+    expect(body).toContain("templates/go/");
+    expect(body).toContain("tools/adoption/");
+    expect(body).toContain("rules/go/");
+    const block = blockAfter(body, "This copies only");
+    expect(block).toContain(
+      'git -C "$TARGET" archive FETCH_HEAD templates/go tools/adoption rules/go | tar -x -C "$STAGE"',
+    );
+    expect(block).toContain('cp -R "$STAGE/templates/go/." "$TARGET/"');
+    expect(block).toContain(
+      'cp -R "$STAGE/tools/adoption" "$TARGET/tools/adoption"',
+    );
+    expect(block).toContain('cp -R "$STAGE/rules/go" "$TARGET/rules/go"');
+    expect(block).toContain('git init -b main "$TARGET"');
+    const check = blockAfter(body, "Check:");
+    expect(check).toContain("rules/go/go-no-comments.yml");
+    expect(check).toContain("packs/go/index.mts");
+    expect(check).toContain('test ! -e "$TARGET/rules/core"');
+    const dir = repoWith({ "go.mod": "module demo\n" });
+    try {
+      const result = runBlock(block, dir);
+      expect(result.status).not.toBe(0);
+      expect(result.err).toContain("not empty");
+      expect(existsSync(join(dir, "go.mod"))).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("D3 installs dependencies and runs the gate", () => {
+    const body = section("Step D3.");
+    expect(body).toContain("go mod download");
+    expect(body).toContain("pnpm install");
+    expect(body).toContain("pnpm check");
+    expect(body).toContain("go test -race");
+  });
+
+  test("D4 reports the Go project", () => {
+    const body = section("Step D4.");
+    expect(body).toContain("Mimeograph Go project installed in <TARGET>.");
+    expect(body).toContain("internal/features/examplea");
   });
 });
 
