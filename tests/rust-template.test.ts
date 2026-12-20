@@ -29,6 +29,17 @@ const panicLints = [
   "let_underscore_must_use",
 ];
 
+function workflowJob(workflow: string, name: string): string {
+  const lines = workflow.split("\n");
+  const start = lines.indexOf(`  ${name}:`);
+  if (start === -1) {
+    return "";
+  }
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((line) => /^ {2}[A-Za-z0-9_-]+:$/.test(line));
+  return [lines[start], ...(end === -1 ? rest : rest.slice(0, end))].join("\n");
+}
+
 function tomlSection(text: string, name: string): string {
   const lines = text.split("\n");
   const start = lines.indexOf(`[${name}]`);
@@ -470,6 +481,42 @@ describe.concurrent(
       expect(manifest.packageName).toBe("app");
       expect(manifest.libName).toBeNull();
       expect([...manifest.cratePrefixes]).toEqual(["app"]);
+    });
+
+    test("CI workflow gates the Rust template in a temporary checkout", () => {
+      const workflow = readFileSync(
+        join(root, ".github/workflows/ci.yml"),
+        "utf8",
+      );
+      const job = workflowJob(workflow, "rust-template");
+      expect(job).not.toBe("");
+      expect(job).toContain("runs-on: ubuntu-latest");
+      expect(job).toContain("timeout-minutes: 10");
+      expect(job).toContain('git init -q -b main "$TARGET"');
+      expect(job).toContain(
+        'git archive HEAD templates/rust tools/adoption rules/rust | tar -x -C "$STAGE"',
+      );
+      expect(job).toContain('cp -R "$STAGE/templates/rust/." "$TARGET/"');
+      expect(job).toContain(
+        'cp -R "$STAGE/tools/adoption" "$TARGET/tools/adoption"',
+      );
+      expect(job).toContain('cp -R "$STAGE/rules/rust" "$TARGET/rules/rust"');
+      expect(job).toContain('rm -rf "$STAGE"');
+      expect(job).toContain(
+        'echo "RUST_TEMPLATE_DIR=$TARGET" >> "$GITHUB_ENV"',
+      );
+      expect(job).toMatch(/rustc --version[\s\S]*1\.99\.1/);
+      expect(job).toContain(
+        "cargo metadata --offline --locked --format-version 1",
+      );
+      expect(job).toMatch(/cd "\$RUST_TEMPLATE_DIR"\n\s+pnpm check/);
+      const usesLines = workflow
+        .split("\n")
+        .filter((line) => /^\s*(?:-\s+)?uses:/.test(line));
+      expect(usesLines.length).toBeGreaterThan(0);
+      for (const line of usesLines) {
+        expect(line).toMatch(/uses:\s+\S+@[0-9a-f]{40}(?:\s+#.*)?$/);
+      }
     });
 
     test("template AGENTS.md and README.md document the Rust workflow", () => {
