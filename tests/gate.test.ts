@@ -1422,34 +1422,31 @@ const probes: Probe[] = [
 ];
 
 describe.concurrent("gate", () => {
-  test(
-    "createProbeDir passes source, destination and devices to placeFile",
-    () => {
-      const calls: [string, string, number, number][] = [];
-      const spy: typeof linkOrCopy = (
+  test("createProbeDir passes files and devices to placeFile", () => {
+    const calls: [string, string, number, number][] = [];
+    function spy(
+      source: string,
+      destination: string,
+      sourceDevice: number,
+      destinationDevice: number,
+    ): void {
+      calls.push([source, destination, sourceDevice, destinationDevice]);
+      linkOrCopy(source, destination, sourceDevice, destinationDevice);
+    }
+    const dir = createProbeDir({}, [], {}, spy);
+    try {
+      const source = join(root, "package.json");
+      const destination = join(dir, "package.json");
+      expect(calls).toContainEqual([
         source,
         destination,
-        sourceDevice,
-        destinationDevice,
-      ) => {
-        calls.push([source, destination, sourceDevice, destinationDevice]);
-        linkOrCopy(source, destination, sourceDevice, destinationDevice);
-      };
-      const dir = createProbeDir({}, [], {}, spy);
-      try {
-        const source = join(root, "package.json");
-        const destination = join(dir, "package.json");
-        expect(calls).toContainEqual([
-          source,
-          destination,
-          statSync(source).dev,
-          statSync(dir).dev,
-        ]);
-      } finally {
-        rmSync(dir, { recursive: true, force: true });
-      }
-    },
-  );
+        statSync(source).dev,
+        statSync(dir).dev,
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 
   test(
     "copy without violations passes all steps",
