@@ -257,7 +257,7 @@ describe.concurrent("adoption source root", { timeout: 120_000 }, () => {
           "printf '%s\\n' \"$1\"",
           'if [ "$1" = init ]; then',
           "  mkdir -p adoption",
-          "  printf '{\"version\":1,\"violations\":{}}' > adoption/baseline.json",
+          '  printf \'{"version":1,"violations":{}}\' > adoption/baseline.json',
           "fi",
           "exit 0",
           "",

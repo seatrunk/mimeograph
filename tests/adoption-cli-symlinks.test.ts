@@ -193,7 +193,7 @@ describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
           "printf '%s\\n' \"$@\"",
           'if [ "$1" = init ]; then',
           "  mkdir -p adoption",
-          "  printf '{\"version\":1,\"violations\":{}}' > adoption/baseline.json",
+          '  printf \'{"version":1,"violations":{}}\' > adoption/baseline.json',
           "fi",
           "",
         ].join("\n"),
