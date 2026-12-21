@@ -2,8 +2,16 @@ import { spawnSync } from "node:child_process";
 import { lstatSync, readdirSync } from "node:fs";
 import { join, posix, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import {
+  batch,
+  fileArgs,
+  isRecord,
+  normalizePath,
+  walkArgs,
+} from "../../core/astgrep.mts";
 import { add, type Counts } from "../../core/baseline.mts";
 import type { PackContext } from "../../core/pack.mts";
+import { isScriptPath, unquote } from "./shared.mts";
 
 interface BoundaryResult {
   counts: Counts;
@@ -60,51 +68,6 @@ rule:
                         regex: "^require$"
 `;
 
-const walkArgs = [
-  "--no-ignore",
-  "hidden",
-  "--no-ignore",
-  "dot",
-  "--no-ignore",
-  "vcs",
-  "--no-ignore",
-  "exclude",
-  "--no-ignore",
-  "global",
-  "--no-ignore",
-  "parent",
-  "--globs",
-  "!node_modules",
-  "--globs",
-  "!node_modules/**",
-  "--globs",
-  "!**/node_modules",
-  "--globs",
-  "!**/node_modules/**",
-  "--globs",
-  "!.git",
-  "--globs",
-  "!.git/**",
-  "--globs",
-  "!**/.git",
-  "--globs",
-  "!**/.git/**",
-];
-
-const batchSize = 200;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isScriptPath(path: string): boolean {
-  return /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/.test(path);
-}
-
-function normalizePath(path: string): string {
-  return path.replace(/^\.\//, "");
-}
-
 function isSpecifierMatch(value: unknown): value is SpecifierEntry {
   if (!isRecord(value)) {
     return false;
@@ -118,18 +81,6 @@ function isSpecifierMatch(value: unknown): value is SpecifierEntry {
   }
   const start = range.start;
   return isRecord(start) && typeof start.line === "number";
-}
-
-function unquote(text: string): string {
-  if (text.length < 2) {
-    return "";
-  }
-  const first = text.slice(0, 1);
-  const last = text.slice(-1);
-  if ((first === '"' || first === "'" || first === "`") && last === first) {
-    return text.slice(1, -1);
-  }
-  return text;
 }
 
 function isRelativeSpecifier(specifier: string): boolean {
@@ -250,7 +201,7 @@ function scanSpecifierBatch(cwd: string, files: string[]): SpecifierMatch[] {
       ruleText,
       "--json=stream",
       ...walkArgs,
-      ...files.map((file) => `./${file}`),
+      ...fileArgs(files),
     ],
     {
       cwd,
@@ -296,8 +247,7 @@ function scanSpecifierBatch(cwd: string, files: string[]): SpecifierMatch[] {
 
 function specifierMatches(cwd: string, files: string[]): SpecifierMatch[] {
   const matches: SpecifierMatch[] = [];
-  for (let index = 0; index < files.length; index += batchSize) {
-    const group = files.slice(index, index + batchSize);
+  for (const group of batch(files)) {
     matches.push(...scanSpecifierBatch(cwd, group));
   }
   return matches;

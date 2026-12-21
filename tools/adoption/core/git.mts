@@ -53,6 +53,10 @@ function names(output: string): string[] {
   return output.split("\0").filter((name) => name !== "");
 }
 
+export function uniquePaths(paths: readonly string[]): string[] {
+  return [...new Set(paths)];
+}
+
 export function topLevel(cwd: string): string {
   return git(cwd, ["rev-parse", "--show-toplevel"]).trim();
 }
@@ -74,11 +78,9 @@ export function listPaths(cwd: string, sourceRoot: string): string[] | null {
   if (tryTopLevel(cwd) === null) {
     return null;
   }
-  const listed = [
-    ...new Set(
-      names(git(cwd, ["ls-files", "-co", "--exclude-standard", "-z"])),
-    ),
-  ];
+  const listed = uniquePaths(
+    names(git(cwd, ["ls-files", "-co", "--exclude-standard", "-z"])),
+  );
   return listed.filter((name) => {
     const parts = name.split("/");
     if (parts.includes(".git")) {
