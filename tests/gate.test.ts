@@ -1304,7 +1304,7 @@ const probes: Probe[] = [
   })),
   ...extraProbes,
   ...catchLegit.map(([name, body]): Probe => ({
-    name: `legitimate catch without false positive: ${name}`,
+    name: `legitimate catch is accepted: ${name}`,
     files: { "src/shared/probe.ts": catchProbe(body) },
     failsAt: "knip",
   })),
@@ -1367,7 +1367,7 @@ const probes: Probe[] = [
     failsAt: "ast",
   },
   ...catchSafe.map(([name, body]): Probe => ({
-    name: `legitimate catch without false positive: ${name}`,
+    name: `legitimate catch is accepted: ${name}`,
     files: { "src/shared/probe.ts": catchProbe(body) },
     failsAt: "knip",
   })),
@@ -1478,46 +1478,40 @@ describe.concurrent("gate", () => {
     );
   }
 
-  const literalSpecifierDiagnostics: [string, string, string][] = [
+  const literalSpecifierDiagnostics: [string, string][] = [
     [
       "parenthesized absolute",
       'export const m = await import(("/tmp/x.ts"));\n',
-      "error[import-literal-specifier]",
     ],
     [
       "require with type assertion",
       'export const m = require("/tmp/x.ts" as string);\n',
-      "error[import-literal-specifier]",
     ],
     [
       "parenthesized relative",
       'export const m = await import(("../../x.ts"));\n',
-      "error[import-literal-specifier]",
     ],
     [
       "parenthesized data URL",
       'export const m = await import(("data:text/javascript,export default 1"));\n',
-      "error[import-literal-specifier]",
     ],
     [
       "satisfies",
       'export const m = await import("/tmp/x.ts" satisfies string);\n',
-      "error[import-literal-specifier]",
     ],
     [
       "non-null assertion",
       'export const m = await import("/tmp/x.ts"!);\n',
-      "error[import-literal-specifier]",
     ],
   ];
-  for (const [name, source, diagnostic] of literalSpecifierDiagnostics) {
+  for (const [name, source] of literalSpecifierDiagnostics) {
     test(
       `${name} specifier fails ast with import-literal-specifier`,
       { timeout: 120_000 },
       () => {
         const result = runAst({ "src/main.ts": source });
         expect(result.status).toBe(1);
-        expect(result.text).toContain(diagnostic);
+        expect(result.text).toContain("error[import-literal-specifier]");
         expect(result.text).toContain("src/main.ts:1:");
       },
     );

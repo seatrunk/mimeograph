@@ -22,3 +22,40 @@ test("linkOrCopy copies when devices differ and links when they match", () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("linkOrCopy copies when linking throws EXDEV even though devices match", () => {
+  const dir = mkdtempSync(join(tmpdir(), "probe-files-"));
+  try {
+    const source = join(dir, "source.txt");
+    writeFileSync(source, "original");
+    const fallback = join(dir, "nested", "fallback.txt");
+    const crossDevice = (): void => {
+      const error = new Error("cross-device link") as NodeJS.ErrnoException;
+      error.code = "EXDEV";
+      throw error;
+    };
+    linkOrCopy(source, fallback, 1, 1, crossDevice);
+    expect(readFileSync(fallback, "utf8")).toBe("original");
+    writeFileSync(fallback, "changed");
+    expect(readFileSync(source, "utf8")).toBe("original");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("linkOrCopy rethrows a link error other than EXDEV", () => {
+  const dir = mkdtempSync(join(tmpdir(), "probe-files-"));
+  try {
+    const source = join(dir, "source.txt");
+    writeFileSync(source, "original");
+    const destination = join(dir, "destination.txt");
+    const fail = (): void => {
+      throw new Error("permission denied");
+    };
+    expect(() => linkOrCopy(source, destination, 1, 1, fail)).toThrow(
+      "permission denied",
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
