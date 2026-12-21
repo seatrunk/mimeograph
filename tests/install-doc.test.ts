@@ -460,7 +460,7 @@ describe("INSTALL.md path B Python", () => {
       "ask the human whether you may create `$TARGET/.gitignore` or add `node_modules/` to the existing one",
     );
     expect(b4).toContain(
-      "`.gitignore` (if created or edited on a Python or Go repository)",
+      "`.gitignore` (if created or edited on a Python, Go or Rust repository)",
     );
     const b7 = section("Step B7.");
     expect(b7).toContain(".gitignore (if created or edited)");
@@ -610,7 +610,8 @@ describe("INSTALL.md path B Go", () => {
     expect(body).toContain("features/");
     expect(body).toContain("shared/");
     expect(body).toContain("cmd/");
-    expect(body).toContain("does not go through the ratchet");
+    expect(body).toContain("limits only the boundary and symlink checks");
+    expect(body).toContain("remain subject to the ratchet");
     expect(body).toContain("go.mod");
   });
 
@@ -646,7 +647,7 @@ describe("INSTALL.md path B Go", () => {
       "ask the human whether you may create `$TARGET/.gitignore` or add `node_modules/` to the existing one",
     );
     expect(b4).toContain(
-      "`.gitignore` (if created or edited on a Python or Go repository)",
+      "`.gitignore` (if created or edited on a Python, Go or Rust repository)",
     );
   });
 

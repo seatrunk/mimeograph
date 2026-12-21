@@ -39,7 +39,28 @@ A language pack is a module at `tools/adoption/packs/<id>/index.mts` whose defau
 
 The `ctx` gives the repository root, the configured source root, `files` and `paths`, and the scan mode; the pack does not call git itself. `files` and `paths` are `string[] | null`: both are `null` when the directory is not a git repository (possible in strict mode), not an empty list, and the pack then walks the working tree instead of receiving the git file list. The core rejects, with an error, a pack that returns a rule id outside `ruleIds()`, returns a file whose extension is outside `extensions`, or declares a rule id that another active pack also declares. Each rule id belongs to one active pack, so the baseline keeps plain rule ids with no pack prefix.
 
-The CLI loads the packs listed in `mimeograph.json` from `tools/adoption/packs/` (currently `typescript`, `python`, `go` and `rust`) and passes them to the core; tests may pass another pack directly to the core API. The `typescript` pack covers `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs`. The `python` pack covers `.py` and `.pyi` and declares these rule ids:
+The CLI loads the packs listed in `mimeograph.json` from `tools/adoption/packs/` (currently `typescript`, `python`, `go` and `rust`) and passes them to the core; tests may pass another pack directly to the core API. The `typescript` pack covers `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs` and declares these rule ids:
+
+| Rule id                        | Rule file                                             |
+| ------------------------------ | ----------------------------------------------------- |
+| `shared-no-features`           | `rules/core/shared-no-features.yml`                   |
+| `feature-no-parent-import`     | `rules/core/feature-no-parent-import.yml`             |
+| `no-comments`                  | `rules/core/no-comments.yml`                          |
+| `no-shadow-native-error`       | `rules/core/no-shadow-native-error.yml`               |
+| `no-use-effect`                | `rules/core/no-use-effect.yml`                        |
+| `import-hash-specifier`        | `rules/core/import-hash-specifier.yml`                |
+| `feature-public-api-only`      | `rules/core/feature-public-api-only.yml`              |
+| `no-swallowed-catch`           | `rules/core/no-swallowed-catch.yml`                   |
+| `catch-direct-propagation`     | `rules/second-error/catch-direct-propagation.yml`     |
+| `import-literal-specifier`     | `rules/second-error/import-literal-specifier.yml`     |
+| `string-no-hex-unicode-escape` | `rules/second-error/string-no-hex-unicode-escape.yml` |
+| `symlink-in-src`               | `tools/adoption/packs/typescript/boundary.mts`        |
+| `backslash-in-specifier`       | `tools/adoption/packs/typescript/boundary.mts`        |
+| `absolute-specifier`           | `tools/adoption/packs/typescript/boundary.mts`        |
+| `url-specifier`                | `tools/adoption/packs/typescript/boundary.mts`        |
+| `relative-outside-src`         | `tools/adoption/packs/typescript/boundary.mts`        |
+
+The `python` pack covers `.py` and `.pyi` and declares these rule ids:
 
 | Rule id                          | Rule file                                         |
 | -------------------------------- | ------------------------------------------------- |
@@ -69,19 +90,31 @@ The `go` pack covers `.go`, requires a `go.mod` with a `module` line at the repo
 
 The `rust` pack covers `.rs` files, requires a `Cargo.toml` at the repository root with a single `[package]`, a non-empty `name` and no `workspace`, and declares these rule ids:
 
-| Rule id                        | Rule file                                     | What it enforces                                                                                                                                                                                                                                                                                                                   |
-| ------------------------------ | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `rs-no-comments`               | `rules/rust/rs-no-comments.yml`               | Rejects line and block comments, doc comments and `#[doc = ...]` / `#![doc = ...]` attributes in `.rs` files.                                                                                                                                                                                                                      |
-| `rs-no-suppression-attr`       | `rules/rust/rs-no-suppression-attr.yml`       | Rejects `#[allow(...)]`, `#![allow(...)]`, `#[expect(...)]` and `#![expect(...)]` lint suppressions, including raw identifiers and nested `cfg_attr`.                                                                                                                                                                              |
-| `rs-no-unsafe`                 | `rules/rust/rs-no-unsafe.yml`                 | Rejects `unsafe` blocks, functions, traits, impls, function pointer types and attributes, `extern` blocks, `transmute` and `transmute_copy`.                                                                                                                                                                                       |
-| `rs-no-panic-or-swallowed-err` | `rules/rust/rs-no-panic-or-swallowed-err.yml` | Rejects `unwrap`, `expect`, `unwrap_unchecked`, `unwrap_err`, `expect_err` and `unwrap_err_unchecked`; `panic!`, `todo!`, `unimplemented!`, `unreachable!` and `dbg!`; empty or unit `Err(...)` arms; and discarded calls, macros or `await` with `let _ = ...;` or `_ = ...;`.                                                    |
-| `rs-string-escape`             | `rules/rust/rs-string-escape.yml`             | In interpreted strings accepts only `\\`, `\"`, `\n`, `\r` and `\t`; in character literals only `\\`, `\'`, `\n`, `\r` and `\t`; raw literals are not checked for escapes.                                                                                                                                                         |
-| `rs-no-shadow-prelude`         | `rules/rust/rs-no-shadow-prelude.yml`         | Rejects shadowing `Result`, `Ok`, `Err`, `Option`, `Some` or `None` in declarations, imports, parameters, generic parameters or bindings, and redefining the guarded panic and assertion macros with `macro_rules!`.                                                                                                               |
-| `rs-feature-boundaries`        | `tools/adoption/packs/rust/boundary.mts`      | Under the source root: features are reachable only through their root module (`mod.rs` or the sibling feature file) public exports, modules inside a feature stay private and in separate files, `#[path = ...]`, `include!(...)` and glob imports of features are rejected, and files under `shared` cannot reference `features`. |
-| `rs-symlink-in-src`            | `tools/adoption/packs/rust/astgrep.mts`       | Rejects symbolic links under the source root.                                                                                                                                                                                                                                                                                      |
-| `rs-parse-error`               | `tools/adoption/packs/rust/astgrep.mts`       | Rejects parser `ERROR` nodes in examined `.rs` files.                                                                                                                                                                                                                                                                              |
+| Rule id                        | Rule file                                     |
+| ------------------------------ | --------------------------------------------- |
+| `rs-no-comments`               | `rules/rust/rs-no-comments.yml`               |
+| `rs-no-suppression-attr`       | `rules/rust/rs-no-suppression-attr.yml`       |
+| `rs-no-unsafe`                 | `rules/rust/rs-no-unsafe.yml`                 |
+| `rs-no-panic-or-swallowed-err` | `rules/rust/rs-no-panic-or-swallowed-err.yml` |
+| `rs-string-escape`             | `rules/rust/rs-string-escape.yml`             |
+| `rs-no-shadow-prelude`         | `rules/rust/rs-no-shadow-prelude.yml`         |
+| `rs-feature-boundaries`        | `tools/adoption/packs/rust/boundary.mts`      |
+| `rs-symlink-in-src`            | `tools/adoption/packs/rust/astgrep.mts`       |
+| `rs-parse-error`               | `tools/adoption/packs/rust/astgrep.mts`       |
 
-The six YAML Rust rules are loaded through `rules/rust/sgconfig.yml` (not the repository root `sgconfig.yml`, which is not changed): `rules/rust/sgconfig.yml` lists the six rule files, sets the Rust `languageGlobs` and points `testConfigs` at `rules/rust/__tests__`. On a pure Rust repository `pnpm ast:test` runs `ast-grep test -c rules/rust/sgconfig.yml`; on a mixed repository it also runs the root rule tests. When `sourceRoot` is not `src`, the pack prepares a rewritten copy of `rules/rust/` in `os.tmpdir()` for the run and removes it afterwards. `rs-feature-boundaries` also receives the boundary diagnostics from `tools/adoption/packs/rust/boundary.mts`.
+What each Rust rule enforces:
+
+- `rs-no-comments`: Rejects line and block comments, doc comments and `#[doc = ...]` / `#![doc = ...]` attributes in `.rs` files.
+- `rs-no-suppression-attr`: Rejects `#[allow(...)]`, `#![allow(...)]`, `#[expect(...)]` and `#![expect(...)]` lint suppressions, including raw identifiers and nested `cfg_attr`.
+- `rs-no-unsafe`: Rejects `unsafe` blocks, functions, traits, impls, function pointer types and attributes, `extern` blocks, `transmute` and `transmute_copy`.
+- `rs-no-panic-or-swallowed-err`: Rejects `unwrap`, `expect`, `unwrap_unchecked`, `unwrap_err`, `expect_err` and `unwrap_err_unchecked`; `panic!`, `todo!`, `unimplemented!`, `unreachable!` and `dbg!`; empty or unit `Err(...)` arms; and discarded calls, macros or `await` with `let _ = ...;` or `_ = ...;`.
+- `rs-string-escape`: In interpreted strings accepts only `\\`, `\"`, `\n`, `\r` and `\t`; in character literals only `\\`, `\'`, `\n`, `\r` and `\t`; raw literals are not checked for escapes.
+- `rs-no-shadow-prelude`: Rejects shadowing `Result`, `Ok`, `Err`, `Option`, `Some` or `None` in declarations, imports, parameters, generic parameters or bindings, and redefining the guarded panic and assertion macros with `macro_rules!`.
+- `rs-feature-boundaries`: Under the source root, features are reachable only through their root module (`mod.rs` or the sibling feature file) public exports, modules inside a feature stay private and in separate files, `#[path = ...]`, `include!(...)` and glob imports of features are rejected, and files under `shared` cannot reference `features`.
+- `rs-symlink-in-src`: Rejects symbolic links under the source root.
+- `rs-parse-error`: Rejects parser `ERROR` nodes in examined `.rs` files.
+
+The six YAML Rust rules are loaded through `rules/rust/sgconfig.yml` (not the repository root `sgconfig.yml`, which is not changed): `rules/rust/sgconfig.yml` lists the six rule files, sets the Rust `languageGlobs` and points `testConfigs` at `rules/rust/__tests__`. On a pure Rust repository `pnpm ast:test` runs `ast-grep test -c rules/rust/sgconfig.yml`; on a mixed repository it also runs the root rule tests. When `sourceRoot` is not `src`, the pack prepares a rewritten copy of `rules/rust/` in `os.tmpdir()` for the run and removes it afterwards. `rs-feature-boundaries` is implemented only in `tools/adoption/packs/rust/boundary.mts`; there is no YAML rule file for it.
 
 ## Modes
 
@@ -90,7 +123,7 @@ The six YAML Rust rules are loaded through `rules/rust/sgconfig.yml` (not the re
 
 Deleting the baseline returns the repository to strict mode, which is never weaker.
 
-Suppression comments are prohibited in both modes. In a git repository the check reads `git ls-files -co --exclude-standard`, so untracked ignored files and `node_modules` are not examined. In an examined TS/JS file, a comment whose text from its first letter starts with `ast-grep-ignore` (for example `// ast-grep-ignore` or `/* ast-grep-ignore */`) fails `pnpm ast` in strict and adoption mode. In an examined `.py` or `.pyi` file, a comment whose text contains any of `ast-grep-ignore`, `noqa`, `type: ignore` or `pyright:` fails the same way. In an examined `.go` file, a comment whose text contains any of `ast-grep-ignore`, `nolint` or `lint:ignore` fails the same way. `pnpm adoption:init` and `pnpm adoption:update` refuse to write the baseline while one exists. Suppressions are never recorded in the baseline.
+Suppression comments are prohibited in both modes. In a git repository the check reads `git ls-files -co --exclude-standard`, so untracked ignored files and `node_modules` are not examined. In an examined TS/JS file, a comment whose text from its first letter starts with `ast-grep-ignore` (for example `// ast-grep-ignore` or `/* ast-grep-ignore */`) fails `pnpm ast` in strict and adoption mode. In an examined `.py` or `.pyi` file, a comment whose text contains any of `ast-grep-ignore`, `noqa`, `type: ignore` or `pyright:` fails the same way. In an examined `.go` file, a comment whose text contains any of `ast-grep-ignore`, `nolint` or `lint:ignore` fails the same way. In an examined `.rs` file (the `rust` pack excludes `node_modules/` at any level and `target/` at the root), a comment whose text contains `ast-grep-ignore` or any `#[allow(...)]`, `#![allow(...)]`, `#[expect(...)]` or `#![expect(...)]` attribute fails the same way. `pnpm adoption:init` and `pnpm adoption:update` refuse to write the baseline while one exists. Suppressions are never recorded in the baseline.
 
 ## Baseline format
 

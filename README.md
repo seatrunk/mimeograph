@@ -23,7 +23,7 @@ Prompt instructions drift. Put _"no comments, no `any`, no swallowed errors, res
 **Mimeograph turns those rules into a mechanical gate that lives inside the repository.**
 
 - **Deterministic, zero-LLM enforcement:** fast static checks (`Oxlint`, `ast-grep`, `tsc`, `knip`, `Prettier`, `Vitest`) that fail with exact `path:line` diagnostics before a pull request is even opened.
-- **Anti-evasion by design:** blocks computed `import()` / `require()` specifiers, hex/unicode string escapes, native error shadowing, path escapes, symlinks under the source root, and lint-suppression comments (`ast-grep-ignore`, `noqa`, `type: ignore`, `nolint`, `#[allow(...)]`).
+- **Anti-evasion by design:** in TS/JS files under the source root it blocks computed `import()` / `require()` specifiers, hex/unicode string escapes, native error shadowing and path escapes; it also blocks symlinks under the source root and lint-suppression comments across the enabled language packs (`ast-grep-ignore`, `noqa`, `type: ignore`, `pyright:`, `nolint`, `lint:ignore`, `#[allow(...)]`, `#[expect(...)]`).
 - **Works for greenfield and legacy code:** start from a strict template (**TypeScript**, **Python**, **Go**, or **Rust**) or drop the one-way **Adoption Mode** ratchet onto an existing repository without a day-one rewrite.
 
 ---
@@ -131,7 +131,7 @@ Delete `src/features/example-a`, `src/features/example-b`, and `docs/features/ex
   - **No swallowed errors:** blocks empty or error-swallowing `catch` (TS), `except` (Python), discarded errors (Go), and `unwrap`/`expect`/panic/swallowed `Err` patterns (Rust).
   - **Confined side effects:** `useEffect` and friends are allowed only under `src/shared/effects/**`.
   - **Strict feature boundaries:** features expose a single public entrypoint (`#features/<name>`), cannot use `..` internally, and `src/shared` never imports from a feature.
-  - **Anti-evasion checks:** blocks computed `import()` / `require()` specifiers, hex/unicode string escapes, shadowing native error/prelude/predeclared names, path escapes (`/` or outside source root or non-`node:` schemes or backslashes), symlinks under the source root, and lint-suppression comments or attributes.
+  - **Anti-evasion checks:** in TS/JS files under the source root, blocks computed `import()` / `require()` specifiers, hex/unicode string escapes, native error shadowing and path escapes (`/` or outside source root or non-`node:` schemes or backslashes); across the active packs it blocks shadowing native error/prelude/predeclared names, symlinks under the source root, and lint-suppression comments or attributes in TS/JS, Python, Go and Rust.
 - **Strict types, dead code, rule tests, formatting, and probes:**
   - `tsc --noEmit` (strict TypeScript)
   - `knip` (orphan files, unused exports, unused dependencies)
@@ -158,12 +158,12 @@ Language packs live in `tools/adoption/packs/` (built-in packs: `typescript`, `p
 }
 ```
 
-| Pack             | File scope                                                   | Enforced rules                                                                                                                         | Blocked suppressions                                  | Standalone template                             |
-| ---------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ----------------------------------------------- |
-| **`typescript`** | `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs` | Comments, swallowed `catch`, `useEffect`, `#features`/`#shared` boundaries, literal specifiers, escapes, native error shadow, symlinks | `ast-grep-ignore`                                     | Root repo (Path A)                              |
-| **`python`**     | `.py`, `.pyi`                                                | Comments, docstrings, swallowed `except`, feature & shared boundaries, literal imports, escapes, builtin exception shadow, symlinks    | `ast-grep-ignore`, `noqa`, `type: ignore`, `pyright:` | [templates/python](./templates/python) (Path C) |
-| **`go`**         | `.go`                                                        | Comments, swallowed errors, feature boundaries, import allowlist, escapes, predeclared shadow, symlinks                                | `ast-grep-ignore`, `nolint`, `lint:ignore`            | [templates/go](./templates/go) (Path D)         |
-| **`rust`**       | `.rs` + root `Cargo.toml`                                    | Comments, `unsafe`, panic/swallowed `Err`, prelude shadow, escapes, feature boundaries, symlinks, parser `ERROR` nodes                 | `ast-grep-ignore`, `#[allow(...)]`, `#[expect(...)]`  | [templates/rust](./templates/rust) (Path E)     |
+| Pack             | File scope                                                   | Enforced rules                                                                                                                         | Blocked suppressions                                                                      | Standalone template                             |
+| ---------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| **`typescript`** | `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs` | Comments, swallowed `catch`, `useEffect`, `#features`/`#shared` boundaries, literal specifiers, escapes, native error shadow, symlinks | `ast-grep-ignore`                                                                         | Root repo (Path A)                              |
+| **`python`**     | `.py`, `.pyi`                                                | Comments, docstrings, swallowed `except`, feature & shared boundaries, literal imports, escapes, builtin exception shadow, symlinks    | `ast-grep-ignore`, `noqa`, `type: ignore`, `pyright:`                                     | [templates/python](./templates/python) (Path C) |
+| **`go`**         | `.go`                                                        | Comments, swallowed errors, feature boundaries, import allowlist, escapes, predeclared shadow, symlinks                                | `ast-grep-ignore`, `nolint`, `lint:ignore`                                                | [templates/go](./templates/go) (Path D)         |
+| **`rust`**       | `.rs` + root `Cargo.toml`                                    | Comments, `unsafe`, panic/swallowed `Err`, prelude shadow, escapes, feature boundaries, symlinks, parser `ERROR` nodes                 | `ast-grep-ignore`, `#[allow(...)]`, `#![allow(...)]`, `#[expect(...)]`, `#![expect(...)]` | [templates/rust](./templates/rust) (Path E)     |
 
 ---
 

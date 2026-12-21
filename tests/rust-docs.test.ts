@@ -84,12 +84,24 @@ describe("Rust documentation", () => {
     const config = read("rules/rust/sgconfig.yml");
     expect(adoption).toContain("The `rust` pack covers `.rs` files");
     expect(adoption).toContain("rules/rust/sgconfig.yml");
+    expect(adoption).toContain(
+      "`rs-feature-boundaries` is implemented only in `tools/adoption/packs/rust/boundary.mts`",
+    );
+    expect(adoption).not.toContain("`rs-feature-boundaries` also receives");
+    const rustSection = adoption.slice(
+      adoption.indexOf("The `rust` pack covers"),
+    );
+    const rustHeader = rustSection
+      .split("\n")
+      .find((line) => line.startsWith("| Rule id"));
+    expect(rustHeader).toMatch(/^\| Rule id\s+\| Rule file\s+\|$/);
     for (const ruleId of rustRuleIds) {
       expect(adoption).toContain(`| \`${ruleId}\``);
     }
     for (const ruleId of rustRuleIds.slice(0, 6)) {
       expect(config).toContain(`- ${ruleId}.yml`);
     }
+    expect(adoption).toContain("In an examined `.rs` file");
   });
 
   test("docs/limits.md has a Rust section covering the declared limits", () => {
