@@ -306,8 +306,7 @@ fn parse_python(source: &str) -> Result<AstGrep<StrDoc<SupportLang>>, CoreError>
 fn has_suppression(source: &str) -> Result<bool, CoreError> {
     let root = parse_python(source)?;
     for node in root.root().dfs() {
-        let kind: &str = node.kind().as_ref();
-        if kind != "comment" {
+        if node.kind().as_ref() != "comment" {
             continue;
         }
         let text = node.text();

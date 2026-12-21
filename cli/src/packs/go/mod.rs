@@ -330,8 +330,7 @@ fn import_matches(file: &str, source: &str) -> Result<Vec<ImportMatch>, CoreErro
     let root = parse_go(source)?;
     let mut matches = Vec::new();
     for node in root.root().dfs() {
-        let kind: &str = node.kind().as_ref();
-        if kind != "import_spec" {
+        if node.kind().as_ref() != "import_spec" {
             continue;
         }
         let Some(path) = node.field("path") else {
@@ -479,8 +478,7 @@ fn scan_inner(ctx: &PackContext) -> Result<ScanResult, CoreError> {
 fn has_suppression(source: &str) -> Result<bool, CoreError> {
     let root = parse_go(source)?;
     for node in root.root().dfs() {
-        let kind: &str = node.kind().as_ref();
-        if kind != "comment" {
+        if node.kind().as_ref() != "comment" {
             continue;
         }
         let text = node.text();
