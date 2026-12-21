@@ -90,7 +90,7 @@ fn run_binary(cwd: &Path, path: &std::ffi::OsStr) -> Result<Output, Box<dyn Erro
     Ok(output)
 }
 
-fn write_yaml_rule_fixtures(root: &Path) -> Result<(), Box<dyn Error>> {
+fn write_yaml_rule_fixtures(root: &tempfile::TempDir) -> Result<(), Box<dyn Error>> {
     write_file(
         root.path(),
         "src/shared/use-feature.ts",
@@ -167,7 +167,7 @@ fn write_yaml_rule_fixtures(root: &Path) -> Result<(), Box<dyn Error>> {
 #[test]
 fn yaml_rules_cover_all_eleven_cases() -> Result<(), Box<dyn Error>> {
     let root = tempfile::tempdir()?;
-    write_yaml_rule_fixtures(root.path())?;
+    write_yaml_rule_fixtures(&root)?;
     let files = strings(&[
         "src/shared/use-feature.ts",
         "src/features/a/index.ts",
@@ -291,7 +291,7 @@ import ".\\x.ts";
     Ok(())
 }
 
-fn write_custom_source_root_fixtures(root: &Path) -> Result<(), Box<dyn Error>> {
+fn write_custom_source_root_fixtures(root: &tempfile::TempDir) -> Result<(), Box<dyn Error>> {
     write_file(
         root.path(),
         "app/shared/use-feature.ts",
@@ -329,7 +329,7 @@ fn write_custom_source_root_fixtures(root: &Path) -> Result<(), Box<dyn Error>> 
 #[test]
 fn custom_source_root_rewrites_files_messages_and_diagnostics() -> Result<(), Box<dyn Error>> {
     let root = tempfile::tempdir()?;
-    write_custom_source_root_fixtures(root.path())?;
+    write_custom_source_root_fixtures(&root)?;
     let files = strings(&[
         "app/shared/use-feature.ts",
         "app/effects-outside.ts",
