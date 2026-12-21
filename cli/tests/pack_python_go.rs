@@ -571,14 +571,14 @@ fn go_pack_describes_violations_with_file_filters() -> Result<(), Box<dyn Error>
     assert!(all.iter().any(|item| item.file == "internal/b.go"));
     assert!(all.iter().all(|item| item.file != "internal/c.go"));
     let empty = outcome_value(PackTrait::describe_violations(&GoPack, &ctx, Some(&[])))?;
-    assert_eq!(empty, Vec::new());
+    assert_eq!(empty, Vec::<AstDiagnostic>::new());
     let only_one = vec!["internal/a.go".to_owned(), "internal/c.go".to_owned()];
     let filtered = outcome_value(PackTrait::describe_violations(
         &GoPack,
         &ctx,
         Some(&only_one),
     ))?;
-    assert_ne!(filtered, Vec::new());
+    assert_ne!(filtered, Vec::<AstDiagnostic>::new());
     assert!(filtered.iter().all(|item| item.file == "internal/a.go"));
     Ok(())
 }
@@ -595,8 +595,8 @@ fn go_swallowed_err_suite_matches_embedded_engine() -> Result<(), Box<dyn Error>
     let text = fs::read_to_string(suite_path)?;
     let suite: RuleSuite = serde_saphyr::from_str(&text)?;
     assert_eq!(suite.id, "go-no-swallowed-err");
-    assert_ne!(suite.valid, Vec::new());
-    assert_ne!(suite.invalid, Vec::new());
+    assert_ne!(suite.valid, Vec::<String>::new());
+    assert_ne!(suite.invalid, Vec::<String>::new());
     let rules = rule_value(RuleSet::compile("src"))?;
     let rule = rules
         .rule("go-no-swallowed-err")
@@ -680,8 +680,8 @@ fn python_binary_scan_is_self_contained() -> Result<(), Box<dyn Error>> {
     assert!(!repo.path().join("sgconfig.yml").exists());
     let clean = run_scan(repo.path(), bin_dir.path())?;
     assert_eq!(clean.status.code(), Some(0));
-    assert_eq!(clean.stdout, Vec::new());
-    assert_eq!(clean.stderr, Vec::new());
+    assert_eq!(clean.stdout, Vec::<u8>::new());
+    assert_eq!(clean.stderr, Vec::<u8>::new());
     write_file(repo.path(), "src/bad.py", "# forbidden\n")?;
     let dirty = run_scan(repo.path(), bin_dir.path())?;
     assert_eq!(dirty.status.code(), Some(1));
@@ -709,8 +709,8 @@ fn go_binary_scan_is_self_contained() -> Result<(), Box<dyn Error>> {
     assert!(!repo.path().join("sgconfig.yml").exists());
     let clean = run_scan(repo.path(), bin_dir.path())?;
     assert_eq!(clean.status.code(), Some(0));
-    assert_eq!(clean.stdout, Vec::new());
-    assert_eq!(clean.stderr, Vec::new());
+    assert_eq!(clean.stdout, Vec::<u8>::new());
+    assert_eq!(clean.stderr, Vec::<u8>::new());
     write_file(
         repo.path(),
         "internal/bad.go",
