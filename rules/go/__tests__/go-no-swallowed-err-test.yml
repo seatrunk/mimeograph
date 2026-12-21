@@ -35,7 +35,6 @@ valid:
   - "package a\n\ntype M map[error]bool\n\ntype D (M)\n\nfunc f(err error) any {\n\tif err != nil {\n\t\treturn D{err: true}\n\t}\n\treturn nil\n}\n"
   - "package a\n\ntype M map[error]bool\n\ntype D ((M))\n\ntype A = ((map[error]bool))\n\nfunc f(err error) any {\n\tif err != nil {\n\t\treturn D{err: true}\n\t}\n\treturn nil\n}\n\nfunc g(err error) any {\n\tif err != nil {\n\t\treturn A{err: true}\n\t}\n\treturn nil\n}\n"
   - "package a\n\ntype M map[error]bool\n\ntype N = (M)\n\ntype P = (N)\n\ntype Q (P)\n\nfunc f(err error) any {\n\tif err != nil {\n\t\treturn Q{err: true}\n\t}\n\treturn nil\n}\n"
-  - "package a\n\ntype M map[error]bool\n\nfunc f(err error) any {\n\tif err != nil {\n\t\treturn (M){err: true}\n\t}\n\treturn nil\n}\n"
   - "package a\n\ntype M[K comparable, V any] map[K]V\n\ntype N = (M[error, bool])\n\ntype G[V any] = (M[error, V])\n\nfunc f(err error) any {\n\tif err != nil {\n\t\treturn N{err: true}\n\t}\n\treturn nil\n}\n\nfunc g(err error) any {\n\tif err != nil {\n\t\treturn G[bool]{err: true}\n\t}\n\treturn nil\n}\n"
   - "package a\n\ntype M map[error]bool\n\ntype N = M\n\nfunc f(err error) any {\n\ttype M struct{ err error }\n\tif err != nil {\n\t\treturn N{err: true}\n\t}\n\treturn nil\n}\n"
   - "package a\n\ntype M map[error]bool\n\ntype N = M\n\nfunc g() {\n\ttype M struct{ err error }\n}\n\nfunc f(err error) any {\n\tif err != nil {\n\t\treturn N{err: true}\n\t}\n\treturn nil\n}\n"

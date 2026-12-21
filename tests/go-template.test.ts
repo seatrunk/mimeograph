@@ -442,6 +442,7 @@ describe.concurrent("go template adoption ratchet", { timeout: 60_000 }, () => {
     expect(
       entries.includes("exhaustruct_v5") && !entries.includes("exhaustruct"),
     ).toBe(false);
+    expect(readTemplateDisableEntries()).not.toContain("exhaustruct");
     expect(
       extractDisableEntries(
         '  disable: ["\\x65xhaustruct", "\\u0065xhaustruct"]\n',
