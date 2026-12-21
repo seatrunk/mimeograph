@@ -8,10 +8,10 @@ use crate::engine::{RuleOutcome, RuleSet, ScanMatch};
 use crate::packs::PackContext;
 
 pub(super) fn is_script_path(path: &str) -> bool {
-    const EXTENSIONS: [&str; 8] = [
-        ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs",
-    ];
-    EXTENSIONS.iter().any(|extension| path.ends_with(*extension))
+    const EXTENSIONS: [&str; 8] = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
+    EXTENSIONS
+        .iter()
+        .any(|extension| path.ends_with(*extension))
 }
 
 pub(super) fn sort_texts(items: &mut [String]) {
@@ -104,10 +104,7 @@ fn visit_script_files(
     Ok(())
 }
 
-pub(super) fn without_symlinks(
-    root: &Path,
-    files: &[String],
-) -> Result<Vec<String>, CoreError> {
+pub(super) fn without_symlinks(root: &Path, files: &[String]) -> Result<Vec<String>, CoreError> {
     let mut targets = Vec::new();
     for file in files {
         let metadata = match fs::symlink_metadata(root.join(file)) {
@@ -142,8 +139,8 @@ pub(super) fn scan_file_matches(
     root: &Path,
     file: &str,
 ) -> Result<Vec<ScanMatch>, CoreError> {
-    let source = fs::read_to_string(root.join(file))
-        .map_err(|error| CoreError::new(error.to_string()))?;
+    let source =
+        fs::read_to_string(root.join(file)).map_err(|error| CoreError::new(error.to_string()))?;
     match rules.scan_file(file, &source) {
         RuleOutcome::Value(matches) => Ok(matches),
         RuleOutcome::Failure(error) => Err(CoreError::new(error.message())),
@@ -157,9 +154,7 @@ pub(super) fn unquote(text: &str) -> &str {
     let first = text.chars().next();
     let last = text.chars().last();
     match (first, last) {
-        (Some(start), Some(end))
-            if start == end && matches!(start, '"' | '\'' | '`') =>
-        {
+        (Some(start), Some(end)) if start == end && matches!(start, '"' | '\'' | '`') => {
             &text[start.len_utf8()..text.len() - end.len_utf8()]
         }
         _ => text,

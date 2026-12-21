@@ -275,12 +275,7 @@ fn is_url_specifier(specifier: &str) -> bool {
     !prefix.is_empty() && !prefix.contains('/') && prefix != "node"
 }
 
-fn resolves_outside_src(
-    cwd: &Path,
-    source_root: &str,
-    file: &str,
-    specifier: &str,
-) -> bool {
+fn resolves_outside_src(cwd: &Path, source_root: &str, file: &str, specifier: &str) -> bool {
     let joined = posix_join(posix_dirname(file), specifier);
     let resolved = posix_normalize(&joined);
     let source_prefix = format!("{source_root}/");
@@ -336,12 +331,7 @@ fn posix_normalize(path: &str) -> String {
     }
 }
 
-fn url_resolves_inside(
-    cwd: &Path,
-    source_root: &str,
-    file: &str,
-    specifier: &str,
-) -> bool {
+fn url_resolves_inside(cwd: &Path, source_root: &str, file: &str, specifier: &str) -> bool {
     let Some(segments) = url_segments(cwd, file, specifier) else {
         return false;
     };
@@ -358,9 +348,7 @@ fn url_resolves_inside(
     let matches_prefix = cwd_segments
         .iter()
         .enumerate()
-        .all(|(index, segment)| {
-            segments.get(index).map(String::as_str) == Some(*segment)
-        });
+        .all(|(index, segment)| segments.get(index).map(String::as_str) == Some(*segment));
     if !matches_prefix {
         return false;
     }
@@ -399,9 +387,7 @@ fn url_segments(cwd: &Path, file: &str, specifier: &str) -> Option<Vec<String>> 
             continue;
         }
         let decoded = percent_decode(part)?;
-        if decoded.contains('/')
-            || decoded.contains('\\')
-            || decoded.bytes().any(|byte| byte == 0)
+        if decoded.contains('/') || decoded.contains('\\') || decoded.bytes().any(|byte| byte == 0)
         {
             return None;
         }

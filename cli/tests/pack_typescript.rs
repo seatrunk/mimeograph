@@ -7,8 +7,8 @@ use std::process::{Command, Output};
 use mimeograph::core::baseline::{count_of, total};
 use mimeograph::core::error::Outcome;
 use mimeograph::core::output::Severity;
-use mimeograph::packs::typescript::Pack;
 use mimeograph::packs::Pack as PackTrait;
+use mimeograph::packs::typescript::Pack;
 use mimeograph::packs::{PackContext, ScanMode, ScanResult};
 
 fn value_or_error<T>(outcome: Outcome<T>) -> Result<T, Box<dyn Error>> {
@@ -66,8 +66,7 @@ fn output_parts(output: &Output) -> Result<(i32, String, String), Box<dyn Error>
 }
 
 fn filtered_path() -> Result<std::ffi::OsString, Box<dyn Error>> {
-    let path = std::env::var_os("PATH")
-        .ok_or_else(|| std::io::Error::other("PATH is not set"))?;
+    let path = std::env::var_os("PATH").ok_or_else(|| std::io::Error::other("PATH is not set"))?;
     let mut entries = Vec::new();
     for entry in std::env::split_paths(&path) {
         let text = entry.to_string_lossy();
@@ -217,11 +216,7 @@ export const b = 2;
 import ".\\x.ts";
 "#,
     )?;
-    write_file(
-        root.path(),
-        "src/absolute.ts",
-        "import \"/tmp/x.ts\";\n",
-    )?;
+    write_file(root.path(), "src/absolute.ts", "import \"/tmp/x.ts\";\n")?;
     write_file(
         root.path(),
         "src/url.ts",
@@ -260,29 +255,34 @@ import ".\\x.ts";
         count_of(&result.counts, "src/outside.ts", "relative-outside-src"),
         1
     );
-    assert_eq!(
-        count_of(&result.counts, "src/link.ts", "symlink-in-src"),
-        1
-    );
+    assert_eq!(count_of(&result.counts, "src/link.ts", "symlink-in-src"), 1);
     assert_eq!(
         count_of(&result.counts, "src/logo.png", "symlink-in-src"),
         1
     );
     assert_eq!(total(&result.counts), 6);
-    assert_eq!(result.unchecked_files, strings(&["src/link.ts", "src/logo.png"]));
+    assert_eq!(
+        result.unchecked_files,
+        strings(&["src/link.ts", "src/logo.png"])
+    );
     assert_eq!(result.diagnostics.len(), 6);
-    let has = |needle: &str| {
-        result
-            .diagnostics
-            .iter()
-            .any(|line| line.contains(needle))
-    };
+    let has = |needle: &str| result.diagnostics.iter().any(|line| line.contains(needle));
     assert!(has("src/backslash.ts:3: backslash-in-specifier: "));
-    assert!(has("src/absolute.ts:1: absolute-specifier: absolute specifier \"/tmp/x.ts\""));
-    assert!(has("src/url.ts:1: url-specifier: URL specifier \"https://example.test/x.ts\""));
-    assert!(has("src/outside.ts:1: relative-outside-src: relative specifier \"../outside/clean.ts\" resolves outside src/."));
-    assert!(has("src/link.ts: symlink-in-src: symbolic links are not allowed inside src/."));
-    assert!(has("src/logo.png: symlink-in-src: symbolic links are not allowed inside src/."));
+    assert!(has(
+        "src/absolute.ts:1: absolute-specifier: absolute specifier \"/tmp/x.ts\""
+    ));
+    assert!(has(
+        "src/url.ts:1: url-specifier: URL specifier \"https://example.test/x.ts\""
+    ));
+    assert!(has(
+        "src/outside.ts:1: relative-outside-src: relative specifier \"../outside/clean.ts\" resolves outside src/."
+    ));
+    assert!(has(
+        "src/link.ts: symlink-in-src: symbolic links are not allowed inside src/."
+    ));
+    assert!(has(
+        "src/logo.png: symlink-in-src: symbolic links are not allowed inside src/."
+    ));
     Ok(())
 }
 
@@ -315,7 +315,11 @@ fn custom_source_root_rewrites_files_messages_and_diagnostics() -> Result<(), Bo
         "app/outside.ts",
         "import \"../outside/clean.ts\";\n",
     )?;
-    write_file(root.path(), "tools/comment.ts", "// nope\nexport const c = 1;\n")?;
+    write_file(
+        root.path(),
+        "tools/comment.ts",
+        "// nope\nexport const c = 1;\n",
+    )?;
     let files = strings(&[
         "app/shared/use-feature.ts",
         "app/effects-outside.ts",
@@ -334,7 +338,11 @@ fn custom_source_root_rewrites_files_messages_and_diagnostics() -> Result<(), Bo
     );
     let result = value_or_error(Pack.scan(&ctx))?;
     assert_eq!(
-        count_of(&result.counts, "app/shared/use-feature.ts", "shared-no-features"),
+        count_of(
+            &result.counts,
+            "app/shared/use-feature.ts",
+            "shared-no-features"
+        ),
         1
     );
     assert_eq!(
@@ -342,7 +350,11 @@ fn custom_source_root_rewrites_files_messages_and_diagnostics() -> Result<(), Bo
         1
     );
     assert_eq!(
-        count_of(&result.counts, "app/shared/effects/hook.ts", "no-use-effect"),
+        count_of(
+            &result.counts,
+            "app/shared/effects/hook.ts",
+            "no-use-effect"
+        ),
         0
     );
     assert_eq!(
@@ -379,16 +391,23 @@ fn custom_source_root_rewrites_files_messages_and_diagnostics() -> Result<(), Bo
     }));
     assert!(diagnostics.iter().any(|item| {
         item.rule_id == "shared-no-features"
-            && item.message.contains("app/shared cannot depend on features")
+            && item
+                .message
+                .contains("app/shared cannot depend on features")
     }));
     Ok(())
 }
 
 #[test]
-fn non_git_walk_skips_node_modules_and_git_but_keeps_source_symlinks() -> Result<(), Box<dyn Error>> {
+fn non_git_walk_skips_node_modules_and_git_but_keeps_source_symlinks() -> Result<(), Box<dyn Error>>
+{
     let root = tempfile::tempdir()?;
     write_file(root.path(), "src/clean.ts", "export const clean = 1;\n")?;
-    write_file(root.path(), "src/comment.ts", "// nope\nexport const c = 1;\n")?;
+    write_file(
+        root.path(),
+        "src/comment.ts",
+        "// nope\nexport const c = 1;\n",
+    )?;
     write_file(
         root.path(),
         "node_modules/pkg/comment.ts",
@@ -418,10 +437,7 @@ fn non_git_walk_skips_node_modules_and_git_but_keeps_source_symlinks() -> Result
         root.path().join("src/node_modules/link.ts"),
     )?;
     let result = run_scan(root.path(), "src", None, None, ScanMode::Strict)?;
-    assert_eq!(
-        count_of(&result.counts, "src/comment.ts", "no-comments"),
-        1
-    );
+    assert_eq!(count_of(&result.counts, "src/comment.ts", "no-comments"), 1);
     assert_eq!(
         count_of(&result.counts, ".hidden/comment.ts", "no-comments"),
         1
@@ -435,27 +451,16 @@ fn non_git_walk_skips_node_modules_and_git_but_keeps_source_symlinks() -> Result
         0
     );
     assert_eq!(
-        count_of(
-            &result.counts,
-            "src/node_modules/comment.ts",
-            "no-comments"
-        ),
+        count_of(&result.counts, "src/node_modules/comment.ts", "no-comments"),
         0
     );
-    assert_eq!(
-        count_of(&result.counts, "src/link.ts", "symlink-in-src"),
-        1
-    );
+    assert_eq!(count_of(&result.counts, "src/link.ts", "symlink-in-src"), 1);
     assert_eq!(
         count_of(&result.counts, "src/logo.png", "symlink-in-src"),
         1
     );
     assert_eq!(
-        count_of(
-            &result.counts,
-            "src/node_modules/link.ts",
-            "symlink-in-src"
-        ),
+        count_of(&result.counts, "src/node_modules/link.ts", "symlink-in-src"),
         1
     );
     assert_eq!(total(&result.counts), 5);
@@ -603,15 +608,11 @@ fn describe_violations_handles_empty_selected_and_strict_modes() -> Result<(), B
     assert_eq!(described[0].severity, Severity::Error);
     assert!(described[0].message.contains("Comments are forbidden"));
     let clean = strings(&["src/clean.ts"]);
-    assert!(
-        value_or_error(Pack.describe_violations(&ctx, Some(&clean)))?.is_empty()
-    );
+    assert!(value_or_error(Pack.describe_violations(&ctx, Some(&clean)))?.is_empty());
     let link = strings(&["src/link.ts"]);
     assert!(value_or_error(Pack.describe_violations(&ctx, Some(&link)))?.is_empty());
     let missing = strings(&["src/missing.ts"]);
-    assert!(
-        value_or_error(Pack.describe_violations(&ctx, Some(&missing)))?.is_empty()
-    );
+    assert!(value_or_error(Pack.describe_violations(&ctx, Some(&missing)))?.is_empty());
     let all = value_or_error(Pack.describe_violations(&ctx, None))?;
     assert_eq!(all.len(), 2);
     let mut rule_ids: Vec<&str> = all.iter().map(|item| item.rule_id.as_str()).collect();
@@ -621,8 +622,8 @@ fn describe_violations_handles_empty_selected_and_strict_modes() -> Result<(), B
 }
 
 #[test]
-fn binary_runs_without_node_or_ast_grep_and_without_repo_tool_files()
--> Result<(), Box<dyn Error>> {
+fn binary_runs_without_node_or_ast_grep_and_without_repo_tool_files() -> Result<(), Box<dyn Error>>
+{
     let root = tempfile::tempdir()?;
     write_file(root.path(), "src/clean.ts", "export const clean = 1;\n")?;
     let clean_path = filtered_path()?;
@@ -634,17 +635,17 @@ fn binary_runs_without_node_or_ast_grep_and_without_repo_tool_files()
     for entry in ["rules", "sgconfig.yml", "tools", "node_modules"] {
         assert!(!root.path().join(entry).exists(), "unexpected {entry}");
     }
-    write_file(
-        root.path(),
-        "src/absolute.ts",
-        "import \"/tmp/x.ts\";\n",
-    )?;
+    write_file(root.path(), "src/absolute.ts", "import \"/tmp/x.ts\";\n")?;
     let output = run_binary(root.path(), clean_path.as_os_str())?;
     let (status, stdout, stderr) = output_parts(&output)?;
     assert_eq!(status, 1);
     assert!(stdout.contains("STRICT") || stdout.is_empty());
     assert!(stderr.contains("src/absolute.ts:1: absolute-specifier"));
-    write_file(root.path(), "src/bad.ts", "// nope\nexport const bad = 1;\n")?;
+    write_file(
+        root.path(),
+        "src/bad.ts",
+        "// nope\nexport const bad = 1;\n",
+    )?;
     let output = run_binary(root.path(), clean_path.as_os_str())?;
     let (status, stdout, stderr) = output_parts(&output)?;
     assert_eq!(status, 1);

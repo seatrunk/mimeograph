@@ -25,8 +25,7 @@ pub(super) fn find(ctx: &PackContext) -> Result<Vec<String>, CoreError> {
     if targets.is_empty() {
         return Ok(Vec::new());
     }
-    let first_letter =
-        Regex::new(r"\p{L}").map_err(|error| CoreError::new(error.to_string()))?;
+    let first_letter = Regex::new(r"\p{L}").map_err(|error| CoreError::new(error.to_string()))?;
     let mut found: BTreeSet<String> = BTreeSet::new();
     for file in &targets {
         let source = fs::read_to_string(ctx.root.join(file))
@@ -36,10 +35,7 @@ pub(super) fn find(ctx: &PackContext) -> Result<Vec<String>, CoreError> {
         let root = AstGrep::doc(document);
         let has_suppression = root.root().dfs().any(|node| {
             let kind = node.kind();
-            if !matches!(
-                kind.as_ref(),
-                "comment" | "html_comment" | "hash_bang_line"
-            ) {
+            if !matches!(kind.as_ref(), "comment" | "html_comment" | "hash_bang_line") {
                 return false;
             }
             let text = node.text();
