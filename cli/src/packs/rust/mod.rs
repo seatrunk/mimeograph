@@ -4,6 +4,7 @@ mod lexer;
 mod manifest;
 
 use crate::core::error::{CoreError, Outcome};
+use crate::core::output::AstDiagnostic;
 use crate::packs::{Pack as PackTrait, PackContext, ScanResult};
 
 pub struct Pack;
@@ -48,5 +49,13 @@ impl PackTrait for Pack {
 
     fn check_suppressions(&self, ctx: &PackContext) -> Outcome<Vec<String>> {
         outcome(analysis::check_suppressions(ctx))
+    }
+
+    fn describe_violations(
+        &self,
+        ctx: &PackContext,
+        files: Option<&[String]>,
+    ) -> Outcome<Vec<AstDiagnostic>> {
+        outcome(analysis::describe(ctx, files))
     }
 }

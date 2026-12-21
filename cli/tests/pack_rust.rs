@@ -10,8 +10,7 @@ use mimeograph::packs::rust::Pack as RustPack;
 use mimeograph::packs::{Pack as PackTrait, PackContext, ScanMode, ScanResult};
 use tempfile::TempDir;
 
-const CARGO_TOML: &str =
-    "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
+const CARGO_TOML: &str = "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
 
 const BOUNDARY_RULE: &str = "rs-feature-boundaries";
 const SYMLINK_RULE: &str = "rs-symlink-in-src";
@@ -200,14 +199,8 @@ fn reports_yaml_rules_with_lexical_postprocessing() -> Result<(), Box<dyn Error>
             ),
             ("src/unsafe.rs", "pub fn f() { unsafe { let x = 1; } }\n"),
             ("src/double.rs", "pub fn f() { unsafe {}; unsafe {}; }\n"),
-            (
-                "src/escape.rs",
-                r#"pub fn f() -> &'static str { "\x41" }"#,
-            ),
-            (
-                "src/escape_char.rs",
-                r#"pub fn f() -> char { '\x41' }"#,
-            ),
+            ("src/escape.rs", r#"pub fn f() -> &'static str { "\x41" }"#),
+            ("src/escape_char.rs", r#"pub fn f() -> char { '\x41' }"#),
             (
                 "src/panic.rs",
                 "pub fn f(v: Option<u8>) -> u8 { v.unwrap() }\n",
@@ -232,10 +225,20 @@ pub fn f() {}
     )?;
     let ctx = context(root, ScanMode::Strict);
     let result = scan(&ctx)?;
-    assert_eq!(count(&result.counts, "src/comments.rs", "rs-no-comments"), 4);
-    assert_eq!(count(&result.counts, "src/doc_attr.rs", "rs-no-comments"), 2);
     assert_eq!(
-        count(&result.counts, "src/suppression.rs", "rs-no-suppression-attr"),
+        count(&result.counts, "src/comments.rs", "rs-no-comments"),
+        4
+    );
+    assert_eq!(
+        count(&result.counts, "src/doc_attr.rs", "rs-no-comments"),
+        2
+    );
+    assert_eq!(
+        count(
+            &result.counts,
+            "src/suppression.rs",
+            "rs-no-suppression-attr"
+        ),
         2
     );
     assert_eq!(count(&result.counts, "src/unsafe.rs", "rs-no-unsafe"), 1);
@@ -440,7 +443,10 @@ fn write_boundary_negative_files(root: &Path) -> Result<(), Box<dyn Error>> {
                 "pub fn format_greeting(name: &str) -> &'static str {\n    name\n}\n",
             ),
             ("src/features/case_pub/mod.rs", "pub mod core;\n"),
-            ("src/features/case_pubcrate/mod.rs", "pub(crate) mod core;\n"),
+            (
+                "src/features/case_pubcrate/mod.rs",
+                "pub(crate) mod core;\n",
+            ),
             (
                 "src/features/case_inline/mod.rs",
                 "mod core {\n    pub fn f() {}\n}\n",
@@ -548,7 +554,11 @@ fn reports_super_nested_and_lib_prefix_boundaries() -> Result<(), Box<dyn Error>
     ] {
         assert_eq!(count(&result.counts, file, BOUNDARY_RULE), 1, "{file}");
     }
-    assert!(!result.counts.contains_key("src/features/case_super_sub/mod.rs"));
+    assert!(
+        !result
+            .counts
+            .contains_key("src/features/case_super_sub/mod.rs")
+    );
     assert_eq!(result.counts.len(), 4);
     let multiline_manifest =
         "[package]\nname = \"app\"\n[lib]\nname = \"\"\"alias\\\r\n    lib\"\"\"\n";
@@ -629,10 +639,7 @@ fn parse_errors_follow_strict_and_adoption_modes() -> Result<(), Box<dyn Error>>
         &[
             ("Cargo.toml", CARGO_TOML),
             ("src/broken.rs", "fn broken() {\n"),
-            (
-                "src/allow_broken.rs",
-                "#[allow(dead_code)] fn broken() {\n",
-            ),
+            ("src/allow_broken.rs", "#[allow(dead_code)] fn broken() {\n"),
             (
                 "src/comment.rs",
                 "// ast-grep-ignore\n// outro\npub fn f() {}\n",
@@ -645,7 +652,11 @@ fn parse_errors_follow_strict_and_adoption_modes() -> Result<(), Box<dyn Error>>
     assert!(count(&result.counts, "src/broken.rs", PARSE_RULE) >= 1);
     assert_eq!(count(&result.counts, "src/allow_broken.rs", PARSE_RULE), 1);
     assert_eq!(
-        count(&result.counts, "src/allow_broken.rs", "rs-no-suppression-attr"),
+        count(
+            &result.counts,
+            "src/allow_broken.rs",
+            "rs-no-suppression-attr"
+        ),
         1
     );
     assert_eq!(count(&result.counts, "src/comment.rs", "rs-no-comments"), 2);
@@ -674,6 +685,21 @@ fn parse_errors_follow_strict_and_adoption_modes() -> Result<(), Box<dyn Error>>
     assert!(suppression_message.contains("src/broken.rs:1: rs-parse-error: "));
     let empty = value(RustPack.describe_violations(&strict, Some(&[])))?;
     assert!(empty.is_empty());
+    let all = value(RustPack.describe_violations(&strict, None))?;
+    assert!(!all.is_empty());
+    assert!(all.iter().any(|diagnostic| diagnostic.rule_id == PARSE_RULE));
+    let target = vec!["src/comment.rs".to_owned()];
+    let filtered = value(RustPack.describe_violations(&strict, Some(&target)))?;
+    assert!(!filtered.is_empty());
+    assert!(
+        filtered
+            .iter()
+            .all(|diagnostic| diagnostic.file == "src/comment.rs")
+    );
+    let direct_adoption = context(root, ScanMode::Adoption);
+    let adoption_filtered =
+        value(RustPack.describe_violations(&direct_adoption, Some(&target)))?;
+    assert_eq!(adoption_filtered.len(), filtered.len());
     Ok(())
 }
 
@@ -735,7 +761,11 @@ fn init_git(dir: &Path) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn run_binary(dir: &Path, command: &str, path_var: &std::ffi::OsStr) -> Result<Output, Box<dyn Error>> {
+fn run_binary(
+    dir: &Path,
+    command: &str,
+    path_var: &std::ffi::OsStr,
+) -> Result<Output, Box<dyn Error>> {
     Ok(Command::new(env!("CARGO_BIN_EXE_mimeograph"))
         .arg(command)
         .current_dir(dir)
@@ -786,7 +816,8 @@ fn cli_scan_is_self_contained_without_node_or_ast_grep() -> Result<(), Box<dyn E
 }
 
 #[test]
-fn cli_adoption_precedence_reports_parse_error_before_baseline_writes() -> Result<(), Box<dyn Error>> {
+fn cli_adoption_precedence_reports_parse_error_before_baseline_writes() -> Result<(), Box<dyn Error>>
+{
     let repo = tempfile::tempdir()?;
     let root = repo.path();
     let config = "{\"version\":1,\"sourceRoot\":\"src\",\"packs\":[\"rust\"]}\n";
@@ -815,9 +846,7 @@ fn cli_adoption_precedence_reports_parse_error_before_baseline_writes() -> Resul
     }
     let strict = run_binary(root, "scan", &path_var)?;
     assert_eq!(strict.status.code(), Some(1));
-    assert!(
-        String::from_utf8_lossy(&strict.stderr).contains("src/broken.rs:1: rs-parse-error: ")
-    );
+    assert!(String::from_utf8_lossy(&strict.stderr).contains("src/broken.rs:1: rs-parse-error: "));
     assert!(!root.join("adoption/baseline.json").exists());
     write_files(root, &[("src/broken.rs", "pub fn clean() {}\n")])?;
     let seeded = run_binary(root, "init", &path_var)?;
@@ -841,7 +870,10 @@ fn cli_adoption_precedence_reports_parse_error_before_baseline_writes() -> Resul
         );
         assert!(text.contains("rs-parse-error"), "{command}: {text}");
         assert!(!text.contains("Cargo.toml"), "{command}: {text}");
-        assert!(!text.contains("suppression is prohibited"), "{command}: {text}");
+        assert!(
+            !text.contains("suppression is prohibited"),
+            "{command}: {text}"
+        );
         assert_eq!(fs::read(&baseline_path)?, before);
     }
     write_files(root, &[("Cargo.toml", "[workspace]\nmembers = []\n")])?;

@@ -8,6 +8,7 @@ use ast_grep_language::SupportLang;
 
 use crate::core::baseline::{Counts, add, compare_text};
 use crate::core::error::CoreError;
+use crate::core::output::{AstDiagnostic, Severity};
 use crate::engine::{RuleOutcome, RuleSet, ScanMatch};
 use crate::packs::{PackContext, ScanMode, ScanResult};
 
@@ -997,4 +998,73 @@ pub fn check_suppressions(ctx: &PackContext) -> Result<Vec<String>, CoreError> {
         ensure_no_parse_errors(&analysis)?;
     }
     Ok(analysis.suppression_files)
+}
+
+fn diagnostic_for_record(record: &MatchRecord) -> AstDiagnostic {
+    AstDiagnostic {
+        file: record.file.clone(),
+        rule_id: record.rule_id.clone(),
+        message: record.message.clone(),
+        line: record.line,
+        col: 0,
+        end_line: record.line,
+        end_col: 0,
+        text: String::new(),
+        severity: Severity::Error,
+    }
+}
+
+fn diagnostic_for_parse_error(record: &ParseErrorRecord) -> AstDiagnostic {
+    AstDiagnostic {
+        file: record.file.clone(),
+        rule_id: PARSE_RULE_ID.to_owned(),
+        message: PARSE_ERROR_MESSAGE.to_owned(),
+        line: record.line,
+        col: 0,
+        end_line: record.line,
+        end_col: 0,
+        text: String::new(),
+        severity: Severity::Warning,
+    }
+}
+
+pub fn describe(
+    ctx: &PackContext,
+    files: Option<&[String]>,
+) -> Result<Vec<AstDiagnostic>, CoreError> {
+    if let Some(selected) = files {
+        if selected.is_empty() {
+            return Ok(Vec::new());
+        }
+        if ctx.mode == ScanMode::Adoption && (ctx.files.is_some() || ctx.paths.is_some()) {
+            return Ok(Vec::new());
+        }
+    }
+    let analysis = analyze(ctx)?;
+    let selected = match files {
+        Some(selected) => selected,
+        None => {
+            let mut diagnostics: Vec<AstDiagnostic> = analysis
+                .records
+                .iter()
+                .map(diagnostic_for_record)
+                .collect();
+            diagnostics.extend(analysis.parse_errors.iter().map(diagnostic_for_parse_error));
+            return Ok(diagnostics);
+        }
+    };
+    let mut diagnostics: Vec<AstDiagnostic> = analysis
+        .records
+        .iter()
+        .filter(|record| selected.iter().any(|file| file == &record.file))
+        .map(diagnostic_for_record)
+        .collect();
+    diagnostics.extend(
+        analysis
+            .parse_errors
+            .iter()
+            .filter(|record| selected.iter().any(|file| file == &record.file))
+            .map(diagnostic_for_parse_error),
+    );
+    Ok(diagnostics)
 }
