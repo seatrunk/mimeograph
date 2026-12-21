@@ -6,6 +6,7 @@ use std::process::{Command, Output};
 
 use mimeograph::core::baseline::Counts;
 use mimeograph::core::error::Outcome;
+use mimeograph::core::output::AstDiagnostic;
 use mimeograph::packs::rust::Pack as RustPack;
 use mimeograph::packs::{Pack as PackTrait, PackContext, ScanMode, ScanResult};
 use tempfile::TempDir;
@@ -115,47 +116,47 @@ fn rejects_invalid_cargo_manifests() -> Result<(), Box<dyn Error>> {
 fn accepts_valid_cargo_manifest_forms() -> Result<(), Box<dyn Error>> {
     let temp = tempfile::tempdir()?;
     let root = temp.path();
-    let cr_mixed = r##"[package]
+    let cr_mixed = r#"[package]
 name = "app"
 [lib]
 name = """alias\
     lib"""
-"##;
+"#;
     let valid = [
         "[package]\nname = \"my-app\"\nversion = \"0.1.0\"\n".to_owned(),
-        r##"# comment
+        r#"# comment
 [package]
 name = "app" # inline
 [lib]
 name = "aliaslib"
-"##
+"#
         .to_owned(),
         "[package]\nname = 'app'\nversion = '0.1.0'\n".to_owned(),
         "package.name = \"app\"\n[package]\nversion = \"0.1.0\"\n".to_owned(),
-        r##"[package]
+        r#"[package]
 name = "app"
 description = "[workspace]\n[workspace.members]"
 [package.metadata]
 name = "metadata-name"
-"##
+"#
         .to_owned(),
-        r##"[package]
+        r#"[package]
 name = "app"
 description = """line one\
   \t
   line two"""
-"##
+"#
         .to_owned(),
-        r##"[package]
+        r#"[package]
 name = "app"
 description = """foo\""""
-"##
+"#
         .to_owned(),
-        r##"[package]
+        r#"[package]
 name = "app"
 description = """line one\
 line two"""
-"##
+"#
         .to_owned(),
         cr_mixed.to_owned(),
         "[package]\nname = \"app\"\ndescription = \"\"\"foo\\\\\"\"\"\n".to_owned(),
@@ -168,7 +169,7 @@ line two"""
             prepare(&ctx)?;
             let result = scan(&ctx)?;
             assert!(result.counts.is_empty());
-            assert!(suppressions(&ctx)?.is_empty());
+            assert_eq!(suppressions(&ctx)?, Vec::<String>::new());
         }
     }
     let bad_cr = "[package]\nname = \"app\"\n[lib]\nname = \"\"\"alias\\\rlib\"\"\"\n";
@@ -207,7 +208,7 @@ fn reports_yaml_rules_with_lexical_postprocessing() -> Result<(), Box<dyn Error>
             ("src/unsafe.rs", "pub fn f() { unsafe { let x = 1; } }\n"),
             ("src/double.rs", "pub fn f() { unsafe {}; unsafe {}; }\n"),
             ("src/escape.rs", r#"pub fn f() -> &'static str { "\x41" }"#),
-            ("src/escape_char.rs", r#"pub fn f() -> char { '\x41' }"#),
+            ("src/escape_char.rs", r"pub fn f() -> char { '\x41' }"),
             (
                 "src/panic.rs",
                 "pub fn f(v: Option<u8>) -> u8 { v.unwrap() }\n",
@@ -328,7 +329,7 @@ fn target_exclusion_boundaries_and_symlinks() -> Result<(), Box<dyn Error>> {
 }
 
 fn boundary_example_b() -> &'static str {
-    r##"mod core;
+    r#"mod core;
 pub use core::format_greeting;
 pub struct Greeting;
 impl Greeting {
@@ -345,7 +346,7 @@ mod tests {
     #[test]
     fn works() {}
 }
-"##
+"#
 }
 
 #[test]
@@ -400,7 +401,7 @@ fn accepts_clean_feature_boundaries_in_directory_and_flat_layouts() -> Result<()
             let ctx = context(root, mode);
             let result = scan(&ctx)?;
             assert!(result.counts.is_empty(), "flat={flat} mode={mode:?}");
-            assert!(result.diagnostics.is_empty());
+            assert_eq!(result.diagnostics, Vec::<String>::new());
         }
     }
     Ok(())
@@ -691,16 +692,16 @@ fn parse_errors_follow_strict_and_adoption_modes() -> Result<(), Box<dyn Error>>
     let suppression_message = error_text(RustPack.check_suppressions(&adoption))?;
     assert!(suppression_message.contains("src/broken.rs:1: rs-parse-error: "));
     let empty = value(RustPack.describe_violations(&strict, Some(&[])))?;
-    assert!(empty.is_empty());
+    assert_eq!(empty, Vec::<AstDiagnostic>::new());
     let all = value(RustPack.describe_violations(&strict, None))?;
-    assert!(!all.is_empty());
+    assert_ne!(all, Vec::<AstDiagnostic>::new());
     assert!(
         all.iter()
             .any(|diagnostic| diagnostic.rule_id == PARSE_RULE)
     );
     let target = vec!["src/comment.rs".to_owned()];
     let filtered = value(RustPack.describe_violations(&strict, Some(target.as_slice())))?;
-    assert!(!filtered.is_empty());
+    assert_ne!(filtered, Vec::<AstDiagnostic>::new());
     assert!(
         filtered
             .iter()
