@@ -597,6 +597,14 @@ fn go_swallowed_err_suite_matches_embedded_engine() -> Result<(), Box<dyn Error>
     assert_eq!(suite.id, "go-no-swallowed-err");
     assert_ne!(suite.valid, Vec::<String>::new());
     assert_ne!(suite.invalid, Vec::<String>::new());
+    let valid_text = suite.valid.join("\n");
+    let invalid_text = suite.invalid.join("\n");
+    assert!(valid_text.contains("type D (M)"));
+    assert!(valid_text.contains("type M[K comparable"));
+    assert!(valid_text.contains("return Q{err: true}"));
+    assert!(valid_text.contains("type M struct{ err error }"));
+    assert!(invalid_text.contains("return R{err: true}"));
+    assert!(invalid_text.contains("case 1:"));
     let rules = rule_value(RuleSet::compile("src"))?;
     let rule = rules
         .rule("go-no-swallowed-err")
