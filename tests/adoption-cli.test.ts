@@ -1,22 +1,9 @@
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { adopted, baselineFile, legacy, withRepo } from "./adoption-repo.ts";
-
-function runAdoption(repo: {
-  dir: string;
-  env(extra: Record<string, string>): NodeJS.ProcessEnv;
-}): { status: number | null; stdout: string; stderr: string } {
-  return spawnSync(
-    "node",
-    [
-      "--disable-warning=ExperimentalWarning",
-      join(repo.dir, "tools/adoption/cli.mts"),
-      "scan",
-    ],
-    { cwd: repo.dir, encoding: "utf8", env: repo.env({}) },
-  );
-}
 
 describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
   test("without a baseline it is the plain strict scan", () =>
@@ -29,7 +16,7 @@ describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
 
   test("strict mode passes native ast-grep diagnostics to stdout", () =>
     withRepo(legacy, (repo) => {
-      const result = runAdoption(repo);
+      const result = repo.adoption("scan");
       expect(result.status).toBe(1);
       expect(result.stdout).toContain("error[no-comments]");
       expect(result.stdout).toContain("┌─ src/legacy/a.ts:1:1");
@@ -113,7 +100,7 @@ describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
     withRepo(legacy, (repo) => {
       adopted(repo);
       repo.write({ "src/new.ts": "// nope\nexport const n = 1;\n" });
-      const result = runAdoption(repo);
+      const result = repo.adoption("scan");
       expect(result.status).toBe(1);
       expect(result.stdout).toContain("STRICT src/new.ts: no-comments x1");
       expect(result.stdout).toContain("error[no-comments]");
@@ -238,6 +225,37 @@ describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
         expect(result.text).not.toContain("src/legacy/mention.ts");
       },
     ));
+
+  test("runs the configured MIMEOGRAPH_BIN without repository tool files", async () => {
+    const binDir = mkdtempSync(join(tmpdir(), "mimeograph-bin-"));
+    try {
+      const binary = join(binDir, "mimeograph");
+      writeFileSync(binary, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n", {
+        mode: 0o755,
+      });
+      await withRepo(
+        legacy,
+        (repo) => {
+          for (const entry of [
+            "rules",
+            "sgconfig.yml",
+            "tools",
+            "node_modules",
+          ]) {
+            expect(repo.exists(entry)).toBe(false);
+          }
+          const result = repo.adoption("scan");
+          expect(result.status).toBe(0);
+          expect(result.stdout).toBe("scan\n");
+          expect(result.stderr).toBe("");
+        },
+        "main",
+        { mimeographBin: binary },
+      );
+    } finally {
+      rmSync(binDir, { recursive: true, force: true });
+    }
+  });
 
   test("a new file with a backslash in a specifier is strict", () =>
     withRepo(legacy, (repo) => {

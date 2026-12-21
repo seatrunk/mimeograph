@@ -14,15 +14,7 @@ describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
   test("runs only from the repository root", () =>
     withRepo(legacy, (repo) => {
       mkdirSync(join(repo.dir, "sub"));
-      const result = spawnSync(
-        "node",
-        [
-          "--disable-warning=ExperimentalWarning",
-          join(repo.dir, "tools/adoption/cli.mts"),
-          "update",
-        ],
-        { cwd: join(repo.dir, "sub"), encoding: "utf8", env: repo.env({}) },
-      );
+      const result = repo.adoption("update", {}, join(repo.dir, "sub"));
       expect(result.status).toBe(2);
       expect(result.stderr).toContain("root of the git repository");
     }));
