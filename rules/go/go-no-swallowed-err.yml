@@ -59,6 +59,26 @@ utils:
       - kind: binary_expression
         all:
           - any:
+              - pattern: "$_ == $_"
+              - pattern: "$_ != $_"
+          - any:
+              - all:
+                  - has:
+                      field: left
+                      matches: nil-condition
+                  - has:
+                      field: right
+                      regex: "^(true|false)$"
+              - all:
+                  - has:
+                      field: right
+                      matches: nil-condition
+                  - has:
+                      field: left
+                      regex: "^(true|false)$"
+      - kind: binary_expression
+        all:
+          - any:
               - pattern: "$_ && $_"
               - pattern: "$_ || $_"
           - any:
@@ -68,6 +88,206 @@ utils:
               - has:
                   field: right
                   matches: nil-condition
+  direct-container:
+    any:
+      - kind: map_type
+      - kind: array_type
+      - kind: slice_type
+      - kind: implicit_length_array_type
+      - kind: parenthesized_type
+        has:
+          matches: direct-container
+  named-ref-0:
+    any:
+      - kind: type_identifier
+        pattern: $T0
+      - kind: generic_type
+        has:
+          field: type
+          kind: type_identifier
+          pattern: $T0
+      - kind: parenthesized_type
+        has:
+          matches: named-ref-0
+  named-ref-1:
+    any:
+      - kind: type_identifier
+        pattern: $T1
+      - kind: generic_type
+        has:
+          field: type
+          kind: type_identifier
+          pattern: $T1
+      - kind: parenthesized_type
+        has:
+          matches: named-ref-1
+  named-ref-2:
+    any:
+      - kind: type_identifier
+        pattern: $T2
+      - kind: generic_type
+        has:
+          field: type
+          kind: type_identifier
+          pattern: $T2
+      - kind: parenthesized_type
+        has:
+          matches: named-ref-2
+  named-ref-3:
+    any:
+      - kind: type_identifier
+        pattern: $T3
+      - kind: generic_type
+        has:
+          field: type
+          kind: type_identifier
+          pattern: $T3
+      - kind: parenthesized_type
+        has:
+          matches: named-ref-3
+  resolves-0:
+    any:
+      - matches: direct-container
+      - all:
+          - matches: named-ref-3
+          - inside:
+              kind: source_file
+              stopBy: end
+              has:
+                kind: type_declaration
+                has:
+                  any:
+                    - kind: type_spec
+                      all:
+                        - has:
+                            field: name
+                            kind: type_identifier
+                            pattern: $T3
+                        - has:
+                            field: type
+                            matches: direct-container
+                    - kind: type_alias
+                      all:
+                        - has:
+                            field: name
+                            kind: type_identifier
+                            pattern: $T3
+                        - has:
+                            field: type
+                            matches: direct-container
+  resolves-1:
+    any:
+      - matches: direct-container
+      - all:
+          - matches: named-ref-2
+          - inside:
+              kind: source_file
+              stopBy: end
+              has:
+                kind: type_declaration
+                has:
+                  any:
+                    - kind: type_spec
+                      all:
+                        - has:
+                            field: name
+                            kind: type_identifier
+                            pattern: $T2
+                        - has:
+                            field: type
+                            matches: resolves-0
+                    - kind: type_alias
+                      all:
+                        - has:
+                            field: name
+                            kind: type_identifier
+                            pattern: $T2
+                        - has:
+                            field: type
+                            matches: resolves-0
+  resolves-2:
+    any:
+      - matches: direct-container
+      - all:
+          - matches: named-ref-1
+          - inside:
+              kind: source_file
+              stopBy: end
+              has:
+                kind: type_declaration
+                has:
+                  any:
+                    - kind: type_spec
+                      all:
+                        - has:
+                            field: name
+                            kind: type_identifier
+                            pattern: $T1
+                        - has:
+                            field: type
+                            matches: resolves-1
+                    - kind: type_alias
+                      all:
+                        - has:
+                            field: name
+                            kind: type_identifier
+                            pattern: $T1
+                        - has:
+                            field: type
+                            matches: resolves-1
+  resolves-3:
+    any:
+      - matches: direct-container
+      - all:
+          - matches: named-ref-0
+          - not:
+              inside:
+                any:
+                  - kind: statement_list
+                  - kind: expression_case
+                  - kind: default_case
+                  - kind: communication_case
+                  - kind: type_case
+                has:
+                  kind: type_declaration
+                  has:
+                    any:
+                      - kind: type_spec
+                        has:
+                          field: name
+                          kind: type_identifier
+                          pattern: $T0
+                      - kind: type_alias
+                        has:
+                          field: name
+                          kind: type_identifier
+                          pattern: $T0
+                stopBy: end
+          - inside:
+              kind: source_file
+              stopBy: end
+              has:
+                kind: type_declaration
+                has:
+                  any:
+                    - kind: type_spec
+                      all:
+                        - has:
+                            field: name
+                            kind: type_identifier
+                            pattern: $T0
+                        - has:
+                            field: type
+                            matches: resolves-2
+                    - kind: type_alias
+                      all:
+                        - has:
+                            field: name
+                            kind: type_identifier
+                            pattern: $T0
+                        - has:
+                            field: type
+                            matches: resolves-2
   err-use:
     all:
       - kind: identifier
@@ -77,17 +297,25 @@ utils:
             kind: keyed_element
             field: key
             not:
-              inside:
-                kind: composite_literal
-                has:
-                  field: type
-                  any:
-                    - kind: map_type
-                    - kind: array_type
-                    - kind: slice_type
-                    - kind: implicit_length_array_type
-                stopBy:
-                  kind: literal_element
+              any:
+                - inside:
+                    kind: composite_literal
+                    has:
+                      field: type
+                      any:
+                        - kind: map_type
+                        - kind: array_type
+                        - kind: slice_type
+                        - kind: implicit_length_array_type
+                    stopBy:
+                      kind: literal_element
+                - inside:
+                    kind: composite_literal
+                    has:
+                      field: type
+                      matches: resolves-3
+                    stopBy:
+                      kind: literal_element
             stopBy: end
   allowed-if:
     kind: if_statement

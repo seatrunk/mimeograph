@@ -252,6 +252,69 @@ describe.concurrent("go adoption pack", { timeout: 120_000 }, () => {
       },
     ));
 
+  test("go pack rejects missing module lines and relative or raw imports", async () => {
+    for (const content of [
+      "go 1.27\n",
+      "// module app\n\ngo 1.27\n",
+      "module // app\n\ngo 1.27\n",
+    ]) {
+      await withRepo(
+        {
+          "go.mod": content,
+          "mimeograph.json": goConfig,
+          "internal/clean.go": "package internal\n",
+        },
+        (repo) => {
+          const scan = repo.adoption("scan");
+          expect(scan.status).toBe(2);
+          expect(scan.text).toContain('missing the "module" line');
+        },
+      );
+    }
+    await withRepo(
+      {
+        "go.mod": goMod,
+        "mimeograph.json": goConfig,
+        "internal/features/examplea/a.go":
+          'package examplea\n\nimport "../x"\n',
+      },
+      (repo) => {
+        const result = repo.adoption("scan");
+        expect(result.status).toBe(1);
+        expect(result.text).toContain("go-feature-boundaries");
+        expect(result.text).toContain("internal/features/examplea/a.go");
+      },
+    );
+    await withRepo(
+      {
+        "go.mod": goMod,
+        "mimeograph.json": goConfig,
+        "internal/features/examplea/a.go":
+          "package examplea\n\nimport `app/internal/features/exampleb/core`\n\nvar _ = core.X\n",
+        "internal/features/exampleb/core/c.go": "package core\n\nconst X = 1\n",
+      },
+      (repo) => {
+        const result = repo.adoption("scan");
+        expect(result.status).toBe(1);
+        expect(result.text).toContain("go-feature-boundaries");
+        expect(result.text).toContain("internal/features/examplea/a.go");
+      },
+    );
+    await withRepo(
+      {
+        "go.mod": goMod,
+        "mimeograph.json": goConfig,
+        "internal/features/examplea/a.go":
+          "package examplea\n\nimport `../x`\n",
+      },
+      (repo) => {
+        const result = repo.adoption("scan");
+        expect(result.status).toBe(1);
+        expect(result.text).toContain("go-feature-boundaries");
+      },
+    );
+  });
+
   test("typescript, python and go packs add counts without an id collision", () =>
     withRepo(
       {

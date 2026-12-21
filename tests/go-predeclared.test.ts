@@ -9,7 +9,10 @@ test("go-no-shadow-predeclared lists every Go 1.27 predeclared identifier", () =
     new URL("../rules/go/go-no-shadow-predeclared.yml", import.meta.url),
     "utf8",
   );
-  const match = /regex: "([^"]+)"/.exec(text);
+  const match =
+    /^[ \t]*predeclared-name:[ \t]*\r?\n[ \t]*regex:[ \t]*"([^"]+)"/m.exec(
+      text,
+    );
   if (match === null) {
     throw new Error("missing predeclared name regex");
   }
@@ -38,8 +41,7 @@ test("go-no-shadow-predeclared lists every Go 1.27 predeclared identifier", () =
         "",
       ].join("\n"),
     );
-    const goCommand = ["g", "o"].join("");
-    const result = spawnSync(goCommand, ["run", file], {
+    const result = spawnSync("go", ["run", file], {
       cwd: dir,
       encoding: "utf8",
     });
@@ -48,6 +50,10 @@ test("go-no-shadow-predeclared lists every Go 1.27 predeclared identifier", () =
     const stdout = typeof result.stdout === "string" ? result.stdout : "";
     const native = stdout.trim().split("\n").sort();
     expect(names.sort()).toEqual(native);
+    const knip = JSON.parse(
+      readFileSync(new URL("../knip.json", import.meta.url), "utf8"),
+    ) as { ignoreBinaries?: string[] };
+    expect(knip.ignoreBinaries).toContain("go");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
