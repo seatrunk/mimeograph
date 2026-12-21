@@ -19,7 +19,7 @@ const SHADOW_RULE: &str = "rs-no-shadow-prelude";
 const PANIC_RULE: &str = "rs-no-panic-or-swallowed-err";
 
 fn write_files(root: &Path, files: &[(&str, &str)]) -> Result<(), Box<dyn Error>> {
-    for (path, content) in files {
+    for &(path, content) in files {
         let full = root.join(path);
         if let Some(parent) = full.parent() {
             fs::create_dir_all(parent)?;
@@ -699,7 +699,7 @@ fn parse_errors_follow_strict_and_adoption_modes() -> Result<(), Box<dyn Error>>
             .any(|diagnostic| diagnostic.rule_id == PARSE_RULE)
     );
     let target = vec!["src/comment.rs".to_owned()];
-    let filtered = value(RustPack.describe_violations(&strict, Some(&target)))?;
+    let filtered = value(RustPack.describe_violations(&strict, Some(target.as_slice())))?;
     assert!(!filtered.is_empty());
     assert!(
         filtered
@@ -707,7 +707,8 @@ fn parse_errors_follow_strict_and_adoption_modes() -> Result<(), Box<dyn Error>>
             .all(|diagnostic| diagnostic.file == "src/comment.rs")
     );
     let direct_adoption = context(root, ScanMode::Adoption);
-    let adoption_filtered = value(RustPack.describe_violations(&direct_adoption, Some(&target)))?;
+    let adoption_filtered =
+        value(RustPack.describe_violations(&direct_adoption, Some(target.as_slice())))?;
     assert_eq!(adoption_filtered.len(), filtered.len());
     Ok(())
 }

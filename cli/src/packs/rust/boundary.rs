@@ -448,10 +448,15 @@ fn local_name_for_leaf(leaf: &UseLeaf, resolved: Option<&[String]>) -> Option<St
     if leaf.glob {
         return None;
     }
-    if let Some(last) = leaf.segments.last() && last != "self" && last != "*" {
+    if let Some(last) = leaf.segments.last()
+        && last != "self"
+        && last != "*"
+    {
         return Some(normalize_identifier(last).to_owned());
     }
-    if let Some(resolved) = resolved && let Some(last) = resolved.last() {
+    if let Some(resolved) = resolved
+        && let Some(last) = resolved.last()
+    {
         return Some(last.clone());
     }
     None
@@ -659,8 +664,8 @@ fn has_cfg_test_before(mod_entry: &SyntaxEntry, attributes: &[SyntaxEntry], cont
 fn parse_item_declaration(text: &str) -> Result<Option<ItemDeclaration>, CoreError> {
     let mut rest = text.trim_start();
     let mut exported = false;
-    let visibility_paren = Regex::new(r"(?s)^pub\s*\(\s*([^)]*?)\s*\)\s*")
-        .map_err(|error| regex_error(&error))?;
+    let visibility_paren =
+        Regex::new(r"(?s)^pub\s*\(\s*([^)]*?)\s*\)\s*").map_err(|error| regex_error(&error))?;
     if let Some(captures) = visibility_paren.captures(rest) {
         let end = captures.get(0).map_or(0, |matched| matched.end());
         exported = captures
@@ -1090,7 +1095,9 @@ fn collect_reexports(
             } else {
                 resolved.last().cloned()
             };
-            if let Some(name) = imported_name && name != "self" {
+            if let Some(name) = imported_name
+                && name != "self"
+            {
                 feature.exports.insert(name, "reexport".to_owned());
             }
         }
