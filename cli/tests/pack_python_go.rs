@@ -508,7 +508,11 @@ fn go_pack_detects_suppressions_only_in_comments() -> Result<(), Box<dyn Error>>
         "internal/c.go",
         "package app\n\n// lint:ignore SA1000\nfunc gamma() {}\n",
     )?;
-    write_file(root, "internal/d.go", "package app\n\nvar text = \"nolint\"\n")?;
+    write_file(
+        root,
+        "internal/d.go",
+        "package app\n\nvar text = \"nolint\"\n",
+    )?;
     write_file(
         root,
         "internal/e.go",
