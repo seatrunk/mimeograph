@@ -494,14 +494,16 @@ impl Pair {
                     record_lines(&rust_stderr),
                     "{label}: stderr diagnostics mismatch\nnode:\n{node_stderr}\nrust:\n{rust_stderr}"
                 );
-                let node_marks = human_marks(&node_stdout);
-                let rust_marks = human_marks(&rust_stdout);
-                for mark in &node_marks {
-                    assert!(
-                        rust_marks.contains(mark),
-                        "{label}: missing diagnostic mark {mark} in rust stdout\nrust:\n{rust_stdout}"
-                    );
-                }
+                assert_eq!(
+                    summary_lines(&node_stderr),
+                    summary_lines(&rust_stderr),
+                    "{label}: stderr summary mismatch\nnode:\n{node_stderr}\nrust:\n{rust_stderr}"
+                );
+                assert_eq!(
+                    sorted_human_marks(&node_stdout),
+                    sorted_human_marks(&rust_stdout),
+                    "{label}: stdout diagnostic marks mismatch\nnode:\n{node_stdout}\nrust:\n{rust_stdout}"
+                );
             }
             ParityMode::Usage => {
                 assert!(
@@ -651,7 +653,13 @@ fn key_lines(text: &str) -> Vec<String> {
         if line.chars().next().is_some_and(char::is_whitespace) || line.contains(" │ ") {
             continue;
         }
+        if let Some(summary) = summary_line(line) {
+            lines.push(summary);
+            continue;
+        }
         if line.starts_with("adoption: ")
+            || line.starts_with("adoption/baseline.json ")
+            || line.starts_with("adoption/baseline.json: ")
             || line.starts_with("wrote ")
             || line.starts_with("STRICT ")
             || line.starts_with("NEW    ")
@@ -665,6 +673,25 @@ fn key_lines(text: &str) -> Vec<String> {
             lines.push(line.to_owned());
         }
     }
+    lines.sort();
+    lines
+}
+
+const SUMMARY_SUFFIX: &str = "error(s) found in code.";
+
+fn summary_line(line: &str) -> Option<String> {
+    let without_suffix = line.strip_suffix(SUMMARY_SUFFIX)?.trim_end();
+    let count = without_suffix
+        .rsplit(|character: char| !character.is_ascii_digit())
+        .next()?;
+    if count.is_empty() || !count.chars().all(|character| character.is_ascii_digit()) {
+        return None;
+    }
+    Some(format!("{count} {SUMMARY_SUFFIX}"))
+}
+
+fn summary_lines(text: &str) -> Vec<String> {
+    let mut lines: Vec<String> = text.lines().filter_map(summary_line).collect();
     lines.sort();
     lines
 }
@@ -685,6 +712,12 @@ fn human_marks(text: &str) -> Vec<String> {
             marks.push(line.to_owned());
         }
     }
+    marks
+}
+
+fn sorted_human_marks(text: &str) -> Vec<String> {
+    let mut marks = human_marks(text);
+    marks.sort();
     marks
 }
 
@@ -1105,21 +1138,25 @@ fn usage_and_config_and_baseline_errors_parity() -> Result<(), Box<dyn Error>> {
 #[test]
 fn init_and_update_baseline_guards_parity() -> Result<(), Box<dyn Error>> {
     let pair = Pair::new(&LEGACY_TS_FILES, &[])?;
-    let (first, _) = pair.run_parity("init first", &["init"], ParityMode::Standard)?;
-    assert_eq!(first.status, 0);
+    let (first, first_rust) = pair.run_parity("init first", &["init"], ParityMode::Standard)?;
+    assert_status(&first, 0, "init first");
+    assert_status(&first_rust, 0, "init first rust");
     let baseline = pair.baseline_text()?;
-    let (second, _) = pair.run_parity("init existing", &["init"], ParityMode::Standard)?;
-    assert_eq!(second.status, 1);
-    assert_contains(&second.stdout, "already exists", "init existing");
+    let (second, second_rust) =
+        pair.run_parity("init existing", &["init"], ParityMode::Standard)?;
+    assert_status(&second, 1, "init existing");
+    assert_status(&second_rust, 1, "init existing rust");
+    let existing = "adoption/baseline.json already exists. It can only shrink: use \"pnpm adoption:update\".";
+    assert_contains(&second.stdout, existing, "init existing");
+    assert_contains(&second_rust.stdout, existing, "init existing rust");
     assert_eq!(pair.baseline_text()?, baseline);
     let missing = Pair::new(&LEGACY_TS_FILES, &[])?;
-    let (node, _) = missing.run_parity("update missing", &["update"], ParityMode::Standard)?;
-    assert_eq!(node.status, 1);
-    assert_contains(
-        &node.stdout,
-        "adoption/baseline.json does not exist. Run \"pnpm adoption:init\" first.",
-        "update missing",
-    );
+    let (node, rust) = missing.run_parity("update missing", &["update"], ParityMode::Standard)?;
+    assert_status(&node, 1, "update missing");
+    assert_status(&rust, 1, "update missing rust");
+    let absent = "adoption/baseline.json does not exist. Run \"pnpm adoption:init\" first.";
+    assert_contains(&node.stdout, absent, "update missing");
+    assert_contains(&rust.stdout, absent, "update missing rust");
     assert!(
         missing.node.baseline()?.is_none(),
         "missing update node baseline exists"
@@ -1247,4 +1284,44 @@ fn rust_skips_script_symlink_targets_with_violations_and_suppressions() -> Resul
         "{\n  \"version\": 1,\n  \"violations\": {\n    \"src/link.rs\": {\n      \"rs-symlink-in-src\": 1\n    }\n  }\n}\n",
     )?;
     Ok(())
+}
+
+#[test]
+fn strict_human_marks_reject_extra_and_duplicate_diagnostics() {
+    let node_stdout = "error[no-comments]: forbidden comment\n  ┌─ src/a.ts:1:1\n";
+    let rust_stdout = "error[no-comments]: forbidden comment\n  ┌─ src/a.ts:1:1\n";
+    let extra_stdout = "error[no-comments]: forbidden comment\n  ┌─ src/a.ts:1:1\nerror[no-swallowed-catch]: catch\n  ┌─ src/a.ts:5:5\n";
+    let duplicate_stdout = "error[no-comments]: forbidden comment\n  ┌─ src/a.ts:1:1\nerror[no-comments]: forbidden comment\n  ┌─ src/a.ts:1:1\n";
+    assert_eq!(sorted_human_marks(node_stdout), sorted_human_marks(rust_stdout));
+    assert_ne!(sorted_human_marks(node_stdout), sorted_human_marks(extra_stdout));
+    assert_ne!(sorted_human_marks(node_stdout), sorted_human_marks(duplicate_stdout));
+}
+
+#[test]
+fn strict_summary_lines_reject_count_presence_and_duplicate_differences() {
+    let node_stderr = "Error: 2 error(s) found in code.\nHelp: Scan succeeded and found error level diagnostics in the codebase.\n";
+    let rust_stderr = "2 error(s) found in code.\n";
+    assert_eq!(summary_lines(node_stderr), summary_lines(rust_stderr));
+    assert_ne!(summary_lines(node_stderr), summary_lines("3 error(s) found in code.\n"));
+    assert_ne!(summary_lines(node_stderr), summary_lines(""));
+    assert_ne!(
+        summary_lines(node_stderr),
+        summary_lines("2 error(s) found in code.\n2 error(s) found in code.\n")
+    );
+}
+
+#[test]
+fn standard_key_lines_keep_baseline_guards_and_summary_differences() {
+    let existing = "adoption/baseline.json already exists. It can only shrink: use \"pnpm adoption:update\".\n";
+    let missing = "adoption/baseline.json does not exist. Run \"pnpm adoption:init\" first.\n";
+    assert_eq!(key_lines(existing), vec![existing.trim_end().to_owned()]);
+    assert_eq!(key_lines(missing), vec![missing.trim_end().to_owned()]);
+    assert_ne!(key_lines(existing), key_lines(""));
+    assert_ne!(key_lines(existing), key_lines(missing));
+    let updated = "adoption/baseline.json: 3 -> 2 violation(s), 2 -> 2 file(s)\n";
+    assert_eq!(key_lines(updated), vec![updated.trim_end().to_owned()]);
+    let node = "Error: 2 error(s) found in code.\nHelp: Scan succeeded and found error level diagnostics in the codebase.\n";
+    let rust = "2 error(s) found in code.\n";
+    assert_eq!(key_lines(node), key_lines(rust));
+    assert_ne!(key_lines(node), key_lines("3 error(s) found in code.\n"));
 }
