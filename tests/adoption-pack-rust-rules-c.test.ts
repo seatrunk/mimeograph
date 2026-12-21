@@ -1622,7 +1622,6 @@ describe.concurrent(
           "",
           "type Tuple = (u8, Option, u8);",
           "pub fn f(r: Result<u8, ()>) -> (Option<u8>, Result<u8, ()>) {",
-          "    let _ = lists!();",
           "    let Ok(v) = r else {",
           "        return (None, Ok(()));",
           "    };",
