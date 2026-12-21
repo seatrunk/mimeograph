@@ -17,7 +17,7 @@ const ALL_CONFIG: &str =
 const CARGO_TOML: &str = "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
 const GO_MOD: &str = "module example.com/app\n\ngo 1.27\n";
 
-const TS_PACK_FILES: [(&str, &str); 13] = [
+const TS_PACK_FILES: [(&str, &str); 14] = [
     ("mimeograph.json", TS_CONFIG),
     (
         "src/legacy/a.ts",
@@ -58,6 +58,10 @@ const TS_PACK_FILES: [(&str, &str); 13] = [
     ),
     ("src/escape.ts", r#"export const text = "\x41";"#),
     ("src/absolute.ts", "import \"/tmp/x.ts\";\n"),
+    (
+        "src/literal-import.ts",
+        "export async function load(name: string): Promise<unknown> {\n  return await import(name);\n}\n",
+    ),
 ];
 
 const PYTHON_PACK_FILES: [(&str, &str); 10] = [
@@ -690,6 +694,16 @@ fn assert_contains(text: &str, needle: &str, label: &str) {
     );
 }
 
+fn assert_status(outcome: &CliOutcome, expected: i32, label: &str) {
+    let actual = outcome.status;
+    let stdout = &outcome.stdout;
+    let stderr = &outcome.stderr;
+    assert_eq!(
+        actual, expected,
+        "{label}: status\nstdout:\n{stdout}\nstderr:\n{stderr}"
+    );
+}
+
 fn check_pack_lifecycle(
     label: &str,
     files: &[(&str, &str)],
@@ -704,7 +718,7 @@ fn check_pack_lifecycle(
     assert_eq!(strict_node.status, 1, "{label}: strict status");
     let (init_node, _) =
         pair.run_parity(&format!("{label} init"), &["init"], ParityMode::Standard)?;
-    assert_eq!(init_node.status, 0, "{label}: init status");
+    assert_status(&init_node, 0, &format!("{label} init"));
     let baseline = pair.baseline_text()?;
     for rule in expected_rules {
         assert_contains(&baseline, rule, label);
@@ -714,7 +728,7 @@ fn check_pack_lifecycle(
         &["update"],
         ParityMode::Standard,
     )?;
-    assert_eq!(update_node.status, 0, "{label}: update status");
+    assert_status(&update_node, 0, &format!("{label} update"));
     assert_eq!(
         pair.baseline_text()?,
         baseline,
@@ -726,7 +740,7 @@ fn check_pack_lifecycle(
         &["scan"],
         ParityMode::Standard,
     )?;
-    assert_eq!(scan_node.status, 0, "{label}: adoption status");
+    assert_status(&scan_node, 0, &format!("{label} adoption scan"));
     assert_contains(&scan_node.stdout, "adoption: ok", label);
     Ok(())
 }
@@ -873,9 +887,9 @@ fn four_pack_custom_source_root_parity() -> Result<(), Box<dyn Error>> {
     let pair = Pair::new(&ALL_PACK_FILES, &[])?;
     let (strict_node, _) =
         pair.run_parity("all packs strict scan", &["scan"], ParityMode::Strict)?;
-    assert_eq!(strict_node.status, 1);
+    assert_status(&strict_node, 1, "all packs strict scan");
     let (init_node, _) = pair.run_parity("all packs init", &["init"], ParityMode::Standard)?;
-    assert_eq!(init_node.status, 0);
+    assert_status(&init_node, 0, "all packs init");
     let baseline = pair.baseline_text()?;
     for expected in [
         "app_src/legacy/a.ts",
@@ -890,48 +904,48 @@ fn four_pack_custom_source_root_parity() -> Result<(), Box<dyn Error>> {
     }
     let (update_node, _) =
         pair.run_parity("all packs update", &["update"], ParityMode::Standard)?;
-    assert_eq!(update_node.status, 0);
+    assert_status(&update_node, 0, "all packs update");
     pair.commit("adopt all packs")?;
     let (scan_node, _) = pair.run_parity("all packs scan", &["scan"], ParityMode::Standard)?;
-    assert_eq!(scan_node.status, 0);
+    assert_status(&scan_node, 0, "all packs scan");
     assert_contains(&scan_node.stdout, "adoption: ok", "all packs");
     Ok(())
 }
 
 #[test]
 fn tracked_symlinks_are_only_reported_as_symlink_rules() -> Result<(), Box<dyn Error>> {
-    let ts_baseline = "{\n  \"version\": 1,\n  \"violations\": {\n    \"src/link.ts\": {\n      \"symlink-in-src\": 1\n    }\n  }\n}\n";
+    let ts_baseline = "{\n  \"version\": 1,\n  \"violations\": {\n    \"src/link\": {\n      \"symlink-in-src\": 1\n    }\n  }\n}\n";
     check_symlink_case(
         "typescript",
         &TS_SYMLINK_FILES,
-        "src/link.ts",
+        "src/link",
         "../assets/target.txt",
         "symlink-in-src",
         ts_baseline,
     )?;
-    let python_baseline = "{\n  \"version\": 1,\n  \"violations\": {\n    \"src/link.py\": {\n      \"py-symlink-in-src\": 1\n    }\n  }\n}\n";
+    let python_baseline = "{\n  \"version\": 1,\n  \"violations\": {\n    \"src/link\": {\n      \"py-symlink-in-src\": 1\n    }\n  }\n}\n";
     check_symlink_case(
         "python",
         &PYTHON_SYMLINK_FILES,
-        "src/link.py",
+        "src/link",
         "../assets/target.txt",
         "py-symlink-in-src",
         python_baseline,
     )?;
-    let go_baseline = "{\n  \"version\": 1,\n  \"violations\": {\n    \"internal/link.go\": {\n      \"go-symlink-in-src\": 1\n    }\n  }\n}\n";
+    let go_baseline = "{\n  \"version\": 1,\n  \"violations\": {\n    \"internal/link\": {\n      \"go-symlink-in-src\": 1\n    }\n  }\n}\n";
     check_symlink_case(
         "go",
         &GO_SYMLINK_FILES,
-        "internal/link.go",
+        "internal/link",
         "../assets/target.txt",
         "go-symlink-in-src",
         go_baseline,
     )?;
-    let rust_baseline = "{\n  \"version\": 1,\n  \"violations\": {\n    \"src/link.rs\": {\n      \"rs-symlink-in-src\": 1\n    }\n  }\n}\n";
+    let rust_baseline = "{\n  \"version\": 1,\n  \"violations\": {\n    \"src/link\": {\n      \"rs-symlink-in-src\": 1\n    }\n  }\n}\n";
     check_symlink_case(
         "rust",
         &RUST_SYMLINK_FILES,
-        "src/link.rs",
+        "src/link",
         "../assets/target.txt",
         "rs-symlink-in-src",
         rust_baseline,
@@ -974,13 +988,13 @@ fn suppression_markers_parity() -> Result<(), Box<dyn Error>> {
 fn growth_strict_new_stale_parity() -> Result<(), Box<dyn Error>> {
     let pair = Pair::new(&LEGACY_TS_FILES, &[])?;
     let (init_node, _) = pair.run_parity("states init", &["init"], ParityMode::Standard)?;
-    assert_eq!(init_node.status, 0);
+    assert_status(&init_node, 0, "states init");
     let original_baseline = pair.baseline_text()?;
     pair.commit("adopt")?;
     pair.git(&["switch", "-q", "-c", "work"])?;
     pair.write_file("src/new.ts", "// nope\nexport const n = 1;\n")?;
     let (strict_node, _) = pair.run_parity("states strict", &["scan"], ParityMode::Standard)?;
-    assert_eq!(strict_node.status, 1);
+    assert_status(&strict_node, 1, "states strict");
     assert_contains(
         &strict_node.stdout,
         "STRICT src/new.ts: no-comments x1",
