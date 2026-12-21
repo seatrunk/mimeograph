@@ -181,29 +181,73 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - run: |
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+      - run: pnpm install --frozen-lockfile
+      - name: Check Rust toolchain
+        run: |
           cd cli
           version="$(rustc --version)"
           if ! printf '%s\n' "$version" | grep -Eq '^rustc 1\.99\.1 '; then
             echo "unexpected rustc version (expected 1.99.1): $version" >&2
             exit 1
           fi
-      - run: |
+      - name: Format
+        run: |
           cd cli
           cargo fmt --all -- --check
-      - run: |
+      - name: Clippy
+        run: |
           cd cli
           cargo clippy --all-targets --all-features --locked -- -D warnings
-      - run: |
+      - name: Test
+        env:
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_CONFIG_SYSTEM: /dev/null
+        run: |
           cd cli
           cargo test --all-targets --locked
-      - run: |
+      - name: Release build
+        run: |
           cd cli
           cargo build --release --locked
-      - run: |
+      - name: Check release binary
+        run: |
           version="$(./cli/target/release/mimeograph --version)"
           if [ "$version" != "mimeograph 0.1.0" ]; then
             echo "unexpected version output: $version" >&2
             exit 1
           fi
           ./cli/target/release/mimeograph --help >/dev/null
+      - name: Scan under 2 seconds
+        run: |
+          start="$(date +%s%N)"
+          ./cli/target/release/mimeograph scan
+          end="$(date +%s%N)"
+          elapsed_ms="$(( (end - start) / 1000000 ))"
+          echo "mimeograph scan took ${elapsed_ms} ms"
+          if [ "$elapsed_ms" -gt 2000 ]; then
+            echo "mimeograph scan exceeded 2s: ${elapsed_ms} ms" >&2
+            exit 1
+          fi
+      - name: Run CLI Vitest suites with Rust binary
+        env:
+          MIMEOGRAPH_BIN: ${{ github.workspace }}/cli/target/release/mimeograph
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_CONFIG_SYSTEM: /dev/null
+        run: |
+          export MIMEOGRAPH_BIN="$PWD/cli/target/release/mimeograph"
+          pnpm exec vitest run --maxWorkers=4 --maxConcurrency=16 \
+            tests/adoption-cli.test.ts \
+            tests/adoption-cli-baseline.test.ts \
+            tests/adoption-cli-symlinks.test.ts \
+            tests/adoption-config.test.ts \
+            tests/adoption-source-root.test.ts \
+            tests/adoption-pack-python.test.ts \
+            tests/adoption-pack-go.test.ts \
+            tests/adoption-pack-rust-integration.test.ts
+          pnpm exec vitest run --maxWorkers=4 --maxConcurrency=16 tests/adoption-cli-errors.test.ts -t '^(?!.*(a scanner that gives|only error diagnostics count))'

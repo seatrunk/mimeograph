@@ -30,7 +30,7 @@ pub(super) fn source_files(ctx: &PackContext) -> Option<Vec<String>> {
 
 pub(super) fn ast_files(ctx: &PackContext) -> Result<Vec<String>, CoreError> {
     match source_files(ctx) {
-        Some(files) => Ok(files),
+        Some(files) => without_symlinks(&ctx.root, &files),
         None => walk_script_files(&ctx.root, ""),
     }
 }

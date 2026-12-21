@@ -9,7 +9,7 @@ use regex::Regex;
 use crate::core::error::CoreError;
 use crate::packs::PackContext;
 
-use super::support::{sort_texts, source_files, walk_script_files};
+use super::support::{sort_texts, source_files, walk_script_files, without_symlinks};
 
 pub(super) fn find(ctx: &PackContext) -> Result<Vec<String>, CoreError> {
     let files = source_files(ctx);
@@ -19,7 +19,7 @@ pub(super) fn find(ctx: &PackContext) -> Result<Vec<String>, CoreError> {
         return Ok(Vec::new());
     }
     let targets = match files {
-        Some(filtered) => filtered,
+        Some(filtered) => without_symlinks(&ctx.root, &filtered)?,
         None => walk_script_files(&ctx.root, "")?,
     };
     if targets.is_empty() {
