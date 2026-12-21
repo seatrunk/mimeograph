@@ -107,7 +107,10 @@ function parseRuleTables(markdown: string): RuleDocumentation[] {
       inRuleTable = false;
       continue;
     }
-    const cells = trimmed.split("|").slice(1, -1).map((cell) => cell.trim());
+    const cells = trimmed
+      .split("|")
+      .slice(1, -1)
+      .map((cell) => cell.trim());
     if (cells.length < 2) {
       inRuleTable = false;
       continue;
