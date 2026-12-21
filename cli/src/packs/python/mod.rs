@@ -278,6 +278,7 @@ fn merge_counts(target: &mut Counts, source: Counts) {
 fn scan_inner(ctx: &PackContext) -> Result<ScanResult, CoreError> {
     let rules = compile_rules(&ctx.source_root)?;
     let files = candidate_files(ctx)?;
+    let files = without_symlinks(&ctx.root, &files)?;
     let mut counts = Counts::new();
     for file in &files {
         let source = read_source(&ctx.root, file)?;
@@ -326,6 +327,7 @@ fn suppressions_inner(ctx: &PackContext) -> Result<Vec<String>, CoreError> {
         return Ok(Vec::new());
     }
     let files = candidate_files(ctx)?;
+    let files = without_symlinks(&ctx.root, &files)?;
     let mut found: BTreeSet<String> = BTreeSet::new();
     for file in files {
         let source = read_source(&ctx.root, &file)?;

@@ -681,6 +681,36 @@ fn run_scan(repo: &Path, bin_dir: &Path) -> Result<Output, Box<dyn Error>> {
 }
 
 #[test]
+fn python_pack_skips_listed_symlinks_in_scan_and_suppressions() -> Result<(), Box<dyn Error>> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    write_file(root, "src/real.py", "# noqa\n")?;
+    make_symlink(root, "src/link.py", "real.py")?;
+    let listed = vec!["src/real.py".to_owned(), "src/link.py".to_owned()];
+    let ctx = context(root, "src", Some(listed), None, ScanMode::Strict);
+    let result = outcome_value(PackTrait::scan(&PythonPack, &ctx))?;
+    assert_eq!(count_for(&result, "src/link.py", "py-no-comments"), 0);
+    assert_eq!(count_for(&result, "src/link.py", "py-symlink-in-src"), 1);
+    assert!(count_for(&result, "src/real.py", "py-no-comments") > 0);
+    assert_eq!(result.unchecked_files, vec!["src/link.py".to_owned()]);
+    assert!(
+        result
+            .diagnostics
+            .iter()
+            .any(|line| line.starts_with("src/link.py: py-symlink-in-src:"))
+    );
+    assert!(
+        result
+            .diagnostics
+            .iter()
+            .all(|line| !line.starts_with("src/real.py:"))
+    );
+    let found = outcome_value(PackTrait::check_suppressions(&PythonPack, &ctx))?;
+    assert_eq!(found, vec!["src/real.py".to_owned()]);
+    Ok(())
+}
+
+#[test]
 fn python_binary_scan_is_self_contained() -> Result<(), Box<dyn Error>> {
     let bin_dir = isolated_path()?;
     let repo = tempfile::tempdir()?;
@@ -705,6 +735,41 @@ fn python_binary_scan_is_self_contained() -> Result<(), Box<dyn Error>> {
     let dirty = run_scan(repo.path(), bin_dir.path())?;
     assert_eq!(dirty.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&dirty.stdout).contains("error[py-no-comments]"));
+    Ok(())
+}
+
+#[test]
+fn go_pack_skips_listed_symlinks_in_scan_and_suppressions() -> Result<(), Box<dyn Error>> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    write_file(root, "go.mod", "module example.com/app\n\ngo 1.27\n")?;
+    write_file(
+        root,
+        "internal/real.go",
+        "package app\n\n// nolint\nfunc alpha() {}\n",
+    )?;
+    make_symlink(root, "internal/link.go", "real.go")?;
+    let listed = vec!["internal/real.go".to_owned(), "internal/link.go".to_owned()];
+    let ctx = context(root, "internal", Some(listed), None, ScanMode::Strict);
+    let result = outcome_value(PackTrait::scan(&GoPack, &ctx))?;
+    assert_eq!(count_for(&result, "internal/link.go", "go-no-comments"), 0);
+    assert_eq!(count_for(&result, "internal/link.go", "go-symlink-in-src"), 1);
+    assert!(count_for(&result, "internal/real.go", "go-no-comments") > 0);
+    assert_eq!(result.unchecked_files, vec!["internal/link.go".to_owned()]);
+    assert!(
+        result
+            .diagnostics
+            .iter()
+            .any(|line| line.starts_with("internal/link.go: go-symlink-in-src:"))
+    );
+    assert!(
+        result
+            .diagnostics
+            .iter()
+            .all(|line| !line.starts_with("internal/real.go:"))
+    );
+    let found = outcome_value(PackTrait::check_suppressions(&GoPack, &ctx))?;
+    assert_eq!(found, vec!["internal/real.go".to_owned()]);
     Ok(())
 }
 
