@@ -3,7 +3,13 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { adopted, baselineFile, legacy, withRepo } from "./adoption-repo.ts";
+import {
+  adopted,
+  baselineFile,
+  legacy,
+  withMimeographBinEnv,
+  withRepo,
+} from "./adoption-repo.ts";
 
 describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
   test("without a baseline it is the plain strict scan", () =>
@@ -252,6 +258,34 @@ describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
         "main",
         { mimeographBin: binary },
       );
+    } finally {
+      rmSync(binDir, { recursive: true, force: true });
+    }
+  });
+
+  test("reads MIMEOGRAPH_BIN from the environment without repository tool files", async () => {
+    const binDir = mkdtempSync(join(tmpdir(), "mimeograph-bin-"));
+    try {
+      const binary = join(binDir, "mimeograph");
+      writeFileSync(binary, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n", {
+        mode: 0o755,
+      });
+      await withMimeographBinEnv(binary, () => {
+        return withRepo(legacy, (repo) => {
+          for (const entry of [
+            "rules",
+            "sgconfig.yml",
+            "tools",
+            "node_modules",
+          ]) {
+            expect(repo.exists(entry)).toBe(false);
+          }
+          const result = repo.adoption("scan");
+          expect(result.status).toBe(0);
+          expect(result.stdout).toBe("scan\n");
+          expect(result.stderr).toBe("");
+        });
+      });
     } finally {
       rmSync(binDir, { recursive: true, force: true });
     }

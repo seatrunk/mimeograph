@@ -36,12 +36,12 @@ afterAll(() => {
 function templateKey(
   files: Record<string, string>,
   branch: string,
-  useBinary: boolean,
+  mimeographBin: string,
 ): string {
   const entries = Object.entries(files).sort(([a], [b]) =>
     a < b ? -1 : a > b ? 1 : 0,
   );
-  const mode = useBinary ? "bin" : "node";
+  const mode = mimeographBin === "" ? "node" : `bin:${mimeographBin}`;
   return `${branch}\0${mode}\0${JSON.stringify(entries)}`;
 }
 
@@ -156,10 +156,11 @@ class Repo {
     branch = "main",
     options: { mimeographBin?: string } = {},
   ) {
-    this.mimeographBin =
+    const configured =
       options.mimeographBin ?? process.env.MIMEOGRAPH_BIN ?? "";
+    this.mimeographBin = configured.trim();
     const useBinary = this.mimeographBin !== "";
-    this.templateKey = templateKey(files, branch, useBinary);
+    this.templateKey = templateKey(files, branch, this.mimeographBin);
     this.parent = mkdtempSync(join(tmpdir(), "adoption-"));
     this.dir = join(this.parent, "repo");
     this.bin = join(root, "node_modules", ".bin");
@@ -291,6 +292,20 @@ export async function withRepo(
     body(repo);
   } finally {
     repo.destroy();
+  }
+}
+
+export function withMimeographBinEnv<T>(bin: string, body: () => T): T {
+  const previous = process.env.MIMEOGRAPH_BIN;
+  process.env.MIMEOGRAPH_BIN = bin;
+  try {
+    return body();
+  } finally {
+    if (previous === undefined) {
+      delete process.env.MIMEOGRAPH_BIN;
+    } else {
+      process.env.MIMEOGRAPH_BIN = previous;
+    }
   }
 }
 
