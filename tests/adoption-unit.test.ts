@@ -34,15 +34,9 @@ import type {
   LanguagePack,
   PackContext,
 } from "../tools/adoption/core/pack.mts";
-import {
-  showDiagnostics as showGoDiagnostics,
-} from "../tools/adoption/packs/go/astgrep.mts";
-import {
-  showDiagnostics as showPythonDiagnostics,
-} from "../tools/adoption/packs/python/astgrep.mts";
-import {
-  showDiagnostics as showTypeScriptDiagnostics,
-} from "../tools/adoption/packs/typescript/astgrep.mts";
+import goPack from "../tools/adoption/packs/go/index.mts";
+import pythonPack from "../tools/adoption/packs/python/index.mts";
+import typescriptPack from "../tools/adoption/packs/typescript/index.mts";
 import { adopted, withRepo } from "./adoption-repo.ts";
 
 function counts(spec: Record<string, Record<string, number>>): Counts {
@@ -361,22 +355,18 @@ describe("shared ast-grep helpers", () => {
     expect(isViolation({ file: "src/a.ts" })).toBe(false);
     expect(isCommentMatch({ file: "src/a.ts", text: "x" })).toBe(true);
     expect(isCommentMatch({ file: "src/a.ts" })).toBe(false);
+    const errorLine = JSON.stringify({
+      file: "./src/co:lon.ts",
+      ruleId: "no-comments",
+      severity: "error",
+    });
+    const warningLine = JSON.stringify({
+      file: "./src/a.ts",
+      ruleId: "no-comments",
+      severity: "warning",
+    });
     const parsed: Counts = new Map();
-    parseStream(
-      [
-        JSON.stringify({
-          file: "./src/co:lon.ts",
-          ruleId: "no-comments",
-          severity: "error",
-        }),
-        JSON.stringify({
-          file: "./src/a.ts",
-          ruleId: "no-comments",
-          severity: "warning",
-        }),
-      ].join("\n"),
-      parsed,
-    );
+    parseStream(`${errorLine}\n${warningLine}`, parsed);
     expect(flat(parsed)).toEqual({ "src/co:lon.ts": { "no-comments": 1 } });
   });
 });
@@ -497,13 +487,10 @@ describe("showDiagnostics symlink filtering", () => {
         paths: [],
         mode: "adoption",
       };
-      showTypeScriptDiagnostics(ctx, [
-        "src/real.ts",
-        "src/link.ts",
-        "src/dirlink.ts",
-      ]);
-      showPythonDiagnostics(ctx, ["src/real.py", "src/link.py"]);
-      showGoDiagnostics(ctx, ["src/real.go", "src/link.go"]);
+      const scriptFiles = ["src/real.ts", "src/link.ts", "src/dirlink.ts"];
+      typescriptPack.showDiagnostics?.(ctx, scriptFiles);
+      pythonPack.showDiagnostics?.(ctx, ["src/real.py", "src/link.py"]);
+      goPack.showDiagnostics?.(ctx, ["src/real.go", "src/link.go"]);
       const before = readFileSync(logPath, "utf8");
       expect(before).toContain("./src/real.ts");
       expect(before).toContain("./src/real.py");
@@ -512,7 +499,7 @@ describe("showDiagnostics symlink filtering", () => {
       expect(before).not.toContain("dirlink");
       expect(before).not.toContain("link.py");
       expect(before).not.toContain("link.go");
-      showTypeScriptDiagnostics(ctx, ["src/link.ts"]);
+      typescriptPack.showDiagnostics?.(ctx, ["src/link.ts"]);
       expect(readFileSync(logPath, "utf8")).toBe(before);
     } finally {
       if (originalPath === undefined) {
