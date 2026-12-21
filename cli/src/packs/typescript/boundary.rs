@@ -370,9 +370,7 @@ fn url_segments(cwd: &Path, file: &str, specifier: &str) -> Option<Vec<String>> 
             segments.push(part.to_owned());
         }
     }
-    if segments.pop().is_none() {
-        return None;
-    }
+    segments.pop()?;
     let path_part = specifier_without_query_or_fragment(specifier);
     for part in path_part.split('/') {
         if part.is_empty() || part == "." {
