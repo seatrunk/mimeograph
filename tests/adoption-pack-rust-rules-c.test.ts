@@ -853,6 +853,11 @@ describe.concurrent(
         '[package]\nname = "app"\n[lib]\nname = "aliaslib"\n',
         '[package]\nname = "app"\ndescription = """foo\\\\"""\n',
         '[package]\nname = "app"\ndescription = """foo\\"bar"""\n',
+        '[package]\nname = "app"\ndescription = """line one\\\nline two"""\n',
+        '[package]\nname = "app"\ndescription = """line one\\\r\nline two"""\n',
+        '[package]\nname = "app"\ndescription = """line one\\  \t\nline two"""\n',
+        '[package]\nname = "app"\ndescription = """line one\\ \t\r\n  \n\t line two"""\n',
+        '[package]\nname = "app"\ndescription = """line one\\\n\n\n   line two"""\n',
       ];
       withTree({}, {}, (dir) => {
         for (const manifest of validManifests) {
@@ -880,26 +885,6 @@ describe.concurrent(
           }
         },
       );
-    });
-
-    test("accepts multiline basic string line continuations with LF, CRLF and trailing spaces or tabs", () => {
-      const manifests = [
-        '[package]\nname = "app"\ndescription = """line one\\\nline two"""\n',
-        '[package]\nname = "app"\ndescription = """line one\\\r\nline two"""\n',
-        '[package]\nname = "app"\ndescription = """line one\\  \t\nline two"""\n',
-        '[package]\nname = "app"\ndescription = """line one\\ \t\r\n  \n\t line two"""\n',
-        '[package]\nname = "app"\ndescription = """line one\\\n\n\n   line two"""\n',
-      ];
-      withTree({}, {}, (dir) => {
-        for (const manifest of manifests) {
-          writeFiles(dir, { "Cargo.toml": manifest });
-          for (const mode of ["strict", "adoption"] as const) {
-            const ctx = context(dir, mode);
-            expect(scanContext(ctx).counts.size).toBe(0);
-            expect(suppressionsContext(ctx)).toEqual([]);
-          }
-        }
-      });
     });
 
     test("recognizes inline package and lib tables in Cargo.toml", () => {
