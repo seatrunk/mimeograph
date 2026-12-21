@@ -82,16 +82,19 @@ function decodeDoubleQuoted(value: string): string {
       decoded += "\r";
     } else if (escaped === "0") {
       decoded += "\0";
-    } else if (escaped === "u" || escaped === "x") {
-      const length = escaped === "u" ? 4 : 2;
+    } else if (escaped === "u" || escaped === "x" || escaped === "U") {
+      const length = escaped === "U" ? 8 : escaped === "u" ? 4 : 2;
       const hex = value.slice(index + 1, index + 1 + length);
-      const code = Number.parseInt(hex, 16);
-      if (Number.isNaN(code)) {
-        decoded += escaped;
+      const code =
+        hex.length === length && /^[0-9a-fA-F]+$/.test(hex)
+          ? Number.parseInt(hex, 16)
+          : Number.NaN;
+      if (Number.isNaN(code) || code > 0x10ffff) {
+        decoded += `\\${escaped}`;
       } else {
         decoded += String.fromCodePoint(code);
+        index += length;
       }
-      index += length;
     } else {
       decoded += escaped;
     }
@@ -429,5 +432,25 @@ describe.concurrent("go template adoption ratchet", { timeout: 60_000 }, () => {
       "exhaustruct",
     ]);
     expect(readTemplateDisableEntries()).not.toContain("exhaustruct");
+  });
+
+  test("golangci disable parser decodes U escapes and rejects invalid ones", () => {
+    const escaped =
+      '  disable: ["exhaustruct_v5", "\\U00000065xhaustruct"]\n';
+    const entries = extractDisableEntries(escaped);
+    expect(entries).toEqual(["exhaustruct_v5", "exhaustruct"]);
+    expect(
+      entries.includes("exhaustruct_v5") && !entries.includes("exhaustruct"),
+    ).toBe(false);
+    expect(
+      extractDisableEntries(
+        '  disable: ["\\x65xhaustruct", "\\u0065xhaustruct"]\n',
+      ),
+    ).toEqual(["exhaustruct", "exhaustruct"]);
+    expect(
+      extractDisableEntries(
+        '  disable:\n    - "\\U00110000"\n    - "\\U0000006g"\n    - "\\U0000006"\n  settings:\n',
+      ),
+    ).toEqual(["\\U00110000", "\\U0000006g", "\\U0000006"]);
   });
 });
