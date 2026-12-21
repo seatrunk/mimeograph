@@ -271,6 +271,9 @@ import ".\\x.ts";
         strings(&["src/link.ts", "src/logo.png"])
     );
     assert_eq!(result.diagnostics.len(), 6);
+    let mut sorted_diagnostics = result.diagnostics.clone();
+    sorted_diagnostics.sort();
+    assert_eq!(result.diagnostics, sorted_diagnostics);
     let has = |needle: &str| result.diagnostics.iter().any(|line| line.contains(needle));
     assert!(has("src/backslash.ts:3: backslash-in-specifier: "));
     assert!(has(
