@@ -1,16 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-
-function unquote(value: string): string {
-  if (value.length >= 2) {
-    const first = value.slice(0, 1);
-    const last = value.slice(-1);
-    if ((first === '"' || first === "`") && last === first) {
-      return value.slice(1, -1);
-    }
-  }
-  return value;
-}
+import { unquote } from "./shared.mts";
 
 export function readModule(root: string): string {
   const path = join(root, "go.mod");

@@ -1,9 +1,17 @@
 import { spawnSync } from "node:child_process";
 import { lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import {
+  batch,
+  fileArgs,
+  isRecord,
+  normalizePath,
+  walkArgs,
+} from "../../core/astgrep.mts";
 import { add, type Counts } from "../../core/baseline.mts";
 import type { PackContext } from "../../core/pack.mts";
 import { readModule } from "./module.mts";
+import { isGoPath, unquote } from "./shared.mts";
 
 interface BoundaryResult {
   counts: Counts;
@@ -42,51 +50,6 @@ rule:
         - kind: raw_string_literal
 `;
 
-const walkArgs = [
-  "--no-ignore",
-  "hidden",
-  "--no-ignore",
-  "dot",
-  "--no-ignore",
-  "vcs",
-  "--no-ignore",
-  "exclude",
-  "--no-ignore",
-  "global",
-  "--no-ignore",
-  "parent",
-  "--globs",
-  "!node_modules",
-  "--globs",
-  "!node_modules/**",
-  "--globs",
-  "!**/node_modules",
-  "--globs",
-  "!**/node_modules/**",
-  "--globs",
-  "!.git",
-  "--globs",
-  "!.git/**",
-  "--globs",
-  "!**/.git",
-  "--globs",
-  "!**/.git/**",
-];
-
-const batchSize = 200;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isGoPath(path: string): boolean {
-  return path.endsWith(".go");
-}
-
-function normalizePath(path: string): string {
-  return path.replace(/^\.\//, "");
-}
-
 function isImportEntry(value: unknown): value is ImportEntry {
   if (!isRecord(value)) {
     return false;
@@ -100,18 +63,6 @@ function isImportEntry(value: unknown): value is ImportEntry {
   }
   const start = range.start;
   return isRecord(start) && typeof start.line === "number";
-}
-
-function unquote(text: string): string {
-  if (text.length < 2) {
-    return "";
-  }
-  const first = text.slice(0, 1);
-  const last = text.slice(-1);
-  if ((first === '"' || first === "`") && last === first) {
-    return text.slice(1, -1);
-  }
-  return text;
 }
 
 function isRelativeImport(path: string): boolean {
@@ -201,7 +152,7 @@ function scanImportBatch(cwd: string, files: string[]): ImportMatch[] {
       ruleText,
       "--json=stream",
       ...walkArgs,
-      ...files.map((file) => `./${file}`),
+      ...fileArgs(files),
     ],
     {
       cwd,
@@ -247,8 +198,7 @@ function scanImportBatch(cwd: string, files: string[]): ImportMatch[] {
 
 function importMatches(cwd: string, files: string[]): ImportMatch[] {
   const matches: ImportMatch[] = [];
-  for (let index = 0; index < files.length; index += batchSize) {
-    const group = files.slice(index, index + batchSize);
+  for (const group of batch(files)) {
     matches.push(...scanImportBatch(cwd, group));
   }
   return matches;

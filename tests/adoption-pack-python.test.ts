@@ -185,7 +185,7 @@ describe.concurrent("python adoption pack", { timeout: 120_000 }, () => {
       },
     ));
 
-  test("scan outside a git repository ignores the root .venv", () => {
+  test("scan outside a git repository ignores the root .venv and scans nested ones", () => {
     const parent = mkdtempSync(join(tmpdir(), "python-pack-"));
     const dir = join(parent, "repo");
     try {
@@ -205,16 +205,30 @@ describe.concurrent("python adoption pack", { timeout: 120_000 }, () => {
         NO_COLOR: "1",
         PATH: `${join(root, "node_modules", ".bin")}:${process.env.PATH ?? ""}`,
       };
-      const result = spawnSync(
-        "node",
-        [
-          "--disable-warning=ExperimentalWarning",
-          join(dir, "tools/adoption/cli.mts"),
-          "scan",
-        ],
-        { cwd: dir, encoding: "utf8", env },
-      );
-      expect(result.status).toBe(0);
+      const command = [
+        "--disable-warning=ExperimentalWarning",
+        join(dir, "tools/adoption/cli.mts"),
+        "scan",
+      ];
+      const rootOnly = spawnSync("node", command, {
+        cwd: dir,
+        encoding: "utf8",
+        env,
+      });
+      expect(rootOnly.status).toBe(0);
+      const nestedVenv = join(dir, "pkg/.venv");
+      mkdirSync(nestedVenv, { recursive: true });
+      writeFileSync(join(nestedVenv, "nested.py"), "# forbidden\n");
+      const nested = spawnSync("node", command, {
+        cwd: dir,
+        encoding: "utf8",
+        env,
+      });
+      const output = `${nested.stdout ?? ""}${nested.stderr ?? ""}`;
+      expect(nested.status).toBe(1);
+      expect(output).toContain("pkg/.venv/nested.py");
+      expect(output).toContain("py-no-comments");
+      expect(output).not.toContain(".venv/lib");
     } finally {
       rmSync(parent, { recursive: true, force: true });
     }

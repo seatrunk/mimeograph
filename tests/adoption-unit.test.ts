@@ -1,8 +1,28 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import { scan } from "../tools/adoption/core/adoption.mts";
+import {
+  batch,
+  fileArgs,
+  isCommentMatch,
+  isRecord,
+  isViolation,
+  normalizePath,
+  parseStream,
+  walkArgs,
+} from "../tools/adoption/core/astgrep.mts";
 import {
   growth,
   parseBaseline,
@@ -11,7 +31,28 @@ import {
   type Counts,
 } from "../tools/adoption/core/baseline.mts";
 import { evaluate } from "../tools/adoption/core/evaluate.mts";
-import type { LanguagePack } from "../tools/adoption/core/pack.mts";
+import { uniquePaths } from "../tools/adoption/core/git.mts";
+import type {
+  LanguagePack,
+  PackContext,
+} from "../tools/adoption/core/pack.mts";
+import goPack from "../tools/adoption/packs/go/index.mts";
+import pythonPack from "../tools/adoption/packs/python/index.mts";
+import typescriptPack from "../tools/adoption/packs/typescript/index.mts";
+
+const projectRoot = fileURLToPath(new URL("../", import.meta.url));
+const typescriptAstgrep = new URL(
+  "../tools/adoption/packs/typescript/astgrep.mts",
+  import.meta.url,
+).href;
+const pythonAstgrep = new URL(
+  "../tools/adoption/packs/python/astgrep.mts",
+  import.meta.url,
+).href;
+const goAstgrep = new URL(
+  "../tools/adoption/packs/go/astgrep.mts",
+  import.meta.url,
+).href;
 
 function counts(spec: Record<string, Record<string, number>>): Counts {
   return new Map(
@@ -288,5 +329,183 @@ describe("evaluate", () => {
 
   test("a changed file that is clean and not in the baseline is fine", () => {
     expect(evaluate(baseline, baseline, new Set(["clean.ts"]))).toEqual([]);
+  });
+});
+
+describe("git path hygiene", () => {
+  test("deduplicates paths preserving first occurrence order", () => {
+    const duplicated = [
+      "src/b.ts",
+      "src/a.ts",
+      "src/b.ts",
+      "src/c.ts",
+      "src/a.ts",
+    ];
+    expect(uniquePaths(duplicated)).toEqual([
+      "src/b.ts",
+      "src/a.ts",
+      "src/c.ts",
+    ]);
+  });
+});
+
+describe("shared ast-grep helpers", () => {
+  test("exposes walk flags, path normalization, batching and JSON guards", () => {
+    expect(walkArgs).toContain("--no-ignore");
+    expect(walkArgs).toContain("!**/node_modules/**");
+    expect(walkArgs).toContain("!**/.git/**");
+    expect(normalizePath("./src/a.ts")).toBe("src/a.ts");
+    expect(normalizePath("src/a.ts")).toBe("src/a.ts");
+    expect(fileArgs(["src/a.ts", "src/b.ts"])).toEqual([
+      "./src/a.ts",
+      "./src/b.ts",
+    ]);
+    const groups = batch(Array.from({ length: 205 }, (_, index) => index));
+    expect(groups.map((group) => group.length)).toEqual([200, 5]);
+    expect(isRecord({})).toBe(true);
+    expect(isRecord(null)).toBe(false);
+    expect(isRecord([])).toBe(false);
+    const entry = { file: "./src/a.ts", ruleId: "no-comments" };
+    expect(isViolation(entry)).toBe(true);
+    expect(isViolation({ file: "src/a.ts" })).toBe(false);
+    expect(isCommentMatch({ file: "src/a.ts", text: "x" })).toBe(true);
+    expect(isCommentMatch({ file: "src/a.ts" })).toBe(false);
+    const errorLine = JSON.stringify({
+      file: "./src/co:lon.ts",
+      ruleId: "no-comments",
+      severity: "error",
+    });
+    const warningLine = JSON.stringify({
+      file: "./src/a.ts",
+      ruleId: "no-comments",
+      severity: "warning",
+    });
+    const parsed: Counts = new Map();
+    parseStream(`${errorLine}\n${warningLine}`, parsed);
+    expect(flat(parsed)).toEqual({ "src/co:lon.ts": { "no-comments": 1 } });
+  });
+});
+
+describe("pack diagnostics with colon paths", () => {
+  test("native diagnostics keep colon paths and source lines", () => {
+    const root = mkdtempSync(join(tmpdir(), "adoption-colon-"));
+    try {
+      mkdirSync(join(root, "src"), { recursive: true });
+      symlinkSync(join(projectRoot, "rules"), join(root, "rules"));
+      symlinkSync(
+        join(projectRoot, "sgconfig.yml"),
+        join(root, "sgconfig.yml"),
+      );
+      writeFileSync(join(root, "go.mod"), "module app\n\ngo 1.27\n");
+      writeFileSync(
+        join(root, "src/co:lon.ts"),
+        "export const a = 1;\n// nope\nexport const b = 2;\n",
+      );
+      writeFileSync(join(root, "src/co:lon.py"), "x = 1\n# nope\n");
+      writeFileSync(join(root, "src/co:lon.go"), "package co\n\n// nope\n");
+      const script = [
+        `import { showDiagnostics as showTypeScript } from ${JSON.stringify(typescriptAstgrep)};`,
+        `import { showDiagnostics as showPython } from ${JSON.stringify(pythonAstgrep)};`,
+        `import { showDiagnostics as showGo } from ${JSON.stringify(goAstgrep)};`,
+        'const ctx = { root: process.cwd(), sourceRoot: "src", files: [], paths: [], mode: "adoption" };',
+        'showTypeScript(ctx, ["src/co:lon.ts"]);',
+        'showPython(ctx, ["src/co:lon.py"]);',
+        'showGo(ctx, ["src/co:lon.go"]);',
+      ].join("\n");
+      const result = spawnSync(
+        "node",
+        [
+          "--disable-warning=ExperimentalWarning",
+          "--input-type=module",
+          "--eval",
+          script,
+        ],
+        {
+          cwd: root,
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            NO_COLOR: "1",
+            PATH: `${join(projectRoot, "node_modules/.bin")}:${process.env.PATH ?? ""}`,
+          },
+        },
+      );
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain("src/co:lon.ts:2");
+      expect(result.stdout).toContain("src/co:lon.py:2");
+      expect(result.stdout).toContain("src/co:lon.go:3");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("showDiagnostics symlink filtering", () => {
+  test("skips symlinked problem paths for typescript, python and go", () => {
+    const root = mkdtempSync(join(tmpdir(), "adoption-diag-"));
+    const originalPath = process.env.PATH;
+    const originalLog = process.env.FAKE_AST_GREP_LOG;
+    try {
+      mkdirSync(join(root, "src"), { recursive: true });
+      mkdirSync(join(root, "lib"), { recursive: true });
+      mkdirSync(join(root, "bin"), { recursive: true });
+      writeFileSync(join(root, "go.mod"), "module app\n\ngo 1.27\n");
+      for (const file of [
+        "src/real.ts",
+        "src/real.py",
+        "src/real.go",
+        "lib/target.ts",
+        "lib/target.py",
+        "lib/target.go",
+      ]) {
+        writeFileSync(join(root, file), "");
+      }
+      symlinkSync("../lib/target.ts", join(root, "src/link.ts"));
+      symlinkSync("../lib/target.py", join(root, "src/link.py"));
+      symlinkSync("../lib/target.go", join(root, "src/link.go"));
+      symlinkSync("../lib", join(root, "src/dirlink.ts"));
+      const logPath = join(root, "ast-grep.log");
+      const fake = join(root, "bin/ast-grep");
+      writeFileSync(
+        fake,
+        '#!/bin/sh\nprintf "%s\\n" "$@" >> "$FAKE_AST_GREP_LOG"\n',
+      );
+      chmodSync(fake, 0o755);
+      process.env.PATH = `${join(root, "bin")}:${originalPath ?? ""}`;
+      process.env.FAKE_AST_GREP_LOG = logPath;
+      const ctx: PackContext = {
+        root,
+        sourceRoot: "src",
+        files: [],
+        paths: [],
+        mode: "adoption",
+      };
+      const scriptFiles = ["src/real.ts", "src/link.ts", "src/dirlink.ts"];
+      typescriptPack.showDiagnostics?.(ctx, scriptFiles);
+      pythonPack.showDiagnostics?.(ctx, ["src/real.py", "src/link.py"]);
+      goPack.showDiagnostics?.(ctx, ["src/real.go", "src/link.go"]);
+      const before = readFileSync(logPath, "utf8");
+      expect(before).toContain("./src/real.ts");
+      expect(before).toContain("./src/real.py");
+      expect(before).toContain("./src/real.go");
+      expect(before).not.toContain("link.ts");
+      expect(before).not.toContain("dirlink");
+      expect(before).not.toContain("link.py");
+      expect(before).not.toContain("link.go");
+      typescriptPack.showDiagnostics?.(ctx, ["src/link.ts"]);
+      expect(readFileSync(logPath, "utf8")).toBe(before);
+    } finally {
+      if (originalPath === undefined) {
+        delete process.env.PATH;
+      } else {
+        process.env.PATH = originalPath;
+      }
+      if (originalLog === undefined) {
+        delete process.env.FAKE_AST_GREP_LOG;
+      } else {
+        process.env.FAKE_AST_GREP_LOG = originalLog;
+      }
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
