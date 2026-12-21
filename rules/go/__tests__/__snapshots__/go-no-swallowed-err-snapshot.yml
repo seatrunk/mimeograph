@@ -922,6 +922,34 @@ snapshots:
         style: secondary
         start: 30
         end: 36
+  "package a\n\ntype M map[error]bool\n\nfunc f(err, other error) any {\n\ttype M struct{ err error }\n\ttype N = M\n\tif err != nil {\n\t\treturn N{err: other}\n\t}\n\treturn nil\n}\n":
+    labels:
+      - source: "if err != nil {\n\t\treturn N{err: other}\n\t}"
+        style: primary
+        start: 106
+        end: 147
+      - source: "nil"
+        style: secondary
+        start: 116
+        end: 119
+      - source: "err != nil"
+        style: secondary
+        start: 109
+        end: 119
+  "package a\n\ntype T map[error]bool\n\nfunc f(err, other error) any {\n\ttype T struct{ err error }\n\tif err != nil {\n\t\treturn T{err: other}\n\t}\n\treturn nil\n}\n":
+    labels:
+      - source: "if err != nil {\n\t\treturn T{err: other}\n\t}"
+        style: primary
+        start: 94
+        end: 135
+      - source: "nil"
+        style: secondary
+        start: 104
+        end: 107
+      - source: "err != nil"
+        style: secondary
+        start: 97
+        end: 107
   "package a\n\ntype T struct{ err error }\n\nfunc f(err error) T {\n\tif err != nil {\n\t\treturn T{err: (nil)}\n\t}\n\treturn T{}\n}\n":
     labels:
       - source: "if err != nil {\n\t\treturn T{err: (nil)}\n\t}"
@@ -950,6 +978,20 @@ snapshots:
         style: secondary
         start: 72
         end: 82
+  "package a\n\ntype T struct{ err error }\n\nfunc g() {\n\ttype T map[error]bool\n\t_ = T{}\n}\n\nfunc f(err, other error) T {\n\tif err != nil {\n\t\treturn T{err: other}\n\t}\n\treturn T{}\n}\n":
+    labels:
+      - source: "if err != nil {\n\t\treturn T{err: other}\n\t}"
+        style: primary
+        start: 115
+        end: 156
+      - source: "nil"
+        style: secondary
+        start: 125
+        end: 128
+      - source: "err != nil"
+        style: secondary
+        start: 118
+        end: 128
   "recover()\n":
     labels:
       - source: "recover()"

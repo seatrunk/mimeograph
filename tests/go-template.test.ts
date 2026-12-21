@@ -31,6 +31,180 @@ function goRuleIds(): string[] {
     .sort();
 }
 
+function stripYamlComment(value: string): string {
+  let quote: string | null = null;
+  for (let index = 0; index < value.length; index += 1) {
+    const character = value[index] ?? "";
+    if (quote === '"') {
+      if (character === "\\") {
+        index += 1;
+      } else if (character === '"') {
+        quote = null;
+      }
+      continue;
+    }
+    if (quote === "'") {
+      if (character === "'") {
+        if (value[index + 1] === "'") {
+          index += 1;
+        } else {
+          quote = null;
+        }
+      }
+      continue;
+    }
+    if (character === '"' || character === "'") {
+      quote = character;
+      continue;
+    }
+    if (character === "#") {
+      return value.slice(0, index);
+    }
+  }
+  return value;
+}
+
+function decodeDoubleQuoted(value: string): string {
+  let decoded = "";
+  for (let index = 1; index < value.length - 1; index += 1) {
+    const character = value[index] ?? "";
+    if (character !== "\\") {
+      decoded += character;
+      continue;
+    }
+    index += 1;
+    const escaped = value[index] ?? "";
+    if (escaped === "n") {
+      decoded += "\n";
+    } else if (escaped === "t") {
+      decoded += "\t";
+    } else if (escaped === "r") {
+      decoded += "\r";
+    } else if (escaped === "0") {
+      decoded += "\0";
+    } else if (escaped === "u" || escaped === "x") {
+      const length = escaped === "u" ? 4 : 2;
+      const hex = value.slice(index + 1, index + 1 + length);
+      const code = Number.parseInt(hex, 16);
+      if (Number.isNaN(code)) {
+        decoded += escaped;
+      } else {
+        decoded += String.fromCodePoint(code);
+      }
+      index += length;
+    } else {
+      decoded += escaped;
+    }
+  }
+  return decoded;
+}
+
+function decodeScalar(raw: string): string {
+  const value = raw.trim();
+  if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
+    return decodeDoubleQuoted(value);
+  }
+  if (value.length >= 2 && value.startsWith("'") && value.endsWith("'")) {
+    return value.slice(1, -1).replaceAll("''", "'");
+  }
+  return value;
+}
+
+function parseInlineSequence(value: string): string[] {
+  const inner = value.slice(1, -1);
+  const items: string[] = [];
+  let current = "";
+  let quote: string | null = null;
+  for (let index = 0; index < inner.length; index += 1) {
+    const character = inner[index] ?? "";
+    if (quote === '"') {
+      current += character;
+      if (character === "\\") {
+        index += 1;
+        current += inner[index] ?? "";
+      } else if (character === '"') {
+        quote = null;
+      }
+      continue;
+    }
+    if (quote === "'") {
+      current += character;
+      if (character === "'") {
+        if (inner[index + 1] === "'") {
+          index += 1;
+          current += "'";
+        } else {
+          quote = null;
+        }
+      }
+      continue;
+    }
+    if (character === '"' || character === "'") {
+      quote = character;
+      current += character;
+      continue;
+    }
+    if (character === ",") {
+      const item = current.trim();
+      if (item !== "") {
+        items.push(decodeScalar(item));
+      }
+      current = "";
+      continue;
+    }
+    current += character;
+  }
+  const last = current.trim();
+  if (last !== "") {
+    items.push(decodeScalar(last));
+  }
+  return items;
+}
+
+function extractDisableEntries(config: string): string[] {
+  const lines = config.split(/\r?\n/);
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? "";
+    const key = /^([ \t]*)disable:(.*)$/.exec(line);
+    if (key === null) {
+      continue;
+    }
+    const disableIndent = (key[1] ?? "").length;
+    const rest = stripYamlComment(key[2] ?? "").trim();
+    if (rest.startsWith("[")) {
+      return rest.endsWith("]") ? parseInlineSequence(rest) : [];
+    }
+    if (rest !== "") {
+      return [decodeScalar(rest)];
+    }
+    const entries: string[] = [];
+    for (let nextIndex = index + 1; nextIndex < lines.length; nextIndex += 1) {
+      const nextLine = lines[nextIndex] ?? "";
+      const trimmed = nextLine.trim();
+      if (trimmed === "" || trimmed.startsWith("#")) {
+        continue;
+      }
+      const indent = nextLine.length - nextLine.trimStart().length;
+      if (indent < disableIndent) {
+        break;
+      }
+      if (indent === disableIndent && !trimmed.startsWith("-")) {
+        break;
+      }
+      if (!trimmed.startsWith("-")) {
+        continue;
+      }
+      const item = /^-(?:\s+(.*))?$/.exec(trimmed);
+      if (item === null) {
+        continue;
+      }
+      entries.push(decodeScalar(stripYamlComment(item[1] ?? "")));
+    }
+    return entries;
+  }
+  return [];
+}
+
 const violations: Record<string, { path: string; content: string }> = {
   "go-feature-boundaries": {
     path: "internal/features/exampleb/probe.go",
@@ -207,25 +381,42 @@ describe.concurrent("go template adoption ratchet", { timeout: 60_000 }, () => {
       join(root, "templates/go/.golangci.yml"),
       "utf8",
     );
-    const lines = config.split(/\r?\n/);
-    const start = lines.findIndex((line) => line === "  disable:");
-    expect(start).toBeGreaterThanOrEqual(0);
-    const entries: string[] = [];
-    for (const line of lines.slice(start + 1)) {
-      if (line.trim() === "" || line.trimStart().startsWith("#")) {
-        continue;
-      }
-      const indent = line.length - line.trimStart().length;
-      if (indent <= 2) {
-        break;
-      }
-      const match = /^\s*- (.*)$/.exec(line);
-      if (match !== null) {
-        entries.push((match[1] ?? "").replace(/\s+#.*$/, "").trim());
-      }
-    }
+    const entries = extractDisableEntries(config);
     expect(entries).toContain("exhaustruct_v5");
     expect(entries).not.toContain("exhaustruct");
     expect(entries.length).toBeLessThanOrEqual(6);
+  });
+
+  test("golangci disable parser unquotes scalars and strips inline comments", () => {
+    const config =
+      "  disable:\n    - \"exhaustruct\"\n    - 'exhaustruct'\n    - \"exhaustruct\" # note\n    - \"exhaustruct#v5\" # note\n  settings:\n";
+    expect(extractDisableEntries(config)).toEqual([
+      "exhaustruct",
+      "exhaustruct",
+      "exhaustruct",
+      "exhaustruct#v5",
+    ]);
+  });
+
+  test("golangci disable parser accepts sequence aligned with the key", () => {
+    const config = "  disable:\n  - exhaustruct\n  settings:\n";
+    expect(extractDisableEntries(config)).toEqual(["exhaustruct"]);
+  });
+
+  test("golangci disable parser skips blank and comment lines", () => {
+    const config =
+      "  disable:\n    - depguard\n\n    # comment\n    - \"exhaustruct_v5\" # note\n  settings:\n";
+    expect(extractDisableEntries(config)).toEqual([
+      "depguard",
+      "exhaustruct_v5",
+    ]);
+  });
+
+  test("golangci disable parser accepts inline sequences", () => {
+    const config = '  disable: ["exhaustruct_v5", "exhaustruct"]\n';
+    expect(extractDisableEntries(config)).toEqual([
+      "exhaustruct_v5",
+      "exhaustruct",
+    ]);
   });
 });

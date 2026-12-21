@@ -27,6 +27,10 @@ valid:
   - "package a\n\ntype M map[error]bool\n\nfunc f(err error) M {\n\tif err != nil {\n\t\treturn M{err: true}\n\t}\n\treturn nil\n}\n"
   - "package a\n\ntype M map[error]error\n\nfunc f(err error) M {\n\tif err != nil {\n\t\treturn M{err: nil}\n\t}\n\treturn nil\n}\n"
   - "package a\n\nfunc f() {\n\t_ = (f()).Field\n}\n"
+  - "package a\n\ntype T struct{ err error }\n\nfunc f(err error) any {\n\ttype T map[error]bool\n\tif err != nil {\n\t\treturn T{err: true}\n\t}\n\treturn nil\n}\n"
+  - "package a\n\ntype M map[error]bool\n\ntype N = M\n\ntype P = N\n\nfunc f(err error) M {\n\tif err != nil {\n\t\treturn N{err: true}\n\t}\n\treturn nil\n}\n\nfunc g(err error) M {\n\tif err != nil {\n\t\treturn P{err: true}\n\t}\n\treturn nil\n}\n"
+  - "package a\n\ntype M[K comparable, V any] map[K]V\n\ntype N = M[error, bool]\n\nfunc f(err error) M[error, bool] {\n\tif err != nil {\n\t\treturn M[error, bool]{err: true}\n\t}\n\treturn nil\n}\n\nfunc g(err error) M[error, bool] {\n\tif err != nil {\n\t\treturn N{err: true}\n\t}\n\treturn nil\n}\n"
+  - "package a\n\ntype M[K comparable, V any] map[K]V\n\ntype G[V any] = M[error, V]\n\nfunc f(err error) M[error, bool] {\n\tif err != nil {\n\t\treturn G[bool]{err: true}\n\t}\n\treturn nil\n}\n"
 
 invalid:
   - "if err != nil {}\n"
@@ -78,3 +82,6 @@ invalid:
   - "if true == (err != nil) {}\n"
   - "package a\n\ntype T struct{ err error }\n\nfunc f(err error) T {\n\tif err != nil {\n\t\treturn T{err: (nil)}\n\t}\n\treturn T{}\n}\n"
   - "package a\n\ntype T struct{ err error }\n\nfunc f(err, other error) T {\n\tif err != nil {\n\t\treturn T{err: other}\n\t}\n\treturn T{}\n}\n"
+  - "package a\n\ntype T map[error]bool\n\nfunc f(err, other error) any {\n\ttype T struct{ err error }\n\tif err != nil {\n\t\treturn T{err: other}\n\t}\n\treturn nil\n}\n"
+  - "package a\n\ntype T struct{ err error }\n\nfunc g() {\n\ttype T map[error]bool\n\t_ = T{}\n}\n\nfunc f(err, other error) T {\n\tif err != nil {\n\t\treturn T{err: other}\n\t}\n\treturn T{}\n}\n"
+  - "package a\n\ntype M map[error]bool\n\nfunc f(err, other error) any {\n\ttype M struct{ err error }\n\ttype N = M\n\tif err != nil {\n\t\treturn N{err: other}\n\t}\n\treturn nil\n}\n"
