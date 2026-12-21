@@ -98,6 +98,8 @@ function snapshot(dir: string): string {
 
 interface Outcome {
   status: number;
+  stdout: string;
+  stderr: string;
   text: string;
 }
 
@@ -242,6 +244,8 @@ class Repo {
     );
     return {
       status: result.status ?? -1,
+      stdout: result.stdout ?? "",
+      stderr: result.stderr ?? "",
       text: `${result.stdout}${result.stderr}`,
     };
   }

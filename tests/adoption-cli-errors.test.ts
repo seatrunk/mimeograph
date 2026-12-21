@@ -192,7 +192,10 @@ describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
       (repo) => {
         const result = repo.adoption("scan");
         expect(result.status).toBe(1);
-        expect(result.text).toContain("suppression is prohibited");
+        expect(result.stdout).toBe("");
+        expect(result.stderr).toBe(
+          "src/suppressed.ts: suppression is prohibited: remove the ast-grep-ignore comment and fix the rule violation.\n",
+        );
         expect(repo.exists(baselineFile)).toBe(false);
       },
     ));
@@ -226,15 +229,47 @@ describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
     }));
 
   test("a boundary diagnostic keeps its line for a file name containing a colon", () =>
+    withRepo(
+      {
+        ...legacy,
+        "src/legacy/boundary.ts": 'import "/tmp/old.ts";\n',
+      },
+      (repo) => {
+        adopted(repo);
+        repo.write({
+          "src/a:b.ts":
+            'export const a = 1;\nexport const b = 2;\nimport "/tmp/x.ts";\n',
+        });
+        const result = repo.adoption("scan");
+        expect(result.status).toBe(1);
+        expect(result.stdout).toContain(
+          "STRICT src/a:b.ts: absolute-specifier x1: the file is new or changed, so no baseline allowance applies. Fix it.",
+        );
+        expect(result.stderr).toContain(
+          'src/a:b.ts:3: absolute-specifier: absolute specifier "/tmp/x.ts" is not allowed. Use #features/<name> or #shared/<file> for aliases, or keep relative imports inside src/.',
+        );
+        expect(result.stdout).not.toContain("src/legacy/boundary.ts");
+        expect(result.stderr).not.toContain("src/legacy/boundary.ts");
+        expect(result.stdout).not.toContain("/tmp/old.ts");
+        expect(result.stderr).not.toContain("/tmp/old.ts");
+      },
+    ));
+
+  test("a backslash in a module specifier fails with file, line and rule", () =>
     withRepo(legacy, (repo) => {
       adopted(repo);
       repo.write({
-        "src/a:b.ts": 'import "/tmp/x.ts";\n',
+        "src/backslash.ts":
+          'export const a = 1;\nexport const b = 2;\nimport ".\\\\x.ts";\n',
       });
       const result = repo.adoption("scan");
       expect(result.status).toBe(1);
-      expect(result.text).toContain("STRICT src/a:b.ts: absolute-specifier x1");
-      expect(result.text).toContain("src/a:b.ts:1: absolute-specifier");
+      expect(result.text).toContain(
+        "STRICT src/backslash.ts: backslash-in-specifier x1: the file is new or changed, so no baseline allowance applies. Fix it.",
+      );
+      expect(result.text).toContain(
+        "src/backslash.ts:3: backslash-in-specifier: backslashes are not allowed in specifiers. Write the specifier without escapes or use #features/<name> or #shared/<file> for aliases.",
+      );
     }));
 
   test("an unknown command prints the usage", () =>

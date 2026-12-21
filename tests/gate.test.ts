@@ -84,6 +84,7 @@ function createProbeDir(
   files: Record<string, string>,
   forceAdd: string[] = [],
   symlinks: Record<string, string> = {},
+  placeFile: typeof linkOrCopy = linkOrCopy,
 ): string {
   const base = process.env.RUNNER_TEMP ?? tmpdir();
   const dir = mkdtempSync(join(base, "gate-"));
@@ -99,7 +100,7 @@ function createProbeDir(
     if (overrides.has(path)) {
       return;
     }
-    linkOrCopy(source, join(dir, path), statSync(source).dev, dirDevice);
+    placeFile(source, join(dir, path), statSync(source).dev, dirDevice);
   };
   for (const entry of copied) {
     linkBase(join(root, entry), entry);
@@ -1304,7 +1305,7 @@ const probes: Probe[] = [
   })),
   ...extraProbes,
   ...catchLegit.map(([name, body]): Probe => ({
-    name: `legitimate catch without false positive: ${name}`,
+    name: `legitimate catch is accepted: ${name}`,
     files: { "src/shared/probe.ts": catchProbe(body) },
     failsAt: "knip",
   })),
@@ -1367,7 +1368,7 @@ const probes: Probe[] = [
     failsAt: "ast",
   },
   ...catchSafe.map(([name, body]): Probe => ({
-    name: `legitimate catch without false positive: ${name}`,
+    name: `legitimate catch is accepted: ${name}`,
     files: { "src/shared/probe.ts": catchProbe(body) },
     failsAt: "knip",
   })),
@@ -1421,6 +1422,32 @@ const probes: Probe[] = [
 ];
 
 describe.concurrent("gate", () => {
+  test("createProbeDir passes files and devices to placeFile", () => {
+    const calls: [string, string, number, number][] = [];
+    function spy(
+      source: string,
+      destination: string,
+      sourceDevice: number,
+      destinationDevice: number,
+    ): void {
+      calls.push([source, destination, sourceDevice, destinationDevice]);
+      linkOrCopy(source, destination, sourceDevice, destinationDevice);
+    }
+    const dir = createProbeDir({}, [], {}, spy);
+    try {
+      const source = join(root, "package.json");
+      const destination = join(dir, "package.json");
+      expect(calls).toContainEqual([
+        source,
+        destination,
+        statSync(source).dev,
+        statSync(dir).dev,
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test(
     "copy without violations passes all steps",
     { timeout: 120_000 },
@@ -1478,46 +1505,37 @@ describe.concurrent("gate", () => {
     );
   }
 
-  const literalSpecifierDiagnostics: [string, string, string][] = [
+  const literalSpecifierDiagnostics: [string, string][] = [
     [
       "parenthesized absolute",
       'export const m = await import(("/tmp/x.ts"));\n',
-      "error[import-literal-specifier]",
     ],
     [
       "require with type assertion",
       'export const m = require("/tmp/x.ts" as string);\n',
-      "error[import-literal-specifier]",
     ],
     [
       "parenthesized relative",
       'export const m = await import(("../../x.ts"));\n',
-      "error[import-literal-specifier]",
     ],
     [
       "parenthesized data URL",
       'export const m = await import(("data:text/javascript,export default 1"));\n',
-      "error[import-literal-specifier]",
     ],
     [
       "satisfies",
       'export const m = await import("/tmp/x.ts" satisfies string);\n',
-      "error[import-literal-specifier]",
     ],
-    [
-      "non-null assertion",
-      'export const m = await import("/tmp/x.ts"!);\n',
-      "error[import-literal-specifier]",
-    ],
+    ["non-null assertion", 'export const m = await import("/tmp/x.ts"!);\n'],
   ];
-  for (const [name, source, diagnostic] of literalSpecifierDiagnostics) {
+  for (const [name, source] of literalSpecifierDiagnostics) {
     test(
       `${name} specifier fails ast with import-literal-specifier`,
       { timeout: 120_000 },
       () => {
         const result = runAst({ "src/main.ts": source });
         expect(result.status).toBe(1);
-        expect(result.text).toContain(diagnostic);
+        expect(result.text).toContain("error[import-literal-specifier]");
         expect(result.text).toContain("src/main.ts:1:");
       },
     );
