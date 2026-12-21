@@ -13,12 +13,12 @@ use crate::engine::{RuleOutcome, RuleSet, ScanMatch};
 use crate::packs::{PackContext, ScanMode, ScanResult};
 
 use super::boundary::{
-    BOUNDARY_RULE_ID, BoundaryMatch, SyntaxCategory, SyntaxEntry, scan_boundary,
+    BOUNDARY_RULE_ID, FeatureViolation, SyntaxCategory, SyntaxEntry, scan_boundary,
 };
 use super::lexer::{
-    ClosureEvent, byte_offset, closure_events, followed_by_double_colon, is_member_access,
-    lex_chars, lex_identifiers, line_of, next_non_whitespace, normalize_identifier,
-    opens_closure_parameters, previous_non_whitespace,
+    ClosureEvent, LexedIdentifier, byte_offset, closure_events, followed_by_double_colon,
+    is_member_access, lex_chars, lex_identifiers, line_of, next_non_whitespace,
+    normalize_identifier, opens_closure_parameters, previous_non_whitespace,
 };
 use super::manifest::read_manifest;
 
@@ -456,7 +456,7 @@ fn process_rule_matches(
     }
 }
 
-fn token_range(content: &str, token: &super::lexer::LexedIdentifier) -> ParsedRange {
+fn token_range(content: &str, token: &LexedIdentifier) -> ParsedRange {
     ParsedRange {
         line: line_of(content, token.start),
         start_byte: byte_offset(content, token.start),
@@ -561,20 +561,24 @@ fn shadow_event_step(
         if matches!(event.character, '(' | '[' | '{' | '<') {
             *closure_depth += 1;
         } else {
-            *closure_depth = closure_depth.saturating_sub(1);
+            *closure_depth = (*closure_depth).saturating_sub(1);
         }
     }
 }
 
-fn shadow_token_is_violation(
-    chars: &[char],
-    token: &super::lexer::LexedIdentifier,
-    previous_name: &str,
-    next_name: &str,
-    between: &[char],
+struct ShadowFacts<'a> {
+    previous_name: &'a str,
+    next_name: &'a str,
+    between: &'a [char],
     in_closure_parameters: bool,
     closure_depth: usize,
     use_seen: bool,
+}
+
+fn shadow_token_is_violation(
+    chars: &[char],
+    token: &LexedIdentifier,
+    facts: &ShadowFacts<'_>,
 ) -> bool {
     let name = normalize_identifier(&token.text);
     let is_prelude = matches!(name, "Result" | "Ok" | "Err" | "Option" | "Some" | "None");
@@ -595,14 +599,14 @@ fn shadow_token_is_violation(
     if !is_prelude && !is_macro {
         return false;
     }
-    if is_macro && previous_name == "macro_rules" && between.contains(&'!') {
+    if is_macro && facts.previous_name == "macro_rules" && facts.between.contains(&'!') {
         return true;
     }
     if !is_prelude {
         return false;
     }
     if matches!(
-        previous_name,
+        facts.previous_name,
         "struct" | "enum" | "union" | "trait" | "type" | "fn" | "const" | "static" | "mod"
     ) {
         return true;
@@ -614,19 +618,19 @@ fn shadow_token_is_violation(
     let after_next = chars.get(after + 1).copied().unwrap_or('\u{0}');
     let bound_name = matches!(name, "Result" | "Ok" | "Err" | "Option" | "Some");
     let let_or_for_binding = bound_name
-        && matches!(previous_name, "let" | "for")
+        && matches!(facts.previous_name, "let" | "for")
         && !matches!(after_char, '(' | '{' | ':' | '|' | ',');
     let parameter_binding = bound_name
         && after_char == ':'
         && after_next != ':'
         && matches!(before_char, '(' | ',' | '|' | '<');
     let pipe_binding = bound_name
-        && in_closure_parameters
-        && closure_depth == 0
+        && facts.in_closure_parameters
+        && facts.closure_depth == 0
         && matches!(before_char, '|' | ',')
         && matches!(after_char, '|' | ',');
-    let use_binding = use_seen
-        && next_name != "as"
+    let use_binding = facts.use_seen
+        && facts.next_name != "as"
         && !parameter_binding
         && !followed_by_double_colon(chars, token.end);
     let_or_for_binding || parameter_binding || pipe_binding || use_binding
@@ -666,16 +670,15 @@ fn process_shadow_file(file: &str, content: &str, accumulator: &mut Accumulator)
         if name == "use" {
             use_seen = true;
         }
-        if !shadow_token_is_violation(
-            &chars,
-            token,
+        let facts = ShadowFacts {
             previous_name,
             next_name,
             between,
             in_closure_parameters,
             closure_depth,
             use_seen,
-        ) {
+        };
+        if !shadow_token_is_violation(&chars, token, &facts) {
             continue;
         }
         let range = token_range(content, token);
@@ -863,7 +866,7 @@ fn analyze(ctx: &PackContext) -> Result<Analysis, CoreError> {
         let boundary_matches =
             scan_boundary(ctx, &files, &syntax_entries, &manifest.crate_prefixes)?;
         for matched in boundary_matches {
-            let BoundaryMatch {
+            let FeatureViolation {
                 file,
                 rule_id,
                 start_byte,
@@ -1044,11 +1047,8 @@ pub fn describe(
     let selected = match files {
         Some(selected) => selected,
         None => {
-            let mut diagnostics: Vec<AstDiagnostic> = analysis
-                .records
-                .iter()
-                .map(diagnostic_for_record)
-                .collect();
+            let mut diagnostics: Vec<AstDiagnostic> =
+                analysis.records.iter().map(diagnostic_for_record).collect();
             diagnostics.extend(analysis.parse_errors.iter().map(diagnostic_for_parse_error));
             return Ok(diagnostics);
         }

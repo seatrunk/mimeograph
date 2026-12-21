@@ -74,7 +74,7 @@ fn prepare(ctx: &PackContext) -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn rejects_invalid_cargo_manifests_and_accepts_valid_forms() -> Result<(), Box<dyn Error>> {
+fn rejects_invalid_cargo_manifests() -> Result<(), Box<dyn Error>> {
     let temp = tempfile::tempdir()?;
     let root = temp.path();
     for mode in [ScanMode::Strict, ScanMode::Adoption] {
@@ -108,6 +108,13 @@ fn rejects_invalid_cargo_manifests_and_accepts_valid_forms() -> Result<(), Box<d
             assert!(error_text(RustPack.prepare(&ctx))?.contains("Cargo.toml"));
         }
     }
+    Ok(())
+}
+
+#[test]
+fn accepts_valid_cargo_manifest_forms() -> Result<(), Box<dyn Error>> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
     let cr_mixed = r##"[package]
 name = "app"
 [lib]
@@ -687,7 +694,10 @@ fn parse_errors_follow_strict_and_adoption_modes() -> Result<(), Box<dyn Error>>
     assert!(empty.is_empty());
     let all = value(RustPack.describe_violations(&strict, None))?;
     assert!(!all.is_empty());
-    assert!(all.iter().any(|diagnostic| diagnostic.rule_id == PARSE_RULE));
+    assert!(
+        all.iter()
+            .any(|diagnostic| diagnostic.rule_id == PARSE_RULE)
+    );
     let target = vec!["src/comment.rs".to_owned()];
     let filtered = value(RustPack.describe_violations(&strict, Some(&target)))?;
     assert!(!filtered.is_empty());
@@ -697,8 +707,7 @@ fn parse_errors_follow_strict_and_adoption_modes() -> Result<(), Box<dyn Error>>
             .all(|diagnostic| diagnostic.file == "src/comment.rs")
     );
     let direct_adoption = context(root, ScanMode::Adoption);
-    let adoption_filtered =
-        value(RustPack.describe_violations(&direct_adoption, Some(&target)))?;
+    let adoption_filtered = value(RustPack.describe_violations(&direct_adoption, Some(&target)))?;
     assert_eq!(adoption_filtered.len(), filtered.len());
     Ok(())
 }

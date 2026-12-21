@@ -322,24 +322,27 @@ fn parse_key_path(parser: &mut Parser) -> Result<Vec<String>, CoreError> {
     Ok(segments)
 }
 
-fn parse_value(parser: &mut Parser) -> Result<ValueToken, CoreError> {
-    skip_inline_space(parser);
-    let character = parser.chars.get(parser.index).copied();
-    if matches!(character, Some('"' | '\'')) {
-        return Ok(ValueToken {
-            kind: ValueKind::String,
-            value: parse_string(parser)?,
-            entries: None,
-        });
-    }
-    if character == Some('[') {
-        parser.index += 1;
-        loop {
-            skip_all_space(parser);
-            if parser.index >= parser.chars.len() {
-                return Err(invalid_syntax(parser, "unterminated array"));
+fn parse_array(parser: &mut Parser) -> Result<ValueToken, CoreError> {
+    loop {
+        skip_all_space(parser);
+        if parser.index >= parser.chars.len() {
+            return Err(invalid_syntax(parser, "unterminated array"));
+        }
+        if parser.chars.get(parser.index) == Some(&']') {
+            parser.index += 1;
+            return Ok(ValueToken {
+                kind: ValueKind::Other,
+                value: String::new(),
+                entries: None,
+            });
+        }
+        parse_value(parser)?;
+        skip_all_space(parser);
+        match parser.chars.get(parser.index).copied() {
+            Some(',') => {
+                parser.index += 1;
             }
-            if parser.chars.get(parser.index) == Some(&']') {
+            Some(']') => {
                 parser.index += 1;
                 return Ok(ValueToken {
                     kind: ValueKind::Other,
@@ -347,33 +350,40 @@ fn parse_value(parser: &mut Parser) -> Result<ValueToken, CoreError> {
                     entries: None,
                 });
             }
-            parse_value(parser)?;
-            skip_all_space(parser);
-            match parser.chars.get(parser.index).copied() {
-                Some(',') => {
-                    parser.index += 1;
-                }
-                Some(']') => {
-                    parser.index += 1;
-                    return Ok(ValueToken {
-                        kind: ValueKind::Other,
-                        value: String::new(),
-                        entries: None,
-                    });
-                }
-                _ => return Err(invalid_syntax(parser, "expected , or ] in array")),
-            }
+            _ => return Err(invalid_syntax(parser, "expected , or ] in array")),
         }
     }
-    if character == Some('{') {
+}
+
+fn parse_inline_table(parser: &mut Parser) -> Result<ValueToken, CoreError> {
+    let mut entries: Vec<InlineEntry> = Vec::new();
+    loop {
+        skip_inline_space(parser);
+        if parser.index >= parser.chars.len() {
+            return Err(invalid_syntax(parser, "unterminated inline table"));
+        }
+        if parser.chars.get(parser.index) == Some(&'}') {
+            parser.index += 1;
+            return Ok(ValueToken {
+                kind: ValueKind::Other,
+                value: String::new(),
+                entries: Some(entries),
+            });
+        }
+        let path = parse_key_path(parser)?;
+        skip_inline_space(parser);
+        if parser.chars.get(parser.index) != Some(&'=') {
+            return Err(invalid_syntax(parser, "expected = in inline table"));
+        }
         parser.index += 1;
-        let mut entries: Vec<InlineEntry> = Vec::new();
-        loop {
-            skip_inline_space(parser);
-            if parser.index >= parser.chars.len() {
-                return Err(invalid_syntax(parser, "unterminated inline table"));
+        let value = parse_value(parser)?;
+        entries.push(InlineEntry { path, value });
+        skip_inline_space(parser);
+        match parser.chars.get(parser.index).copied() {
+            Some(',') => {
+                parser.index += 1;
             }
-            if parser.chars.get(parser.index) == Some(&'}') {
+            Some('}') => {
                 parser.index += 1;
                 return Ok(ValueToken {
                     kind: ValueKind::Other,
@@ -381,31 +391,12 @@ fn parse_value(parser: &mut Parser) -> Result<ValueToken, CoreError> {
                     entries: Some(entries),
                 });
             }
-            let path = parse_key_path(parser)?;
-            skip_inline_space(parser);
-            if parser.chars.get(parser.index) != Some(&'=') {
-                return Err(invalid_syntax(parser, "expected = in inline table"));
-            }
-            parser.index += 1;
-            let value = parse_value(parser)?;
-            entries.push(InlineEntry { path, value });
-            skip_inline_space(parser);
-            match parser.chars.get(parser.index).copied() {
-                Some(',') => {
-                    parser.index += 1;
-                }
-                Some('}') => {
-                    parser.index += 1;
-                    return Ok(ValueToken {
-                        kind: ValueKind::Other,
-                        value: String::new(),
-                        entries: Some(entries),
-                    });
-                }
-                _ => return Err(invalid_syntax(parser, "expected , or } in inline table")),
-            }
+            _ => return Err(invalid_syntax(parser, "expected , or } in inline table")),
         }
     }
+}
+
+fn parse_bare_value(parser: &mut Parser) -> Result<ValueToken, CoreError> {
     let start = parser.index;
     while let Some(current) = parser.chars.get(parser.index).copied() {
         if current == '\n'
@@ -430,6 +421,27 @@ fn parse_value(parser: &mut Parser) -> Result<ValueToken, CoreError> {
         value: raw,
         entries: None,
     })
+}
+
+fn parse_value(parser: &mut Parser) -> Result<ValueToken, CoreError> {
+    skip_inline_space(parser);
+    let character = parser.chars.get(parser.index).copied();
+    if matches!(character, Some('"' | '\'')) {
+        return Ok(ValueToken {
+            kind: ValueKind::String,
+            value: parse_string(parser)?,
+            entries: None,
+        });
+    }
+    if character == Some('[') {
+        parser.index += 1;
+        return parse_array(parser);
+    }
+    if character == Some('{') {
+        parser.index += 1;
+        return parse_inline_table(parser);
+    }
+    parse_bare_value(parser)
 }
 
 fn is_workspace_path(path: &[String]) -> bool {

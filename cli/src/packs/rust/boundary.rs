@@ -37,7 +37,7 @@ pub struct SyntaxEntry {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BoundaryMatch {
+pub struct FeatureViolation {
     pub file: String,
     pub rule_id: &'static str,
     pub start_byte: usize,
@@ -478,7 +478,8 @@ fn resolve_path(segments: &[String], context: &ResolveContext<'_>) -> Option<Vec
             }
         })
         .collect();
-    let first = normalized.first()?.as_str();
+    let first = normalized.first()?.clone();
+    let first = first.as_str();
     if let Some(alias) = context.aliases.get(first) {
         let mut output = alias.clone();
         output.extend(normalized[1..].iter().cloned());
@@ -751,7 +752,8 @@ fn resolve_own_feature_path(
         .iter()
         .map(|segment| normalize_identifier(segment).to_owned())
         .collect();
-    let first = normalized.first()?.as_str();
+    let first = normalized.first()?.clone();
+    let first = first.as_str();
     if first == "self" {
         let mut output = current_module.to_vec();
         output.extend(normalized[1..].iter().cloned());
@@ -853,7 +855,7 @@ fn is_contained_in(inner: &SyntaxEntry, outer: &SyntaxEntry) -> bool {
     outer.start_byte <= inner.start_byte && inner.end_byte <= outer.end_byte
 }
 
-fn scan_include_macros(content: &str, file: &str) -> Vec<BoundaryMatch> {
+fn scan_include_macros(content: &str, file: &str) -> Vec<FeatureViolation> {
     let chars: Vec<char> = content.chars().collect();
     let mut matches = Vec::new();
     for token in lex_chars(&chars) {
@@ -866,7 +868,7 @@ fn scan_include_macros(content: &str, file: &str) -> Vec<BoundaryMatch> {
         }
         let start_byte = byte_offset(content, token.start);
         let end_byte = start_byte + token.text.len();
-        matches.push(BoundaryMatch {
+        matches.push(FeatureViolation {
             file: file.to_owned(),
             rule_id: BOUNDARY_RULE_ID,
             start_byte,
@@ -878,7 +880,7 @@ fn scan_include_macros(content: &str, file: &str) -> Vec<BoundaryMatch> {
     matches
 }
 
-fn attribute_path_matches(entry: &SyntaxEntry) -> Vec<BoundaryMatch> {
+fn attribute_path_matches(entry: &SyntaxEntry) -> Vec<FeatureViolation> {
     let chars: Vec<char> = entry.text.chars().collect();
     let mut matches = Vec::new();
     for token in lex_chars(&chars) {
@@ -891,7 +893,7 @@ fn attribute_path_matches(entry: &SyntaxEntry) -> Vec<BoundaryMatch> {
         }
         let start_byte = entry.start_byte + byte_offset(&entry.text, token.start);
         let end_byte = start_byte + token.text.len();
-        matches.push(BoundaryMatch {
+        matches.push(FeatureViolation {
             file: entry.file.clone(),
             rule_id: BOUNDARY_RULE_ID,
             start_byte,
@@ -968,40 +970,30 @@ fn read_lossy(path: &std::path::Path) -> Result<String, CoreError> {
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-pub fn scan_boundary(
-    ctx: &PackContext,
-    files: &[String],
-    entries: &[SyntaxEntry],
-    crate_prefixes: &BTreeSet<String>,
-) -> Result<Vec<BoundaryMatch>, CoreError> {
-    let source_prefix = format!("{}/", ctx.source_root);
-    let source_files: Vec<String> = files
-        .iter()
-        .filter(|file| file.starts_with(&source_prefix))
-        .cloned()
-        .collect();
-    if source_files.is_empty() {
-        return Ok(Vec::new());
-    }
-    let source_set: HashSet<&str> = source_files.iter().map(String::as_str).collect();
-    let source_entries: Vec<SyntaxEntry> = entries
-        .iter()
-        .filter(|entry| source_set.contains(entry.file.as_str()))
-        .cloned()
-        .collect();
-    let syntax_by_file = classify_entries(&source_entries)?;
-    let mut contents: BTreeMap<String, String> = BTreeMap::new();
-    for file in &source_files {
-        contents.insert(file.clone(), read_lossy(&ctx.root.join(file))?);
-    }
+struct FileBoundaryContext<'a> {
+    file: &'a str,
+    current_feature: Option<&'a str>,
+    current_module: &'a [String],
+    features: &'a BTreeMap<String, FeatureInfo>,
+    crate_prefixes: &'a BTreeSet<String>,
+    shared: bool,
+}
+
+fn collect_features(
+    source_root: &str,
+    source_files: &[String],
+    syntax_by_file: &BTreeMap<String, FileSyntax>,
+) -> Result<BTreeMap<String, FeatureInfo>, CoreError> {
+    let source_prefix = format!("{source_root}/");
     let mut features: BTreeMap<String, FeatureInfo> = BTreeMap::new();
-    for file in &source_files {
-        let Some(membership) = feature_membership(&ctx.source_root, file) else {
+    for file in source_files {
+        let Some(membership) = feature_membership(source_root, file) else {
             continue;
         };
+        let feature_name = membership.name.clone();
         let feature = features
-            .entry(membership.name.clone())
-            .or_insert_with(|| FeatureInfo::new(membership.name));
+            .entry(feature_name.clone())
+            .or_insert_with(|| FeatureInfo::new(feature_name));
         feature.member_files.insert(file.clone());
         if membership.root {
             feature.root_files.insert(file.clone());
@@ -1037,6 +1029,92 @@ pub fn scan_boundary(
             }
         }
     }
+    Ok(features)
+}
+
+fn collect_item_exports(
+    feature: &mut FeatureInfo,
+    content: &str,
+    items: &[SyntaxEntry],
+) -> Result<(), CoreError> {
+    for item_entry in items {
+        let start_index = byte_to_index(content, item_entry.start_byte);
+        if brace_depth_at(content, start_index) != 0 {
+            continue;
+        }
+        if let Some(declaration) = parse_item_declaration(&item_entry.text)? {
+            if declaration.exported {
+                feature.exports.insert(declaration.name, declaration.kind);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn collect_reexports(
+    feature: &mut FeatureInfo,
+    content: &str,
+    uses: &[SyntaxEntry],
+    current_module: &[String],
+    crate_prefixes: &BTreeSet<String>,
+) -> Result<(), CoreError> {
+    for use_entry in uses {
+        if brace_depth_at(content, byte_to_index(content, use_entry.start_byte)) != 0 {
+            continue;
+        }
+        let parsed = parse_use_text(&use_entry.text);
+        if !parsed.exported {
+            continue;
+        }
+        for leaf in &parsed.leaves {
+            if leaf.glob {
+                continue;
+            }
+            let resolved = resolve_own_feature_path(
+                &leaf.segments,
+                current_module,
+                &feature.name,
+                &feature.submodules,
+                &feature.exports,
+                crate_prefixes,
+            );
+            let Some(resolved) = resolved else {
+                continue;
+            };
+            if resolved.len() < 3
+                || resolved.first().map(String::as_str) != Some("features")
+                || resolved.get(1).map(String::as_str) != Some(feature.name.as_str())
+            {
+                continue;
+            }
+            let imported_name = if let Some(alias) = &leaf.alias {
+                Some(alias.clone())
+            } else if let Some(last) = leaf.segments.last() {
+                if last != "self" {
+                    Some(normalize_identifier(last).to_owned())
+                } else {
+                    resolved.last().cloned()
+                }
+            } else {
+                resolved.last().cloned()
+            };
+            if let Some(name) = imported_name {
+                if name != "self" {
+                    feature.exports.insert(name, "reexport".to_owned());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn collect_exports(
+    source_root: &str,
+    features: &mut BTreeMap<String, FeatureInfo>,
+    contents: &BTreeMap<String, String>,
+    syntax_by_file: &BTreeMap<String, FileSyntax>,
+    crate_prefixes: &BTreeSet<String>,
+) -> Result<(), CoreError> {
     for feature in features.values_mut() {
         let root_files: Vec<String> = feature.root_files.iter().cloned().collect();
         for root_file in root_files {
@@ -1044,68 +1122,221 @@ pub fn scan_boundary(
             let Some(syntax) = syntax_by_file.get(&root_file) else {
                 continue;
             };
-            let current_module = module_segments(&ctx.source_root, &root_file);
-            for item_entry in &syntax.items {
-                let start_index = byte_to_index(content, item_entry.start_byte);
-                if brace_depth_at(content, start_index) != 0 {
-                    continue;
-                }
-                if let Some(declaration) = parse_item_declaration(&item_entry.text)? {
-                    if declaration.exported {
-                        feature.exports.insert(declaration.name, declaration.kind);
-                    }
-                }
+            let current_module = module_segments(source_root, &root_file);
+            collect_item_exports(feature, content, &syntax.items)?;
+            collect_reexports(
+                feature,
+                content,
+                &syntax.uses,
+                &current_module,
+                crate_prefixes,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn scan_mod_entries(
+    context: &FileBoundaryContext<'_>,
+    syntax: &FileSyntax,
+    content: &str,
+) -> Result<Vec<FeatureViolation>, CoreError> {
+    if context.current_feature.is_none() {
+        return Ok(Vec::new());
+    }
+    let attributes = syntax.attributes.as_slice();
+    let mut matches = Vec::new();
+    for mod_entry in &syntax.mods {
+        let visible = mod_has_visibility(&mod_entry.text)?;
+        let inline = mod_is_inline(&mod_entry.text)?;
+        let cfg_test = has_cfg_test_before(mod_entry, attributes, content);
+        if visible || (inline && !cfg_test) {
+            matches.push(FeatureViolation {
+                file: context.file.to_owned(),
+                rule_id: BOUNDARY_RULE_ID,
+                start_byte: mod_entry.start_byte,
+                end_byte: mod_entry.end_byte,
+                line: mod_entry.line,
+                message: FEATURE_MOD_MESSAGE,
+            });
+        }
+    }
+    Ok(matches)
+}
+
+fn scan_use_entries(
+    context: &FileBoundaryContext<'_>,
+    syntax: &FileSyntax,
+    aliases: &mut BTreeMap<String, Vec<String>>,
+) -> Vec<FeatureViolation> {
+    let mut matches = Vec::new();
+    for use_entry in &syntax.uses {
+        let parsed = parse_use_text(&use_entry.text);
+        let mut violation: Option<&'static str> = None;
+        for leaf in &parsed.leaves {
+            let resolved = resolve_path(
+                &leaf.segments,
+                &ResolveContext {
+                    module_segments: context.current_module,
+                    aliases,
+                    crate_prefixes: context.crate_prefixes,
+                },
+            );
+            let reason = analyze_resolved_path(
+                resolved.as_deref().unwrap_or(&[]),
+                true,
+                context.current_feature,
+                context.features,
+                context.shared,
+            );
+            if reason.is_some() && violation.is_none() {
+                violation = reason;
             }
-            for use_entry in &syntax.uses {
-                if brace_depth_at(content, byte_to_index(content, use_entry.start_byte)) != 0 {
-                    continue;
-                }
-                let parsed = parse_use_text(&use_entry.text);
-                if !parsed.exported {
-                    continue;
-                }
-                for leaf in &parsed.leaves {
-                    if leaf.glob {
-                        continue;
-                    }
-                    let resolved = resolve_own_feature_path(
-                        &leaf.segments,
-                        &current_module,
-                        &feature.name,
-                        &feature.submodules,
-                        &feature.exports,
-                        crate_prefixes,
-                    );
-                    let Some(resolved) = resolved else {
-                        continue;
-                    };
-                    if resolved.len() < 3
-                        || resolved.first().map(String::as_str) != Some("features")
-                        || resolved.get(1).map(String::as_str) != Some(feature.name.as_str())
-                    {
-                        continue;
-                    }
-                    let imported_name = if let Some(alias) = &leaf.alias {
-                        Some(alias.clone())
-                    } else if let Some(last) = leaf.segments.last() {
-                        if last != "self" {
-                            Some(normalize_identifier(last).to_owned())
-                        } else {
-                            resolved.last().cloned()
-                        }
-                    } else {
-                        resolved.last().cloned()
-                    };
-                    if let Some(name) = imported_name {
-                        if name != "self" {
-                            feature.exports.insert(name, "reexport".to_owned());
-                        }
+            if let Some(resolved) = &resolved {
+                if !leaf.glob {
+                    if let Some(local) = local_name_for_leaf(leaf, Some(resolved)) {
+                        aliases.insert(local, resolved.clone());
                     }
                 }
             }
         }
+        if let Some(message) = violation {
+            matches.push(FeatureViolation {
+                file: context.file.to_owned(),
+                rule_id: BOUNDARY_RULE_ID,
+                start_byte: use_entry.start_byte,
+                end_byte: use_entry.end_byte,
+                line: use_entry.line,
+                message,
+            });
+        }
     }
-    let mut matches: Vec<BoundaryMatch> = Vec::new();
+    matches
+}
+
+fn scan_scoped_entries(
+    context: &FileBoundaryContext<'_>,
+    syntax: &FileSyntax,
+    aliases: &BTreeMap<String, Vec<String>>,
+) -> Vec<FeatureViolation> {
+    let use_ranges = syntax.uses.as_slice();
+    let scoped_entries = syntax.scoped.as_slice();
+    let mut maximal_scoped: Vec<&SyntaxEntry> = Vec::new();
+    for (index, entry) in scoped_entries.iter().enumerate() {
+        if use_ranges
+            .iter()
+            .any(|use_entry| is_contained_in(entry, use_entry))
+        {
+            continue;
+        }
+        let contained = scoped_entries
+            .iter()
+            .enumerate()
+            .any(|(other_index, other)| {
+                other_index != index
+                    && other.start_byte <= entry.start_byte
+                    && entry.end_byte <= other.end_byte
+                    && (other.start_byte < entry.start_byte || other.end_byte > entry.end_byte)
+            });
+        if !contained {
+            maximal_scoped.push(entry);
+        }
+    }
+    let mut matches = Vec::new();
+    for scoped_entry in maximal_scoped {
+        let segments = parse_path_segments(&scoped_entry.text);
+        if segments.len() < 2 {
+            continue;
+        }
+        let resolved = resolve_path(
+            &segments,
+            &ResolveContext {
+                module_segments: context.current_module,
+                aliases,
+                crate_prefixes: context.crate_prefixes,
+            },
+        );
+        let Some(resolved) = resolved else {
+            continue;
+        };
+        let reason = analyze_resolved_path(
+            &resolved,
+            false,
+            context.current_feature,
+            context.features,
+            context.shared,
+        );
+        if let Some(message) = reason {
+            matches.push(FeatureViolation {
+                file: context.file.to_owned(),
+                rule_id: BOUNDARY_RULE_ID,
+                start_byte: scoped_entry.start_byte,
+                end_byte: scoped_entry.end_byte,
+                line: scoped_entry.line,
+                message,
+            });
+        }
+    }
+    matches
+}
+
+fn scan_file_matches(
+    context: &FileBoundaryContext<'_>,
+    content: &str,
+    syntax: Option<&FileSyntax>,
+) -> Result<Vec<FeatureViolation>, CoreError> {
+    let mut matches = Vec::new();
+    if let Some(syntax) = syntax {
+        for attribute in &syntax.attributes {
+            matches.extend(attribute_path_matches(attribute));
+        }
+    }
+    matches.extend(scan_include_macros(content, context.file));
+    let Some(syntax) = syntax else {
+        return Ok(matches);
+    };
+    matches.extend(scan_mod_entries(context, syntax, content)?);
+    let mut aliases: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    matches.extend(scan_use_entries(context, syntax, &mut aliases));
+    matches.extend(scan_scoped_entries(context, syntax, &aliases));
+    Ok(matches)
+}
+
+pub fn scan_boundary(
+    ctx: &PackContext,
+    files: &[String],
+    entries: &[SyntaxEntry],
+    crate_prefixes: &BTreeSet<String>,
+) -> Result<Vec<FeatureViolation>, CoreError> {
+    let source_prefix = format!("{}/", ctx.source_root);
+    let source_files: Vec<String> = files
+        .iter()
+        .filter(|file| file.starts_with(&source_prefix))
+        .cloned()
+        .collect();
+    if source_files.is_empty() {
+        return Ok(Vec::new());
+    }
+    let source_set: HashSet<&str> = source_files.iter().map(String::as_str).collect();
+    let source_entries: Vec<SyntaxEntry> = entries
+        .iter()
+        .filter(|entry| source_set.contains(entry.file.as_str()))
+        .cloned()
+        .collect();
+    let syntax_by_file = classify_entries(&source_entries)?;
+    let mut contents: BTreeMap<String, String> = BTreeMap::new();
+    for file in &source_files {
+        contents.insert(file.clone(), read_lossy(&ctx.root.join(file))?);
+    }
+    let mut features = collect_features(&ctx.source_root, &source_files, &syntax_by_file)?;
+    collect_exports(
+        &ctx.source_root,
+        &mut features,
+        &contents,
+        &syntax_by_file,
+        crate_prefixes,
+    )?;
+    let mut matches: Vec<FeatureViolation> = Vec::new();
     for file in &source_files {
         let content = contents.get(file).map_or("", String::as_str);
         let syntax = syntax_by_file.get(file);
@@ -1113,137 +1344,15 @@ pub fn scan_boundary(
         let membership = feature_membership(&ctx.source_root, file);
         let current_feature = membership.as_ref().map(|entry| entry.name.clone());
         let current_module = module_segments(&ctx.source_root, file);
-        if let Some(syntax) = syntax {
-            for attribute in &syntax.attributes {
-                matches.extend(attribute_path_matches(attribute));
-            }
-        }
-        matches.extend(scan_include_macros(content, file));
-        if current_feature.is_some() {
-            if let Some(syntax) = syntax {
-                let attributes = syntax.attributes.as_slice();
-                for mod_entry in &syntax.mods {
-                    let visible = mod_has_visibility(&mod_entry.text)?;
-                    let inline = mod_is_inline(&mod_entry.text)?;
-                    let cfg_test = has_cfg_test_before(mod_entry, attributes, content);
-                    if visible || (inline && !cfg_test) {
-                        matches.push(BoundaryMatch {
-                            file: file.clone(),
-                            rule_id: BOUNDARY_RULE_ID,
-                            start_byte: mod_entry.start_byte,
-                            end_byte: mod_entry.end_byte,
-                            line: mod_entry.line,
-                            message: FEATURE_MOD_MESSAGE,
-                        });
-                    }
-                }
-            }
-        }
-        let mut aliases: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        let use_ranges: &[SyntaxEntry] = match syntax {
-            Some(entry) => entry.uses.as_slice(),
-            None => &[],
+        let context = FileBoundaryContext {
+            file: file.as_str(),
+            current_feature: current_feature.as_deref(),
+            current_module: current_module.as_slice(),
+            features: &features,
+            crate_prefixes,
+            shared,
         };
-        for use_entry in use_ranges {
-            let parsed = parse_use_text(&use_entry.text);
-            let mut violation: Option<&'static str> = None;
-            for leaf in &parsed.leaves {
-                let resolved = resolve_path(
-                    &leaf.segments,
-                    &ResolveContext {
-                        module_segments: &current_module,
-                        aliases: &aliases,
-                        crate_prefixes,
-                    },
-                );
-                let reason = analyze_resolved_path(
-                    resolved.as_deref().unwrap_or(&[]),
-                    true,
-                    current_feature.as_deref(),
-                    &features,
-                    shared,
-                );
-                if reason.is_some() && violation.is_none() {
-                    violation = reason;
-                }
-                if let Some(resolved) = &resolved {
-                    if !leaf.glob {
-                        if let Some(local) = local_name_for_leaf(leaf, Some(resolved)) {
-                            aliases.insert(local, resolved.clone());
-                        }
-                    }
-                }
-            }
-            if let Some(message) = violation {
-                matches.push(BoundaryMatch {
-                    file: file.clone(),
-                    rule_id: BOUNDARY_RULE_ID,
-                    start_byte: use_entry.start_byte,
-                    end_byte: use_entry.end_byte,
-                    line: use_entry.line,
-                    message,
-                });
-            }
-        }
-        let scoped_entries: &[SyntaxEntry] = match syntax {
-            Some(entry) => entry.scoped.as_slice(),
-            None => &[],
-        };
-        let mut maximal_scoped: Vec<&SyntaxEntry> = Vec::new();
-        for (index, entry) in scoped_entries.iter().enumerate() {
-            if use_ranges
-                .iter()
-                .any(|use_entry| is_contained_in(entry, use_entry))
-            {
-                continue;
-            }
-            let contained = scoped_entries
-                .iter()
-                .enumerate()
-                .any(|(other_index, other)| {
-                    other_index != index
-                        && other.start_byte <= entry.start_byte
-                        && entry.end_byte <= other.end_byte
-                        && (other.start_byte < entry.start_byte || other.end_byte > entry.end_byte)
-                });
-            if !contained {
-                maximal_scoped.push(entry);
-            }
-        }
-        for scoped_entry in maximal_scoped {
-            let segments = parse_path_segments(&scoped_entry.text);
-            if segments.len() < 2 {
-                continue;
-            }
-            let resolved = resolve_path(
-                &segments,
-                &ResolveContext {
-                    module_segments: &current_module,
-                    aliases: &aliases,
-                    crate_prefixes,
-                },
-            );
-            let Some(resolved) = resolved else {
-                continue;
-            };
-            let reason = analyze_resolved_path(
-                &resolved,
-                false,
-                current_feature.as_deref(),
-                &features,
-                shared,
-            );
-            if let Some(message) = reason {
-                matches.push(BoundaryMatch {
-                    file: file.clone(),
-                    rule_id: BOUNDARY_RULE_ID,
-                    start_byte: scoped_entry.start_byte,
-                    end_byte: scoped_entry.end_byte,
-                    line: scoped_entry.line,
-                    message,
-                });
-            }
-        }
+        matches.extend(scan_file_matches(&context, content, syntax)?);
     }
     Ok(matches)
 }
