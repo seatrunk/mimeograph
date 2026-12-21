@@ -168,6 +168,17 @@ fn python_pack_reports_all_nine_rules() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+fn python_pack_scans_pyi_files() -> Result<(), Box<dyn Error>> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    write_file(root, "src/stub.pyi", "# forbidden comment\n")?;
+    let ctx = context(root, "src", None, None, ScanMode::Strict);
+    let result = outcome_value(PackTrait::scan(&PythonPack, &ctx))?;
+    assert!(count_for(&result, "src/stub.pyi", "py-no-comments") > 0);
+    Ok(())
+}
+
+#[test]
 fn python_pack_rewrites_rules_for_custom_source_root() -> Result<(), Box<dyn Error>> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
