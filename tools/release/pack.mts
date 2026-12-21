@@ -47,6 +47,9 @@ function parseArgs(argv: readonly string[]): Options {
         if (out !== undefined) {
           throw new Error("duplicate argument: --out");
         }
+        if (value.trim().length === 0) {
+          throw new Error("missing value for --out");
+        }
         out = value;
       }
       continue;
@@ -62,7 +65,11 @@ function parseArgs(argv: readonly string[]): Options {
       if (out !== undefined) {
         throw new Error("duplicate argument: --out");
       }
-      out = arg.slice("--out=".length);
+      const value = arg.slice("--out=".length);
+      if (value.trim().length === 0) {
+        throw new Error("missing value for --out");
+      }
+      out = value;
       continue;
     }
     throw new Error(`unknown argument: ${arg}`);

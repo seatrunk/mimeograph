@@ -1,10 +1,18 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
+import { extractReleaseNotes } from "../tools/release/notes.mts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
@@ -57,13 +65,22 @@ function runPnpmPack(version: string, outDir: string): CommandResult {
   return run("pnpm", args, { env: pnpmEnv });
 }
 
-function runDirectPack(args: readonly string[]): CommandResult {
+function runDirectPack(args: readonly string[], cwd?: string): CommandResult {
   const commandArgs = [
     "--disable-warning=ExperimentalWarning",
-    "tools/release/pack.mts",
+    join(root, "tools/release/pack.mts"),
     ...args,
   ];
-  return run("node", commandArgs, { env: pnpmEnv });
+  return run("node", commandArgs, { cwd: cwd ?? root, env: pnpmEnv });
+}
+
+function runDirectNotes(args: readonly string[], cwd?: string): CommandResult {
+  const commandArgs = [
+    "--disable-warning=ExperimentalWarning",
+    join(root, "tools/release/notes.mts"),
+    ...args,
+  ];
+  return run("node", commandArgs, { cwd: cwd ?? root, env: pnpmEnv });
 }
 
 function tarEntries(archive: string, cwd: string): string[] {
@@ -244,6 +261,118 @@ describe("release packaging", { timeout: 60_000 }, () => {
     });
   });
 
+  test("pack script rejects blank output and version arguments without writing files", () => {
+    withTempDir((dir) => {
+      const blankOutCases: readonly (readonly string[])[] = [
+        ["--version", "0.1.0", "--out="],
+        ["--version", "0.1.0", "--out", ""],
+        ["--version", "0.1.0", "--out", "   "],
+      ];
+      for (const args of blankOutCases) {
+        const result = runDirectPack(args, dir);
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain("missing value for --out");
+        expect(readdirSync(dir)).toEqual([]);
+      }
+      const emptyVersion = runDirectPack(["--version=", "--out", "."], dir);
+      expect(emptyVersion.status).not.toBe(0);
+      expect(emptyVersion.stderr).toContain("invalid version");
+      expect(readdirSync(dir)).toEqual([]);
+    });
+  });
+
+  test("extractReleaseNotes extracts the exact version section from CHANGELOG.md", () => {
+    const changelog = readFileSync(join(root, "CHANGELOG.md"), "utf8");
+    const notes = extractReleaseNotes(changelog, "0.1.0");
+    expect(notes.startsWith("Initial release of Mimeograph.")).toBe(true);
+    expect(notes.startsWith("- ")).toBe(false);
+    expect(notes.startsWith("## [")).toBe(false);
+    expect(notes).not.toContain("- 2026-12-21");
+    expect(notes).not.toContain("## [0.1.0]");
+    expect(notes).toContain("### Added");
+  });
+
+  test("extractReleaseNotes handles CRLF, multiple sections and inline headings", () => {
+    const fixture = [
+      "# Changelog",
+      "",
+      "Mentions ## [0.2.0] - 2026-12-21 in prose.",
+      "  ## [0.2.0] - 2026-12-21",
+      "",
+      "## [0.2.0] - 2026-12-21",
+      "",
+      "Second release body.",
+      "",
+      "## [0.1.0] - 2026-12-21",
+      "",
+      "- First bullet.",
+      "- Second bullet.",
+      "",
+    ].join("\r\n");
+    expect(extractReleaseNotes(fixture, "0.2.0")).toBe("Second release body.");
+    expect(extractReleaseNotes(fixture, "0.1.0")).toBe(
+      "- First bullet.\r\n- Second bullet.",
+    );
+  });
+
+  test("extractReleaseNotes rejects missing, non-anchored and empty sections", () => {
+    const inlineOnly = "Intro ## [0.1.0] - 2026-12-21\n\nBody\n";
+    expect(() => extractReleaseNotes(inlineOnly, "0.1.0")).toThrow(
+      "CHANGELOG.md has no section for 0.1.0",
+    );
+    const indentedOnly = "  ## [0.1.0] - 2026-12-21\n\nBody\n";
+    expect(() => extractReleaseNotes(indentedOnly, "0.1.0")).toThrow(
+      "CHANGELOG.md has no section for 0.1.0",
+    );
+    const missing = "## [0.2.0] - 2026-12-21\n\nBody\n";
+    expect(() => extractReleaseNotes(missing, "0.1.0")).toThrow(
+      "CHANGELOG.md has no section for 0.1.0",
+    );
+    const empty =
+      "## [0.1.0] - 2026-12-21\n\n## [0.2.0] - 2026-12-21\n\nBody\n";
+    expect(() => extractReleaseNotes(empty, "0.1.0")).toThrow(
+      "CHANGELOG.md section for 0.1.0 is empty",
+    );
+  });
+
+  test("notes CLI writes extracted notes and rejects invalid invocation", () => {
+    withTempDir((dir) => {
+      const changelogPath = join(dir, "CHANGELOG.md");
+      const notesPath = join(dir, "notes.md");
+      writeFileSync(
+        changelogPath,
+        "## [0.1.0] - 2026-12-21\r\n\r\nFirst line.\r\n- bullet.\r\n",
+      );
+      const ok = runDirectNotes(
+        [
+          "--version",
+          "0.1.0",
+          "--changelog",
+          changelogPath,
+          "--out",
+          notesPath,
+        ],
+        dir,
+      );
+      expect(ok.status).toBe(0);
+      expect(readFileSync(notesPath, "utf8")).toBe(
+        "First line.\r\n- bullet.\n",
+      );
+      const missingVersion = runDirectNotes(
+        ["--changelog", changelogPath, "--out", join(dir, "missing.md")],
+        dir,
+      );
+      expect(missingVersion.status).not.toBe(0);
+      expect(existsSync(join(dir, "missing.md"))).toBe(false);
+      const blankOut = runDirectNotes(
+        ["--version", "0.1.0", "--changelog", changelogPath, "--out="],
+        dir,
+      );
+      expect(blankOut.status).not.toBe(0);
+      expect(readdirSync(dir).sort()).toEqual(["CHANGELOG.md", "notes.md"]);
+    });
+  });
+
   test("release workflow is tag-gated, pinned, checks checksums and publishes only tags", () => {
     const workflow = readFileSync(
       join(root, ".github/workflows/release.yml"),
@@ -286,6 +415,7 @@ describe("release packaging", { timeout: 60_000 }, () => {
       expect(packAt).toBeGreaterThan(checkAt);
       expect(checksumAt).toBeGreaterThan(packAt);
       expect(job).toContain("CHANGELOG.md");
+      expect(job).toContain("tools/release/notes.mts");
     }
     expect(publish).toContain("gh release create");
     expect(publish).toContain("--notes-file");

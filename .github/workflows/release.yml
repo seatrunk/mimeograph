@@ -64,25 +64,7 @@ jobs:
       - name: Extract release notes from CHANGELOG.md
         run: |
           NOTES_FILE="$RUNNER_TEMP/release-notes.md"
-          export NOTES_FILE
-          node --input-type=module -e '
-            import { readFileSync, writeFileSync } from "node:fs";
-            const version = process.env.VERSION;
-            const notesFile = process.env.NOTES_FILE;
-            const changelog = readFileSync("CHANGELOG.md", "utf8");
-            const heading = `## [${version}]`;
-            const start = changelog.indexOf(heading);
-            if (start === -1) {
-              throw new Error(`CHANGELOG.md has no section for ${version}`);
-            }
-            const rest = changelog.slice(start + heading.length);
-            const next = rest.search(/\n## \[/);
-            const body = (next === -1 ? rest : rest.slice(0, next)).trim();
-            if (body.length === 0) {
-              throw new Error(`CHANGELOG.md section for ${version} is empty`);
-            }
-            writeFileSync(notesFile, `${body}\n`);
-          '
+          node --disable-warning=ExperimentalWarning tools/release/notes.mts --version "$VERSION" --changelog CHANGELOG.md --out "$NOTES_FILE"
           echo "NOTES_FILE=$NOTES_FILE" >> "$GITHUB_ENV"
 
   publish:
@@ -139,25 +121,7 @@ jobs:
       - name: Extract release notes from CHANGELOG.md
         run: |
           NOTES_FILE="$RUNNER_TEMP/release-notes.md"
-          export NOTES_FILE
-          node --input-type=module -e '
-            import { readFileSync, writeFileSync } from "node:fs";
-            const version = process.env.VERSION;
-            const notesFile = process.env.NOTES_FILE;
-            const changelog = readFileSync("CHANGELOG.md", "utf8");
-            const heading = `## [${version}]`;
-            const start = changelog.indexOf(heading);
-            if (start === -1) {
-              throw new Error(`CHANGELOG.md has no section for ${version}`);
-            }
-            const rest = changelog.slice(start + heading.length);
-            const next = rest.search(/\n## \[/);
-            const body = (next === -1 ? rest : rest.slice(0, next)).trim();
-            if (body.length === 0) {
-              throw new Error(`CHANGELOG.md section for ${version} is empty`);
-            }
-            writeFileSync(notesFile, `${body}\n`);
-          '
+          node --disable-warning=ExperimentalWarning tools/release/notes.mts --version "$VERSION" --changelog CHANGELOG.md --out "$NOTES_FILE"
           echo "NOTES_FILE=$NOTES_FILE" >> "$GITHUB_ENV"
       - name: Publish GitHub Release
         env:

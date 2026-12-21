@@ -205,7 +205,7 @@ Every line must print `OK`. If any line fails, do not unpack or run the files.
 
 ## CI Workflows
 
-Mimeograph ships with three GitHub Actions workflows running on `ubuntu-latest` with per-ref concurrency cancellation:
+Mimeograph ships with three GitHub Actions workflows running on `ubuntu-latest`. `ci.yml` and `prova-vermelho.yml` cancel concurrent runs on the same ref, while `release.yml` serializes runs per ref (`cancel-in-progress: false`).
 
 - **[.github/workflows/ci.yml](./.github/workflows/ci.yml):** runs on pushes to `main` and pull requests with full git history (`fetch-depth: 0`) across four jobs:
   - `check`: installs Node from `.nvmrc` and `pnpm` from `packageManager`, then runs `pnpm check`.
