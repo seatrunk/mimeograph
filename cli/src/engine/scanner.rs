@@ -25,24 +25,24 @@ enum GlobPattern {
 
 pub(super) fn compile_rules(source_root: &str) -> RuleOutcome<Vec<CompiledRule>> {
     let utility_yaml = rewrite_rule_text(load_specifier_yaml(), source_root);
-    let global_rules: GlobalRules = match ast_grep_config::from_str::<
-        Vec<SerializableGlobalRule<SupportLang>>,
-    >(&utility_yaml)
-    {
-        Ok(globals) => match DeserializeEnv::<SupportLang>::parse_global_utils(globals) {
+    let global_rule: SerializableGlobalRule<SupportLang> =
+        match ast_grep_config::from_str(&utility_yaml) {
+            Ok(rule) => rule,
+            Err(error) => {
+                return RuleOutcome::Failure(ScanError::new(format!(
+                    "invalid global utility YAML: {error}"
+                )));
+            }
+        };
+    let global_rules: GlobalRules =
+        match DeserializeEnv::<SupportLang>::parse_global_utils(vec![global_rule]) {
             Ok(parsed) => parsed,
             Err(error) => {
                 return RuleOutcome::Failure(ScanError::new(format!(
                     "invalid global utility rule: {error}"
                 )));
             }
-        },
-        Err(error) => {
-            return RuleOutcome::Failure(ScanError::new(format!(
-                "invalid global utility YAML: {error}"
-            )));
-        }
-    };
+        };
 
     let mut compiled = Vec::with_capacity(embedded_rules().len());
     for spec in embedded_rules() {
