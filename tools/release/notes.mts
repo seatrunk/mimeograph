@@ -17,7 +17,7 @@ export function extractReleaseNotes(
   version: string,
 ): string {
   const heading = new RegExp(
-    `^## \\[${escapeRegExp(version)}\\](?:[^\\n]*)?\\r?\\n`,
+    `^## \\[${escapeRegExp(version)}\\](?:[^\\n]*)?(?:\\r?\\n|$)`,
     "m",
   );
   const match = heading.exec(changelog);
@@ -26,7 +26,7 @@ export function extractReleaseNotes(
   }
   const headingText = match[0] ?? "";
   const rest = changelog.slice(match.index + headingText.length);
-  const next = rest.search(/\r?\n## \[/);
+  const next = rest.search(/^## \[/m);
   const body = (next === -1 ? rest : rest.slice(0, next)).trim();
   if (body.length === 0) {
     throw new Error(`CHANGELOG.md section for ${version} is empty`);

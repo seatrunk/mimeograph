@@ -335,6 +335,23 @@ describe("release packaging", { timeout: 60_000 }, () => {
     );
   });
 
+  test("extractReleaseNotes rejects adjacent headings and EOF headings without body", () => {
+    const adjacentLf =
+      "## [0.1.0] - 2026-12-21\n## [0.2.0] - 2026-12-21\n\nBody\n";
+    expect(() => extractReleaseNotes(adjacentLf, "0.1.0")).toThrow(
+      "CHANGELOG.md section for 0.1.0 is empty",
+    );
+    const adjacentCrlf =
+      "## [0.1.0] - 2026-12-21\r\n## [0.2.0] - 2026-12-21\r\n\r\nBody\r\n";
+    expect(() => extractReleaseNotes(adjacentCrlf, "0.1.0")).toThrow(
+      "CHANGELOG.md section for 0.1.0 is empty",
+    );
+    const headingAtEof = "## [0.1.0] - 2026-12-21";
+    expect(() => extractReleaseNotes(headingAtEof, "0.1.0")).toThrow(
+      "CHANGELOG.md section for 0.1.0 is empty",
+    );
+  });
+
   test("notes CLI writes extracted notes and rejects invalid invocation", () => {
     withTempDir((dir) => {
       const changelogPath = join(dir, "CHANGELOG.md");
