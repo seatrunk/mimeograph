@@ -1146,7 +1146,8 @@ fn init_and_update_baseline_guards_parity() -> Result<(), Box<dyn Error>> {
         pair.run_parity("init existing", &["init"], ParityMode::Standard)?;
     assert_status(&second, 1, "init existing");
     assert_status(&second_rust, 1, "init existing rust");
-    let existing = "adoption/baseline.json already exists. It can only shrink: use \"pnpm adoption:update\".";
+    let existing =
+        "adoption/baseline.json already exists. It can only shrink: use \"pnpm adoption:update\".";
     assert_contains(&second.stdout, existing, "init existing");
     assert_contains(&second_rust.stdout, existing, "init existing rust");
     assert_eq!(pair.baseline_text()?, baseline);
@@ -1292,9 +1293,18 @@ fn strict_human_marks_reject_extra_and_duplicate_diagnostics() {
     let rust_stdout = "error[no-comments]: forbidden comment\n  ┌─ src/a.ts:1:1\n";
     let extra_stdout = "error[no-comments]: forbidden comment\n  ┌─ src/a.ts:1:1\nerror[no-swallowed-catch]: catch\n  ┌─ src/a.ts:5:5\n";
     let duplicate_stdout = "error[no-comments]: forbidden comment\n  ┌─ src/a.ts:1:1\nerror[no-comments]: forbidden comment\n  ┌─ src/a.ts:1:1\n";
-    assert_eq!(sorted_human_marks(node_stdout), sorted_human_marks(rust_stdout));
-    assert_ne!(sorted_human_marks(node_stdout), sorted_human_marks(extra_stdout));
-    assert_ne!(sorted_human_marks(node_stdout), sorted_human_marks(duplicate_stdout));
+    assert_eq!(
+        sorted_human_marks(node_stdout),
+        sorted_human_marks(rust_stdout)
+    );
+    assert_ne!(
+        sorted_human_marks(node_stdout),
+        sorted_human_marks(extra_stdout)
+    );
+    assert_ne!(
+        sorted_human_marks(node_stdout),
+        sorted_human_marks(duplicate_stdout)
+    );
 }
 
 #[test]
@@ -1302,7 +1312,10 @@ fn strict_summary_lines_reject_count_presence_and_duplicate_differences() {
     let node_stderr = "Error: 2 error(s) found in code.\nHelp: Scan succeeded and found error level diagnostics in the codebase.\n";
     let rust_stderr = "2 error(s) found in code.\n";
     assert_eq!(summary_lines(node_stderr), summary_lines(rust_stderr));
-    assert_ne!(summary_lines(node_stderr), summary_lines("3 error(s) found in code.\n"));
+    assert_ne!(
+        summary_lines(node_stderr),
+        summary_lines("3 error(s) found in code.\n")
+    );
     assert_ne!(summary_lines(node_stderr), summary_lines(""));
     assert_ne!(
         summary_lines(node_stderr),
