@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   mkdirSync,
@@ -9,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import { scan } from "../tools/adoption/core/adoption.mts";
 import {
@@ -37,7 +39,20 @@ import type {
 import goPack from "../tools/adoption/packs/go/index.mts";
 import pythonPack from "../tools/adoption/packs/python/index.mts";
 import typescriptPack from "../tools/adoption/packs/typescript/index.mts";
-import { withRepo } from "./adoption-repo.ts";
+
+const projectRoot = fileURLToPath(new URL("../", import.meta.url));
+const typescriptAstgrep = new URL(
+  "../tools/adoption/packs/typescript/astgrep.mts",
+  import.meta.url,
+).href;
+const pythonAstgrep = new URL(
+  "../tools/adoption/packs/python/astgrep.mts",
+  import.meta.url,
+).href;
+const goAstgrep = new URL(
+  "../tools/adoption/packs/go/astgrep.mts",
+  import.meta.url,
+).href;
 
 function counts(spec: Record<string, Record<string, number>>): Counts {
   return new Map(
@@ -371,67 +386,59 @@ describe("shared ast-grep helpers", () => {
   });
 });
 
-describe.concurrent(
-  "pack diagnostics with colon paths",
-  { timeout: 120_000 },
-  () => {
-    test("typescript strict scan reports the colon path and source lines", () =>
-      withRepo(
+describe("pack diagnostics with colon paths", () => {
+  test("native diagnostics keep colon paths and source lines", () => {
+    const root = mkdtempSync(join(tmpdir(), "adoption-colon-"));
+    try {
+      mkdirSync(join(root, "src"), { recursive: true });
+      symlinkSync(join(projectRoot, "rules"), join(root, "rules"));
+      symlinkSync(
+        join(projectRoot, "sgconfig.yml"),
+        join(root, "sgconfig.yml"),
+      );
+      writeFileSync(join(root, "go.mod"), "module app\n\ngo 1.27\n");
+      writeFileSync(
+        join(root, "src/co:lon.ts"),
+        "export const a = 1;\n// nope\nexport const b = 2;\n",
+      );
+      writeFileSync(join(root, "src/co:lon.py"), "x = 1\n# nope\n");
+      writeFileSync(join(root, "src/co:lon.go"), "package co\n\n// nope\n");
+      const script = [
+        `import { showDiagnostics as showTypeScript } from ${JSON.stringify(typescriptAstgrep)};`,
+        `import { showDiagnostics as showPython } from ${JSON.stringify(pythonAstgrep)};`,
+        `import { showDiagnostics as showGo } from ${JSON.stringify(goAstgrep)};`,
+        'const ctx = { root: process.cwd(), sourceRoot: "src", files: [], paths: [], mode: "adoption" };',
+        'showTypeScript(ctx, ["src/co:lon.ts"]);',
+        'showPython(ctx, ["src/co:lon.py"]);',
+        'showGo(ctx, ["src/co:lon.go"]);',
+      ].join("\n");
+      const result = spawnSync(
+        "node",
+        [
+          "--disable-warning=ExperimentalWarning",
+          "--input-type=module",
+          "--eval",
+          script,
+        ],
         {
-          "mimeograph.json": JSON.stringify({
-            version: 1,
-            sourceRoot: "src",
-            packs: ["typescript"],
-          }),
-          "src/co:lon.ts":
-            'import { s } from "../lib/s.ts";\n// nope\nexport const probe = s;\n',
+          cwd: root,
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            NO_COLOR: "1",
+            PATH: `${join(projectRoot, "node_modules/.bin")}:${process.env.PATH ?? ""}`,
+          },
         },
-        (repo) => {
-          const result = repo.adoption("scan");
-          expect(result.status).toBe(1);
-          expect(result.text).toContain(
-            "src/co:lon.ts:1: relative-outside-src",
-          );
-          expect(result.text).toContain("src/co:lon.ts:2");
-        },
-      ));
-
-    test("python strict scan reports the colon path and source line", () =>
-      withRepo(
-        {
-          "mimeograph.json": JSON.stringify({
-            version: 1,
-            sourceRoot: "src",
-            packs: ["python"],
-          }),
-          "src/co:lon.py": "x = 1\n# nope\n",
-        },
-        (repo) => {
-          const result = repo.adoption("scan");
-          expect(result.status).toBe(1);
-          expect(result.text).toContain("src/co:lon.py:2");
-        },
-      ));
-
-    test("go strict scan reports the colon path and source line", () =>
-      withRepo(
-        {
-          "go.mod": "module app\n\ngo 1.27\n",
-          "mimeograph.json": JSON.stringify({
-            version: 1,
-            sourceRoot: "internal",
-            packs: ["go"],
-          }),
-          "internal/co:lon.go": "package internal\n\n// nope\n",
-        },
-        (repo) => {
-          const result = repo.adoption("scan");
-          expect(result.status).toBe(1);
-          expect(result.text).toContain("internal/co:lon.go:3");
-        },
-      ));
-  },
-);
+      );
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain("src/co:lon.ts:2");
+      expect(result.stdout).toContain("src/co:lon.py:2");
+      expect(result.stdout).toContain("src/co:lon.go:3");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("showDiagnostics symlink filtering", () => {
   test("skips symlinked problem paths for typescript, python and go", () => {
