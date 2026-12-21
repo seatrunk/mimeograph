@@ -753,7 +753,10 @@ fn go_pack_skips_listed_symlinks_in_scan_and_suppressions() -> Result<(), Box<dy
     let ctx = context(root, "internal", Some(listed), None, ScanMode::Strict);
     let result = outcome_value(PackTrait::scan(&GoPack, &ctx))?;
     assert_eq!(count_for(&result, "internal/link.go", "go-no-comments"), 0);
-    assert_eq!(count_for(&result, "internal/link.go", "go-symlink-in-src"), 1);
+    assert_eq!(
+        count_for(&result, "internal/link.go", "go-symlink-in-src"),
+        1
+    );
     assert!(count_for(&result, "internal/real.go", "go-no-comments") > 0);
     assert_eq!(result.unchecked_files, vec!["internal/link.go".to_owned()]);
     assert!(
