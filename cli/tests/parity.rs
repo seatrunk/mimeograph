@@ -1187,3 +1187,64 @@ fn rust_parse_error_adoption_and_strict_parity() -> Result<(), Box<dyn Error>> {
     }
     Ok(())
 }
+
+fn check_rust_script_symlink_case(
+    label: &str,
+    files: &[(&str, &str)],
+    link_path: &str,
+    rule_id: &str,
+    expected_baseline: &str,
+) -> Result<(), Box<dyn Error>> {
+    let repo = Repo::new(files, &[(link_path, "../assets/target.txt")])?;
+    let env = cli_env(&repository_root()?);
+    let strict = repo.run_rust(&["scan"], &env)?;
+    assert_status(&strict, 1, label);
+    assert!(
+        !strict.stdout.contains("suppression is prohibited")
+            && !strict.stderr.contains("suppression is prohibited"),
+        "{label}: symlink target suppression leaked"
+    );
+    let init = repo.run_rust(&["init"], &env)?;
+    assert_status(&init, 0, label);
+    let baseline = repo
+        .baseline()?
+        .ok_or_else(|| std::io::Error::other("missing rust baseline"))?;
+    let baseline = String::from_utf8(baseline)?;
+    assert_eq!(baseline, expected_baseline, "{label}: baseline");
+    assert_contains(&baseline, rule_id, label);
+    Ok(())
+}
+
+#[test]
+fn rust_skips_script_symlink_targets_with_violations_and_suppressions() -> Result<(), Box<dyn Error>>
+{
+    check_rust_script_symlink_case(
+        "typescript",
+        &TS_SYMLINK_FILES,
+        "src/link.ts",
+        "symlink-in-src",
+        "{\n  \"version\": 1,\n  \"violations\": {\n    \"src/link.ts\": {\n      \"symlink-in-src\": 1\n    }\n  }\n}\n",
+    )?;
+    check_rust_script_symlink_case(
+        "python",
+        &PYTHON_SYMLINK_FILES,
+        "src/link.py",
+        "py-symlink-in-src",
+        "{\n  \"version\": 1,\n  \"violations\": {\n    \"src/link.py\": {\n      \"py-symlink-in-src\": 1\n    }\n  }\n}\n",
+    )?;
+    check_rust_script_symlink_case(
+        "go",
+        &GO_SYMLINK_FILES,
+        "internal/link.go",
+        "go-symlink-in-src",
+        "{\n  \"version\": 1,\n  \"violations\": {\n    \"internal/link.go\": {\n      \"go-symlink-in-src\": 1\n    }\n  }\n}\n",
+    )?;
+    check_rust_script_symlink_case(
+        "rust",
+        &RUST_SYMLINK_FILES,
+        "src/link.rs",
+        "rs-symlink-in-src",
+        "{\n  \"version\": 1,\n  \"violations\": {\n    \"src/link.rs\": {\n      \"rs-symlink-in-src\": 1\n    }\n  }\n}\n",
+    )?;
+    Ok(())
+}
