@@ -26,9 +26,8 @@ struct CommandOutput {
 
 fn run_git(cwd: &Path, args: &[&str]) -> Result<CommandOutput, CoreError> {
     let command = args.join(" ");
-    let output = match Command::new("git").args(args).current_dir(cwd).output() {
-        Ok(output) => output,
-        Err(_) => return Err(CoreError::new(format!("could not run git {command}"))),
+    let Ok(output) = Command::new("git").args(args).current_dir(cwd).output() else {
+        return Err(CoreError::new(format!("could not run git {command}")));
     };
     Ok(CommandOutput {
         status: output.status.code().unwrap_or(1),
@@ -83,7 +82,6 @@ fn top_level_inner(cwd: &Path) -> Result<String, CoreError> {
         .to_owned())
 }
 
-#[must_use]
 pub fn top_level(cwd: &Path) -> Outcome<String> {
     match top_level_inner(cwd) {
         Ok(value) => Outcome::Value(value),
@@ -105,7 +103,6 @@ fn try_top_level_inner(cwd: &Path) -> Result<Option<String>, CoreError> {
     )))
 }
 
-#[must_use]
 pub fn try_top_level(cwd: &Path) -> Outcome<Option<String>> {
     match try_top_level_inner(cwd) {
         Ok(value) => Outcome::Value(value),
@@ -122,13 +119,9 @@ fn list_paths_inner(cwd: &Path, source_root: &str) -> Result<Option<Vec<String>>
     let prefix = format!("{source_root}/");
     let mut result = Vec::new();
     for name in listed {
-        let (has_git, has_node_modules) = {
-            let parts: Vec<&str> = name.split('/').collect();
-            (
-                parts.iter().any(|part| *part == ".git"),
-                parts.iter().any(|part| *part == "node_modules"),
-            )
-        };
+        let parts: Vec<&str> = name.split('/').collect();
+        let has_git = parts.contains(&".git");
+        let has_node_modules = parts.contains(&"node_modules");
         if has_git {
             continue;
         }
@@ -151,7 +144,6 @@ fn list_paths_inner(cwd: &Path, source_root: &str) -> Result<Option<Vec<String>>
     Ok(Some(result))
 }
 
-#[must_use]
 pub fn list_paths(cwd: &Path, source_root: &str) -> Outcome<Option<Vec<String>>> {
     match list_paths_inner(cwd, source_root) {
         Ok(value) => Outcome::Value(value),
@@ -190,7 +182,6 @@ fn list_files_inner(
     Ok(Some(result))
 }
 
-#[must_use]
 pub fn list_files(
     cwd: &Path,
     source_root: &str,
@@ -253,7 +244,6 @@ fn resolve_base_inner(cwd: &Path, env: &BTreeMap<String, String>) -> Result<Stri
     Ok(merge_base.stdout.trim().to_owned())
 }
 
-#[must_use]
 pub fn resolve_base(cwd: &Path, env: &BTreeMap<String, String>) -> Outcome<String> {
     match resolve_base_inner(cwd, env) {
         Ok(value) => Outcome::Value(value),
@@ -286,7 +276,6 @@ fn changed_files_inner(cwd: &Path, base: &str) -> Result<BTreeSet<String>, CoreE
     Ok(changed)
 }
 
-#[must_use]
 pub fn changed_files(cwd: &Path, base: &str) -> Outcome<BTreeSet<String>> {
     match changed_files_inner(cwd, base) {
         Ok(value) => Outcome::Value(value),
@@ -307,7 +296,6 @@ fn read_at_inner(cwd: &Path, base: &str, path: &str) -> Result<Option<String>, C
     Ok(Some(content))
 }
 
-#[must_use]
 pub fn read_at(cwd: &Path, base: &str, path: &str) -> Outcome<Option<String>> {
     match read_at_inner(cwd, base, path) {
         Ok(value) => Outcome::Value(value),

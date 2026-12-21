@@ -355,7 +355,6 @@ fn update_inner(options: &mut CommandOptions<'_>) -> Result<i32, CoreError> {
     Ok(0)
 }
 
-#[must_use]
 pub fn scan(options: &mut CommandOptions<'_>) -> Outcome<i32> {
     match scan_inner(options) {
         Ok(status) => Outcome::Value(status),
@@ -363,7 +362,6 @@ pub fn scan(options: &mut CommandOptions<'_>) -> Outcome<i32> {
     }
 }
 
-#[must_use]
 pub fn init(options: &mut CommandOptions<'_>) -> Outcome<i32> {
     match init_inner(options) {
         Ok(status) => Outcome::Value(status),
@@ -371,7 +369,6 @@ pub fn init(options: &mut CommandOptions<'_>) -> Outcome<i32> {
     }
 }
 
-#[must_use]
 pub fn update(options: &mut CommandOptions<'_>) -> Outcome<i32> {
     match update_inner(options) {
         Ok(status) => Outcome::Value(status),

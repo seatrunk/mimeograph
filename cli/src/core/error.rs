@@ -34,7 +34,6 @@ pub enum Outcome<T> {
     Failure(CoreError),
 }
 
-#[must_use]
 pub(crate) fn resolve<T>(outcome: Outcome<T>) -> Result<T, CoreError> {
     match outcome {
         Outcome::Value(value) => Ok(value),

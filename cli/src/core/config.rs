@@ -143,13 +143,11 @@ fn read_config_inner(root: &Path, available_packs: &[&str]) -> Result<Repository
             packs: vec!["typescript".to_owned()],
         });
     }
-    let text = match fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(_) => return Err(config_error("could not be read")),
+    let Ok(text) = fs::read_to_string(&path) else {
+        return Err(config_error("could not be read"));
     };
-    let value: Value = match serde_json::from_str(&text) {
-        Ok(value) => value,
-        Err(_) => return Err(config_error("is not valid JSON")),
+    let Ok(value) = serde_json::from_str::<Value>(&text) else {
+        return Err(config_error("is not valid JSON"));
     };
     let Value::Object(data) = value else {
         return Err(config_error("must be a JSON object"));
@@ -165,7 +163,6 @@ fn read_config_inner(root: &Path, available_packs: &[&str]) -> Result<Repository
     Ok(RepositoryConfig { source_root, packs })
 }
 
-#[must_use]
 pub fn read_config(root: &Path, available_packs: &[&str]) -> Outcome<RepositoryConfig> {
     match read_config_inner(root, available_packs) {
         Ok(config) => Outcome::Value(config),

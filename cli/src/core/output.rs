@@ -1,5 +1,11 @@
 use crate::engine::ScanMatch;
 
+fn push_formatted(output: &mut String, args: std::fmt::Arguments<'_>) {
+    if std::fmt::Write::write_fmt(output, args).is_err() {
+        return;
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Severity {
     Error,
@@ -48,11 +54,11 @@ pub fn format_ast_diagnostic(diagnostic: &AstDiagnostic) -> String {
     let message = &diagnostic.message;
     let file = &diagnostic.file;
     let mut output = format!("{label}[{rule_id}]: {message}\n");
-    output.push_str(&format!("  ┌─ {file}:{line}:{col}\n"));
+    push_formatted(&mut output, format_args!("  ┌─ {file}:{line}:{col}\n"));
     if !diagnostic.text.is_empty() {
         let first_line = diagnostic.text.split('\n').next().unwrap_or("");
         output.push_str("  │\n");
-        output.push_str(&format!("{line} │ {first_line}\n"));
+        push_formatted(&mut output, format_args!("{line} │ {first_line}\n"));
         output.push_str("  │ ");
         for _ in 0..diagnostic.col {
             output.push(' ');

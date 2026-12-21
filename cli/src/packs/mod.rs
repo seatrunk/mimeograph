@@ -43,18 +43,14 @@ pub trait Pack {
     #[must_use]
     fn rule_ids(&self) -> &'static [&'static str];
 
-    #[must_use]
     fn prepare(&self, _ctx: &PackContext) -> Outcome<()> {
         Outcome::Value(())
     }
 
-    #[must_use]
     fn scan(&self, ctx: &PackContext) -> Outcome<ScanResult>;
 
-    #[must_use]
     fn check_suppressions(&self, ctx: &PackContext) -> Outcome<Vec<String>>;
 
-    #[must_use]
     fn describe_violations(
         &self,
         _ctx: &PackContext,
@@ -76,7 +72,6 @@ pub fn available_pack_ids() -> &'static [&'static str] {
     &["typescript", "python", "go", "rust"]
 }
 
-#[must_use]
 pub fn load_packs(ids: &[String]) -> Outcome<Vec<Box<dyn Pack>>> {
     let mut packs: Vec<Box<dyn Pack>> = Vec::new();
     for id in ids {
@@ -112,7 +107,6 @@ fn validate_packs_inner(packs: &[Box<dyn Pack>]) -> Result<(), CoreError> {
     Ok(())
 }
 
-#[must_use]
 pub fn validate_packs(packs: &[Box<dyn Pack>]) -> Outcome<()> {
     match validate_packs_inner(packs) {
         Ok(()) => Outcome::Value(()),
@@ -231,7 +225,6 @@ fn collect_scan_inner(
     })
 }
 
-#[must_use]
 pub fn collect_scan(ctx: &PackContext, packs: &[Box<dyn Pack>]) -> Outcome<CollectedScan> {
     match collect_scan_inner(ctx, packs) {
         Ok(collected) => Outcome::Value(collected),
@@ -252,7 +245,6 @@ fn collect_suppressions_inner(
     Ok(found)
 }
 
-#[must_use]
 pub fn collect_suppressions(ctx: &PackContext, packs: &[Box<dyn Pack>]) -> Outcome<Vec<String>> {
     match collect_suppressions_inner(ctx, packs) {
         Ok(found) => Outcome::Value(found),

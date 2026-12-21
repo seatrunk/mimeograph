@@ -17,7 +17,6 @@ pub struct Growth {
     pub base: u64,
 }
 
-#[must_use]
 pub(crate) fn compare_text(left: &str, right: &str) -> Ordering {
     left.encode_utf16().cmp(right.encode_utf16())
 }
@@ -99,7 +98,6 @@ fn parse_baseline_inner(text: &str) -> Result<Counts, CoreError> {
     Ok(counts)
 }
 
-#[must_use]
 pub fn parse_baseline(text: &str) -> Outcome<Counts> {
     match parse_baseline_inner(text) {
         Ok(counts) => Outcome::Value(counts),
@@ -123,7 +121,13 @@ fn json_quote(text: &str) -> String {
                 } else if code == 0x0c {
                     output.push_str("\\f");
                 } else if code < 0x20 {
-                    output.push_str(&format!("\\u{code:04x}"));
+                    output.push_str("\\u00");
+                    if let Some(high) = char::from_digit((code >> 4) & 0x0f, 16) {
+                        output.push(high);
+                    }
+                    if let Some(low) = char::from_digit(code & 0x0f, 16) {
+                        output.push(low);
+                    }
                 } else {
                     output.push(character);
                 }
