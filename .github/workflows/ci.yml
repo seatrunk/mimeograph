@@ -176,3 +176,34 @@ jobs:
       - run: |
           cd "$RUST_TEMPLATE_DIR"
           pnpm check
+  cli-rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - run: |
+          cd cli
+          version="$(rustc --version)"
+          if ! printf '%s\n' "$version" | grep -Eq '^rustc 1\.99\.1 '; then
+            echo "unexpected rustc version (expected 1.99.1): $version" >&2
+            exit 1
+          fi
+      - run: |
+          cd cli
+          cargo fmt --all -- --check
+      - run: |
+          cd cli
+          cargo clippy --all-targets --all-features --locked -- -D warnings
+      - run: |
+          cd cli
+          cargo test --all-targets --locked
+      - run: |
+          cd cli
+          cargo build --release --locked
+      - run: |
+          version="$(./cli/target/release/mimeograph --version)"
+          if [ "$version" != "mimeograph 0.1.0" ]; then
+            echo "unexpected version output: $version" >&2
+            exit 1
+          fi
+          ./cli/target/release/mimeograph --help >/dev/null
