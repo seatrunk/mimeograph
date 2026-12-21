@@ -93,6 +93,8 @@ rule:
         - any:
             - pattern: let _ = $RHS;
             - pattern: let (_) = $RHS;
+            - pattern: let _: $T = $RHS;
+            - pattern: let (_): $T = $RHS;
         - has:
             field: value
             matches: discard-rhs

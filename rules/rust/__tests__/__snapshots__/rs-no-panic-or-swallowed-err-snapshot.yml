@@ -200,6 +200,46 @@ snapshots:
         style: secondary
         start: 17
         end: 29
+  "fn f() { let (_): Result<(), E> = fallible(); }":
+    labels:
+      - source: "let (_): Result<(), E> = fallible();"
+        style: primary
+        start: 9
+        end: 45
+      - source: "fallible()"
+        style: secondary
+        start: 34
+        end: 44
+  "fn f() { let _: Result<(), E> = fallible(); }":
+    labels:
+      - source: "let _: Result<(), E> = fallible();"
+        style: primary
+        start: 9
+        end: 43
+      - source: "fallible()"
+        style: secondary
+        start: 32
+        end: 42
+  'fn f() { let _: String = format!("x"); }':
+    labels:
+      - source: 'let _: String = format!("x");'
+        style: primary
+        start: 9
+        end: 38
+      - source: 'format!("x")'
+        style: secondary
+        start: 25
+        end: 37
+  "fn f() { let _: u32 = fetch().await; }":
+    labels:
+      - source: "let _: u32 = fetch().await;"
+        style: primary
+        start: 9
+        end: 36
+      - source: "fetch().await"
+        style: secondary
+        start: 22
+        end: 35
   "fn f() { let f = Option::<u32>::unwrap; }":
     labels:
       - source: "unwrap"

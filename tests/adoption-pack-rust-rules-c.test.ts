@@ -34,6 +34,8 @@ const cargoToml = [
 ].join("\n");
 
 const boundaryRule = "rs-feature-boundaries";
+const panicRule = "rs-no-panic-or-swallowed-err";
+const shadowRule = "rs-no-shadow-prelude";
 const parseRule = "rs-parse-error";
 const symlinkRule = "rs-symlink-in-src";
 
@@ -750,6 +752,26 @@ describe.concurrent(
       );
     });
 
+    test("accepts multiline basic string line continuations with LF, CRLF and trailing spaces or tabs", () => {
+      const manifests = [
+        '[package]\nname = "app"\ndescription = """line one\\\nline two"""\n',
+        '[package]\nname = "app"\ndescription = """line one\\\r\nline two"""\n',
+        '[package]\nname = "app"\ndescription = """line one\\  \t\nline two"""\n',
+        '[package]\nname = "app"\ndescription = """line one\\ \t\r\n  \n\t line two"""\n',
+        '[package]\nname = "app"\ndescription = """line one\\\n\n\n   line two"""\n',
+      ];
+      withTree({}, {}, (dir) => {
+        for (const manifest of manifests) {
+          writeFiles(dir, { "Cargo.toml": manifest });
+          for (const mode of ["strict", "adoption"] as const) {
+            const ctx = context(dir, mode);
+            expect(scanContext(ctx).counts.size).toBe(0);
+            expect(suppressionsContext(ctx)).toEqual([]);
+          }
+        }
+      });
+    });
+
     test("recognizes inline package and lib tables in Cargo.toml", () => {
       withTree(
         {
@@ -1261,18 +1283,21 @@ describe("rust feature boundaries", { timeout: 120_000 }, () => {
       withBoundaryChanges(
         layout,
         {
-          "Cargo.toml": '[package]\nname = "app"\n[lib]\nname = "aliaslib"\n',
+          "Cargo.toml":
+            '[package]\nname = "app"\n[lib]\nname = """alias\\\r\n    lib"""\n',
           "src/features/case_aliaslib/mod.rs":
             "use aliaslib::features::example_b::core::format_greeting;\n",
         },
         (dir) => {
-          const result = scanRepo(dir);
-          expect(
-            result.counts
-              .get("src/features/case_aliaslib/mod.rs")
-              ?.get(boundaryRule),
-          ).toBe(1);
-          expect(result.counts.size).toBe(1);
+          for (const mode of ["strict", "adoption"] as const) {
+            const result = scanRepo(dir, mode);
+            expect(
+              result.counts
+                .get("src/features/case_aliaslib/mod.rs")
+                ?.get(boundaryRule),
+            ).toBe(1);
+            expect(result.counts.size).toBe(1);
+          }
         },
       );
     },
@@ -1480,5 +1505,162 @@ describe.concurrent(
           });
         },
       ));
+  },
+);
+
+describe.concurrent(
+  "rust panic and shadow rule guards",
+  { timeout: 120_000 },
+  () => {
+    test("rejects typed discards and keeps qualified paths and comma-separated lists precise", () => {
+      const files: Record<string, string> = {
+        "Cargo.toml": cargoToml,
+        "src/typed_call.rs": [
+          "fn fallible() -> Result<(), ()> {",
+          "    Ok(())",
+          "}",
+          "",
+          "pub fn f() {",
+          "    let _: Result<(), ()> = fallible();",
+          "}",
+          "",
+        ].join("\n"),
+        "src/typed_macro.rs": [
+          "pub fn f() {",
+          '    let _: String = format!("x");',
+          "}",
+          "",
+        ].join("\n"),
+        "src/typed_await.rs": [
+          "async fn fetch() -> u32 {",
+          "    1",
+          "}",
+          "",
+          "pub async fn f() {",
+          "    let _: u32 = fetch().await;",
+          "}",
+          "",
+        ].join("\n"),
+        "src/typed_tuple.rs": [
+          "fn fallible() -> Result<(), ()> {",
+          "    Ok(())",
+          "}",
+          "",
+          "pub fn f() {",
+          "    let (_): Result<(), ()> = fallible();",
+          "}",
+          "",
+        ].join("\n"),
+        "src/typed_valid.rs": [
+          "fn fallible() -> Result<(), ()> {",
+          "    Ok(())",
+          "}",
+          "",
+          "pub fn f() -> Result<(), ()> {",
+          "    let value = 1;",
+          "    let _: u32 = value;",
+          "    let (_): u32 = value;",
+          "    let _: Result<(), ()> = fallible()?;",
+          "    Ok(())",
+          "}",
+          "",
+        ].join("\n"),
+        "src/qualified_panic.rs": [
+          "pub fn f() {",
+          '    core::panic!("boom");',
+          "}",
+          "",
+        ].join("\n"),
+        "src/qualified_unwrap.rs": [
+          "pub fn f(r: Result<u8, ()>) -> u8 {",
+          "    Result::unwrap(r)",
+          "}",
+          "",
+        ].join("\n"),
+        "src/qualified_valid.rs": [
+          "mod panic {",
+          "    pub fn set_hook() {}",
+          "}",
+          "",
+          "pub fn f() {",
+          "    panic::set_hook();",
+          "    panic::something!(1);",
+          "}",
+          "",
+        ].join("\n"),
+        "src/import_qualified.rs": "use other::Result;\n",
+        "src/import_none.rs": "use other::{Bar as None};\n",
+        "src/import_valid.rs": [
+          "use std::result::Result::Ok as MyOk;",
+          "use other::{Bar as MyBar};",
+          "",
+        ].join("\n"),
+        "src/generic_list.rs": [
+          "pub fn g<A, Result>(x: A) -> A {",
+          "    x",
+          "}",
+          "",
+        ].join("\n"),
+        "src/tuple_list.rs": [
+          "fn pair() -> (u8, u8) {",
+          "    (1, 2)",
+          "}",
+          "",
+          "pub fn h() {",
+          "    let (a, Result) = pair();",
+          "}",
+          "",
+        ].join("\n"),
+        "src/list_valid.rs": [
+          "macro_rules! lists {",
+          "    () => {",
+          "        call::<u8, Result, u8>();",
+          "        trait Foo: Bar<A, Result, B> {}",
+          "        type Pair = (u8, Option, u8);",
+          "    };",
+          "}",
+          "",
+          "type Tuple = (u8, Option, u8);",
+          "pub fn f(r: Result<u8, ()>) -> (Option<u8>, Result<u8, ()>) {",
+          "    let _ = lists!();",
+          "    let Ok(v) = r else {",
+          "        return (None, Ok(()));",
+          "    };",
+          "    (Some(v), Ok(()))",
+          "}",
+          "",
+        ].join("\n"),
+      };
+      const expected: Record<string, Record<string, number>> = {
+        "src/typed_call.rs": { [panicRule]: 1 },
+        "src/typed_macro.rs": { [panicRule]: 1 },
+        "src/typed_await.rs": { [panicRule]: 1 },
+        "src/typed_tuple.rs": { [panicRule]: 1 },
+        "src/qualified_panic.rs": { [panicRule]: 1 },
+        "src/qualified_unwrap.rs": { [panicRule]: 1 },
+        "src/import_qualified.rs": { [shadowRule]: 1 },
+        "src/import_none.rs": { [shadowRule]: 1 },
+        "src/generic_list.rs": { [shadowRule]: 1 },
+        "src/tuple_list.rs": { [shadowRule]: 1 },
+      };
+      withTree(files, {}, (dir) => {
+        const result = scanRepo(dir);
+        expect(result.counts.size).toBe(Object.keys(expected).length);
+        for (const [file, rules] of Object.entries(expected)) {
+          for (const [rule, count] of Object.entries(rules)) {
+            expect(result.counts.get(file)?.get(rule)).toBe(count);
+          }
+        }
+        for (const file of [
+          "src/typed_valid.rs",
+          "src/qualified_valid.rs",
+          "src/import_valid.rs",
+          "src/list_valid.rs",
+        ]) {
+          expect(result.counts.has(file)).toBe(false);
+        }
+        expect(result.diagnostics).toHaveLength(Object.keys(expected).length);
+      });
+    });
   },
 );
