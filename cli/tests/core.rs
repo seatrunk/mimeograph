@@ -482,7 +482,7 @@ fn config_rejects_invalid_source_root_values() -> Result<(), Box<dyn Error>> {
         (json!("src/./a"), "must not contain empty"),
         (json!("missing"), "does not exist"),
         (json!("file.txt"), "must be a directory"),
-        (json!("link"), "must be a symbolic link"),
+        (json!("link"), "must not be a symbolic link"),
     ];
     for (value, expected) in cases {
         let text = json!({
@@ -623,7 +623,10 @@ fn baseline_shrink_growth_and_counts_helpers() {
         ("a.ts", &[("no-comments", 9), ("no-swallowed-catch", 4)]),
         ("new.ts", &[("no-comments", 1)]),
     ]);
-    assert_eq!(shrink(&previous, &raised), previous);
+    assert_eq!(
+        shrink(&previous, &raised),
+        counts_from(&[("a.ts", &[("no-comments", 3), ("no-swallowed-catch", 1)])])
+    );
     let base = counts_from(&[("a.ts", &[("no-comments", 2)])]);
     let head = counts_from(&[
         ("a.ts", &[("no-comments", 3), ("no-swallowed-catch", 1)]),
