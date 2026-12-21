@@ -665,6 +665,7 @@ fn key_lines(text: &str) -> Vec<String> {
             lines.push(line.to_owned());
         }
     }
+    lines.sort();
     lines
 }
 
