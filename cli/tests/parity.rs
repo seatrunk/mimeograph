@@ -659,7 +659,6 @@ fn key_lines(text: &str) -> Vec<String> {
             || line.starts_with("GROWTH ")
             || line.starts_with("error[")
             || line.starts_with("warning[")
-            || line.ends_with("error(s) found in code.")
             || line.contains("suppression is prohibited")
             || is_record_line(line)
         {
