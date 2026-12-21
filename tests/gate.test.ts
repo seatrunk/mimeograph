@@ -1499,10 +1499,7 @@ describe.concurrent("gate", () => {
       "satisfies",
       'export const m = await import("/tmp/x.ts" satisfies string);\n',
     ],
-    [
-      "non-null assertion",
-      'export const m = await import("/tmp/x.ts"!);\n',
-    ],
+    ["non-null assertion", 'export const m = await import("/tmp/x.ts"!);\n'],
   ];
   for (const [name, source] of literalSpecifierDiagnostics) {
     test(
