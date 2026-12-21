@@ -205,6 +205,12 @@ function extractDisableEntries(config: string): string[] {
   return [];
 }
 
+function readTemplateDisableEntries(): string[] {
+  return extractDisableEntries(
+    readFileSync(join(root, "templates/go/.golangci.yml"), "utf8"),
+  );
+}
+
 const violations: Record<string, { path: string; content: string }> = {
   "go-feature-boundaries": {
     path: "internal/features/exampleb/probe.go",
@@ -388,28 +394,32 @@ describe.concurrent("go template adoption ratchet", { timeout: 60_000 }, () => {
   });
 
   test("golangci disable parser unquotes scalars and strips inline comments", () => {
-    const config =
-      "  disable:\n    - \"exhaustruct\"\n    - 'exhaustruct'\n    - \"exhaustruct\" # note\n    - \"exhaustruct#v5\" # note\n  settings:\n";
-    expect(extractDisableEntries(config)).toEqual([
-      "exhaustruct",
+    const doubleQuoted =
+      '  disable:\n    - "exhaustruct"\n    - "exhaustruct" # note\n    - "exhaustruct#v5" # note\n  settings:\n';
+    expect(extractDisableEntries(doubleQuoted)).toEqual([
       "exhaustruct",
       "exhaustruct",
       "exhaustruct#v5",
     ]);
+    const singleQuoted = "  disable:\n    - 'exhaustruct'\n  settings:\n";
+    expect(extractDisableEntries(singleQuoted)).toEqual(["exhaustruct"]);
+    expect(readTemplateDisableEntries()).not.toContain("exhaustruct");
   });
 
   test("golangci disable parser accepts sequence aligned with the key", () => {
     const config = "  disable:\n  - exhaustruct\n  settings:\n";
     expect(extractDisableEntries(config)).toEqual(["exhaustruct"]);
+    expect(readTemplateDisableEntries()).not.toContain("exhaustruct");
   });
 
   test("golangci disable parser skips blank and comment lines", () => {
     const config =
-      "  disable:\n    - depguard\n\n    # comment\n    - \"exhaustruct_v5\" # note\n  settings:\n";
+      '  disable:\n    - depguard\n\n    # comment\n    - "exhaustruct_v5" # note\n  settings:\n';
     expect(extractDisableEntries(config)).toEqual([
       "depguard",
       "exhaustruct_v5",
     ]);
+    expect(readTemplateDisableEntries()).not.toContain("exhaustruct");
   });
 
   test("golangci disable parser accepts inline sequences", () => {
@@ -418,5 +428,6 @@ describe.concurrent("go template adoption ratchet", { timeout: 60_000 }, () => {
       "exhaustruct_v5",
       "exhaustruct",
     ]);
+    expect(readTemplateDisableEntries()).not.toContain("exhaustruct");
   });
 });
