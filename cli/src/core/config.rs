@@ -39,10 +39,14 @@ fn validate_source_root(
         return Err(config_error("\"sourceRoot\" is required"));
     };
     let Some(text) = value.as_str() else {
-        return Err(config_error("\"sourceRoot\" must be a single relative POSIX directory"));
+        return Err(config_error(
+            "\"sourceRoot\" must be a single relative POSIX directory",
+        ));
     };
     if text.is_empty() {
-        return Err(config_error("\"sourceRoot\" must be a single relative POSIX directory"));
+        return Err(config_error(
+            "\"sourceRoot\" must be a single relative POSIX directory",
+        ));
     }
     if text.starts_with('/')
         || text.ends_with('/')
@@ -80,7 +84,9 @@ fn validate_source_root(
             )));
         }
         if !info.is_dir() {
-            return Err(config_error(format!("\"sourceRoot\" \"{text}\" must be a directory")));
+            return Err(config_error(format!(
+                "\"sourceRoot\" \"{text}\" must be a directory"
+            )));
         }
     }
     Ok(text.to_owned())
@@ -94,22 +100,32 @@ fn validate_packs(
         return Err(config_error("\"packs\" is required"));
     };
     let Some(entries) = value.as_array() else {
-        return Err(config_error("\"packs\" must be a non-empty list of pack ids"));
+        return Err(config_error(
+            "\"packs\" must be a non-empty list of pack ids",
+        ));
     };
     if entries.is_empty() {
-        return Err(config_error("\"packs\" must be a non-empty list of pack ids"));
+        return Err(config_error(
+            "\"packs\" must be a non-empty list of pack ids",
+        ));
     }
     let mut seen: HashSet<String> = HashSet::new();
     let mut packs = Vec::new();
     for entry in entries {
         let Some(id) = entry.as_str() else {
-            return Err(config_error("\"packs\" must contain only non-empty pack ids"));
+            return Err(config_error(
+                "\"packs\" must contain only non-empty pack ids",
+            ));
         };
         if id.is_empty() {
-            return Err(config_error("\"packs\" must contain only non-empty pack ids"));
+            return Err(config_error(
+                "\"packs\" must contain only non-empty pack ids",
+            ));
         }
         if !available_packs.contains(&id) {
-            return Err(config_error(format!("\"packs\" contains unknown pack id \"{id}\"")));
+            return Err(config_error(format!(
+                "\"packs\" contains unknown pack id \"{id}\""
+            )));
         }
         if !seen.insert(id.to_owned()) {
             return Err(config_error(format!("\"packs\" repeats pack id \"{id}\"")));
@@ -146,10 +162,7 @@ fn read_config_inner(root: &Path, available_packs: &[&str]) -> Result<Repository
     validate_version(&data)?;
     let source_root = validate_source_root(root, &data)?;
     let packs = validate_packs(&data, available_packs)?;
-    Ok(RepositoryConfig {
-        source_root,
-        packs,
-    })
+    Ok(RepositoryConfig { source_root, packs })
 }
 
 #[must_use]

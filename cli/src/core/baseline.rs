@@ -64,10 +64,14 @@ fn parse_baseline_inner(text: &str) -> Result<Counts, CoreError> {
         )));
     }
     if data.get("version").and_then(Value::as_u64) != Some(1) {
-        return Err(CoreError::new(format!("{FILE_PATH}: unsupported version, expected 1")));
+        return Err(CoreError::new(format!(
+            "{FILE_PATH}: unsupported version, expected 1"
+        )));
     }
     let Some(Value::Object(violations)) = data.get("violations") else {
-        return Err(CoreError::new(format!("{FILE_PATH}: \"violations\" must be an object")));
+        return Err(CoreError::new(format!(
+            "{FILE_PATH}: \"violations\" must be an object"
+        )));
     };
     let mut counts = Counts::new();
     for (file, rules_value) in violations {

@@ -78,7 +78,9 @@ pub fn unique_paths(paths: &[String]) -> Vec<String> {
 }
 
 fn top_level_inner(cwd: &Path) -> Result<String, CoreError> {
-    Ok(git_ok(cwd, &["rev-parse", "--show-toplevel"])?.trim().to_owned())
+    Ok(git_ok(cwd, &["rev-parse", "--show-toplevel"])?
+        .trim()
+        .to_owned())
 }
 
 #[must_use]
@@ -98,7 +100,9 @@ fn try_top_level_inner(cwd: &Path) -> Result<Option<String>, CoreError> {
         return Ok(None);
     }
     let stderr = result.stderr.trim();
-    Err(CoreError::new(format!("git rev-parse --show-toplevel failed: {stderr}")))
+    Err(CoreError::new(format!(
+        "git rev-parse --show-toplevel failed: {stderr}"
+    )))
 }
 
 #[must_use]
@@ -219,7 +223,9 @@ fn resolve_base_inner(cwd: &Path, env: &BTreeMap<String, String>) -> Result<Stri
     } else if !pull_request_base.is_empty() {
         let remote_ref = format!("origin/{pull_request_base}");
         let Some(value) = resolve_commit(cwd, &remote_ref)? else {
-            return Err(CoreError::new(format!("{remote_ref} is not available. {BASE_HINT}")));
+            return Err(CoreError::new(format!(
+                "{remote_ref} is not available. {BASE_HINT}"
+            )));
         };
         value
     } else {
@@ -260,13 +266,7 @@ fn diff_files(cwd: &Path, base: &str, cached: bool) -> Result<Vec<String>, CoreE
     if cached {
         args.push("--cached");
     }
-    args.extend([
-        "--name-only",
-        "--no-renames",
-        "--diff-filter=d",
-        "-z",
-        base,
-    ]);
+    args.extend(["--name-only", "--no-renames", "--diff-filter=d", "-z", base]);
     let output = git_ok(cwd, &args)?;
     Ok(names(&output))
 }

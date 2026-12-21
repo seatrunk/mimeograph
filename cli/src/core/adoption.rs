@@ -4,13 +4,15 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use super::baseline::{
-    FILE_PATH, Counts, Growth, growth, parse_baseline, serialize_baseline, shrink, total,
+    Counts, FILE_PATH, Growth, growth, parse_baseline, serialize_baseline, shrink, total,
 };
 use super::error::{CoreError, Outcome, resolve};
 use super::evaluate::{Problem, evaluate};
 use super::git;
 use super::output::{AstDiagnostic, Severity, format_ast_diagnostic};
-use crate::packs::{Pack, PackContext, ScanMode, collect_scan, collect_suppressions, validate_packs};
+use crate::packs::{
+    Pack, PackContext, ScanMode, collect_scan, collect_suppressions, validate_packs,
+};
 
 pub const SUPPRESSION_ADVICE: &str =
     "remove the ast-grep-ignore comment and fix the rule violation.";
@@ -41,7 +43,9 @@ fn require_root(cwd: &Path) -> Result<PathBuf, CoreError> {
     let top = resolve(git::top_level(&root))?;
     let top_real = fs::canonicalize(&top).map_err(|error| CoreError::new(error.to_string()))?;
     if top_real != root {
-        return Err(CoreError::new("run this from the root of the git repository"));
+        return Err(CoreError::new(
+            "run this from the root of the git repository",
+        ));
     }
     Ok(root)
 }
@@ -79,7 +83,10 @@ fn report_suppressions(
         .as_deref()
         .unwrap_or(FALLBACK_ADVICE);
     for file in files {
-        write_line(stderr, &format!("{file}: suppression is prohibited: {advice}"))?;
+        write_line(
+            stderr,
+            &format!("{file}: suppression is prohibited: {advice}"),
+        )?;
     }
     Ok(())
 }
@@ -151,7 +158,10 @@ fn print_problem_diagnostics(
         return Ok(());
     }
     for diagnostic in diagnostics {
-        if files.iter().any(|file| diagnostic_mentions_file(diagnostic, file)) {
+        if files
+            .iter()
+            .any(|file| diagnostic_mentions_file(diagnostic, file))
+        {
             write_line(stderr, diagnostic)?;
         }
     }
@@ -209,7 +219,9 @@ fn scan_inner(options: &mut CommandOptions<'_>) -> Result<i32, CoreError> {
             let top_real =
                 fs::canonicalize(&top).map_err(|error| CoreError::new(error.to_string()))?;
             if top_real != cwd && top_real.join(FILE_PATH).exists() {
-                return Err(CoreError::new("run this from the root of the git repository"));
+                return Err(CoreError::new(
+                    "run this from the root of the git repository",
+                ));
             }
         }
         return scan_strict(&cwd, options);

@@ -104,7 +104,9 @@ impl Repo {
             .output()?;
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
-            return Err(Box::new(std::io::Error::other(format!("git failed: {stderr}"))));
+            return Err(Box::new(std::io::Error::other(format!(
+                "git failed: {stderr}"
+            ))));
         }
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     }
@@ -269,7 +271,11 @@ fn run_core_command(
         }
     };
     let status = value_or_error(outcome)?;
-    Ok((status, String::from_utf8(stdout_bytes)?, String::from_utf8(stderr_bytes)?))
+    Ok((
+        status,
+        String::from_utf8(stdout_bytes)?,
+        String::from_utf8(stderr_bytes)?,
+    ))
 }
 
 fn command_error_message(
@@ -335,7 +341,10 @@ fn cli_config_errors_use_adoption_prefix() -> Result<(), Box<dyn Error>> {
         let (status, stdout, stderr) = output_parts(&output)?;
         assert_eq!(status, 2);
         assert_eq!(stdout, "");
-        assert_eq!(stderr, "adoption: mimeograph.json: unsupported \"version\", expected 1\n");
+        assert_eq!(
+            stderr,
+            "adoption: mimeograph.json: unsupported \"version\", expected 1\n"
+        );
     }
     Ok(())
 }
@@ -355,7 +364,10 @@ fn cli_scan_init_and_update_with_stub_packs() -> Result<(), Box<dyn Error>> {
     let output = run_binary(repo.path(), &["init"])?;
     let (status, stdout, stderr) = output_parts(&output)?;
     assert_eq!(status, 0);
-    assert_eq!(stdout, "wrote adoption/baseline.json: 0 violation(s) in 0 file(s)\n");
+    assert_eq!(
+        stdout,
+        "wrote adoption/baseline.json: 0 violation(s) in 0 file(s)\n"
+    );
     assert_eq!(stderr, "");
     assert_eq!(
         repo.read("adoption/baseline.json")?,
@@ -380,7 +392,10 @@ fn cli_scan_init_and_update_with_stub_packs() -> Result<(), Box<dyn Error>> {
     let output = run_binary(repo.path(), &["update"])?;
     let (status, stdout, stderr) = output_parts(&output)?;
     assert_eq!(status, 0);
-    assert_eq!(stdout, "adoption/baseline.json: 0 -> 0 violation(s), 0 -> 0 file(s)\n");
+    assert_eq!(
+        stdout,
+        "adoption/baseline.json: 0 -> 0 violation(s), 0 -> 0 file(s)\n"
+    );
     assert_eq!(stderr, "");
     Ok(())
 }
@@ -430,8 +445,14 @@ fn config_rejects_invalid_json_shape_and_keys() -> Result<(), Box<dyn Error>> {
             r#"{"version":2,"sourceRoot":"src","packs":["typescript"]}"#,
             "unsupported \"version\", expected 1",
         ),
-        (r#"{"sourceRoot":"src","packs":["typescript"]}"#, "\"version\" is required"),
-        (r#"{"version":1,"packs":["typescript"]}"#, "\"sourceRoot\" is required"),
+        (
+            r#"{"sourceRoot":"src","packs":["typescript"]}"#,
+            "\"version\" is required",
+        ),
+        (
+            r#"{"version":1,"packs":["typescript"]}"#,
+            "\"sourceRoot\" is required",
+        ),
     ];
     for (text, expected) in cases {
         fs::write(dir.path().join("mimeograph.json"), text)?;
@@ -483,11 +504,26 @@ fn config_rejects_invalid_packs_values() -> Result<(), Box<dyn Error>> {
     let dir = tempfile::tempdir()?;
     fs::create_dir_all(dir.path().join("src"))?;
     let cases = [
-        (json!({"version": 1, "sourceRoot": "src"}), "\"packs\" is required"),
-        (json!({"version": 1, "sourceRoot": "src", "packs": []}), "non-empty list"),
-        (json!({"version": 1, "sourceRoot": "src", "packs": "typescript"}), "non-empty list"),
-        (json!({"version": 1, "sourceRoot": "src", "packs": [1]}), "only non-empty pack ids"),
-        (json!({"version": 1, "sourceRoot": "src", "packs": [""]}), "only non-empty pack ids"),
+        (
+            json!({"version": 1, "sourceRoot": "src"}),
+            "\"packs\" is required",
+        ),
+        (
+            json!({"version": 1, "sourceRoot": "src", "packs": []}),
+            "non-empty list",
+        ),
+        (
+            json!({"version": 1, "sourceRoot": "src", "packs": "typescript"}),
+            "non-empty list",
+        ),
+        (
+            json!({"version": 1, "sourceRoot": "src", "packs": [1]}),
+            "only non-empty pack ids",
+        ),
+        (
+            json!({"version": 1, "sourceRoot": "src", "packs": [""]}),
+            "only non-empty pack ids",
+        ),
         (
             json!({"version": 1, "sourceRoot": "src", "packs": ["unknown-pack"]}),
             "unknown pack id \"unknown-pack\"",
@@ -561,7 +597,9 @@ fn baseline_rejects_invalid_documents() -> Result<(), Box<dyn Error>> {
         let message = failure_message(parse_baseline(text))?;
         assert!(message.contains("adoption/baseline.json"), "{message}");
     }
-    let empty = value_or_error(parse_baseline("{\n  \"version\": 1,\n  \"violations\": {}\n}\n"))?;
+    let empty = value_or_error(parse_baseline(
+        "{\n  \"version\": 1,\n  \"violations\": {}\n}\n",
+    ))?;
     assert!(empty.is_empty());
     Ok(())
 }
@@ -663,10 +701,18 @@ fn git_handles_non_repository_and_top_level() -> Result<(), Box<dyn Error>> {
     let top_error = failure_message(git::top_level(plain.path()))?;
     assert!(top_error.contains("git rev-parse --show-toplevel failed"));
     assert_eq!(value_or_error(git::list_paths(plain.path(), "src"))?, None);
-    assert_eq!(value_or_error(git::list_files(plain.path(), "src", None))?, None);
+    assert_eq!(
+        value_or_error(git::list_files(plain.path(), "src", None))?,
+        None
+    );
     let repo = Repo::new(&[("src/a.fake", "a\n")])?;
     let top = value_or_error(git::top_level(repo.path()))?;
-    assert_eq!(top, fs::canonicalize(repo.path())?.to_string_lossy().into_owned());
+    assert_eq!(
+        top,
+        fs::canonicalize(repo.path())?
+            .to_string_lossy()
+            .into_owned()
+    );
     assert_eq!(value_or_error(git::try_top_level(repo.path()))?, Some(top));
     Ok(())
 }
@@ -691,7 +737,11 @@ fn git_lists_paths_and_files_with_filters() -> Result<(), Box<dyn Error>> {
     assert!(paths.contains(&"lib/s.fake".to_owned()));
     assert!(!paths.contains(&"node_modules/pkg/x.fake".to_owned()));
     assert!(!paths.contains(&"src/real/node_modules/y.fake".to_owned()));
-    let listed = ["src/a.fake".to_owned(), "src".to_owned(), "missing.fake".to_owned()];
+    let listed = [
+        "src/a.fake".to_owned(),
+        "src".to_owned(),
+        "missing.fake".to_owned(),
+    ];
     let files = value_or_error(git::list_files(repo.path(), "src", Some(listed.as_slice())))?
         .ok_or_else(|| std::io::Error::other("expected git files"))?;
     assert_eq!(files.len(), 1);
@@ -717,10 +767,16 @@ fn git_resolves_base_variants_and_errors() -> Result<(), Box<dyn Error>> {
     let repo = Repo::new(&[("src/a.fake", "a\n")])?;
     let head = repo.git(&["rev-parse", "HEAD"])?.trim().to_owned();
     let empty = BTreeMap::new();
-    assert_eq!(value_or_error(git::resolve_base(repo.path(), &empty))?, head);
+    assert_eq!(
+        value_or_error(git::resolve_base(repo.path(), &empty))?,
+        head
+    );
     let mut explicit = BTreeMap::new();
     explicit.insert("ADOPTION_BASE".to_owned(), "main".to_owned());
-    assert_eq!(value_or_error(git::resolve_base(repo.path(), &explicit))?, head);
+    assert_eq!(
+        value_or_error(git::resolve_base(repo.path(), &explicit))?,
+        head
+    );
     let mut bad = BTreeMap::new();
     bad.insert("ADOPTION_BASE".to_owned(), "nope".to_owned());
     let message = failure_message(git::resolve_base(repo.path(), &bad))?;
@@ -735,7 +791,10 @@ fn git_resolves_base_variants_and_errors() -> Result<(), Box<dyn Error>> {
     repo.git(&["fetch", "-q", "origin"])?;
     assert_eq!(value_or_error(git::resolve_base(repo.path(), &pr))?, head);
     let fresh = Repo::empty_branch("main")?;
-    assert_eq!(value_or_error(git::resolve_base(fresh.path(), &empty))?, git::EMPTY_TREE);
+    assert_eq!(
+        value_or_error(git::resolve_base(fresh.path(), &empty))?,
+        git::EMPTY_TREE
+    );
     let trunk = Repo::new_on(&[("src/a.fake", "a\n")], "trunk")?;
     let message = failure_message(git::resolve_base(trunk.path(), &empty))?;
     assert!(
@@ -768,8 +827,14 @@ fn git_changed_files_and_read_at() -> Result<(), Box<dyn Error>> {
         value_or_error(git::read_at(repo.path(), &head, "src/base.txt"))?,
         Some("base\n".to_owned())
     );
-    assert_eq!(value_or_error(git::read_at(repo.path(), &head, "missing.txt"))?, None);
-    assert_eq!(value_or_error(git::read_at(repo.path(), git::EMPTY_TREE, "src/base.txt"))?, None);
+    assert_eq!(
+        value_or_error(git::read_at(repo.path(), &head, "missing.txt"))?,
+        None
+    );
+    assert_eq!(
+        value_or_error(git::read_at(repo.path(), git::EMPTY_TREE, "src/base.txt"))?,
+        None
+    );
     repo.write_file("src/base.txt", "worktree\n")?;
     assert_eq!(
         value_or_error(git::read_at(repo.path(), &head, "src/base.txt"))?,
@@ -861,23 +926,16 @@ fn core_validates_pack_contract_results() -> Result<(), Box<dyn Error>> {
     let mut bad_rule = base_fake_pack(counts_from(&[("src/a.fake", &[("unknown", 1)])]));
     bad_rule.failure_stage = None;
     let packs: [Box<dyn Pack>; 1] = [Box::new(bad_rule)];
-    let message = command_error_message(run_core_command(
-        "scan",
-        dir.path(),
-        &env,
-        &config,
-        &packs,
-    ))?;
-    assert_eq!(message, "pack \"fake\" returned rule id \"unknown\" not in ruleIds()");
+    let message =
+        command_error_message(run_core_command("scan", dir.path(), &env, &config, &packs))?;
+    assert_eq!(
+        message,
+        "pack \"fake\" returned rule id \"unknown\" not in ruleIds()"
+    );
     let bad_extension = base_fake_pack(counts_from(&[("src/a.py", &[("fake-alpha", 1)])]));
     let packs: [Box<dyn Pack>; 1] = [Box::new(bad_extension)];
-    let message = command_error_message(run_core_command(
-        "scan",
-        dir.path(),
-        &env,
-        &config,
-        &packs,
-    ))?;
+    let message =
+        command_error_message(run_core_command("scan", dir.path(), &env, &config, &packs))?;
     assert_eq!(
         message,
         "pack \"fake\" returned file \"src/a.py\" with extension .py not in extensions"
@@ -889,13 +947,8 @@ fn core_validates_pack_contract_results() -> Result<(), Box<dyn Error>> {
     beta.id = "beta";
     beta.rules = &["shared-rule"];
     let packs: [Box<dyn Pack>; 2] = [Box::new(alpha), Box::new(beta)];
-    let message = command_error_message(run_core_command(
-        "scan",
-        dir.path(),
-        &env,
-        &config,
-        &packs,
-    ))?;
+    let message =
+        command_error_message(run_core_command("scan", dir.path(), &env, &config, &packs))?;
     assert_eq!(
         message,
         "pack \"beta\" declares rule id \"shared-rule\" already declared by pack \"alpha\""
@@ -903,13 +956,8 @@ fn core_validates_pack_contract_results() -> Result<(), Box<dyn Error>> {
     let mut suppressed = base_fake_pack(Counts::new());
     suppressed.suppressions = vec!["src/a.py".to_owned()];
     let packs: [Box<dyn Pack>; 1] = [Box::new(suppressed)];
-    let message = command_error_message(run_core_command(
-        "scan",
-        dir.path(),
-        &env,
-        &config,
-        &packs,
-    ))?;
+    let message =
+        command_error_message(run_core_command("scan", dir.path(), &env, &config, &packs))?;
     assert_eq!(
         message,
         "pack \"fake\" returned suppression file \"src/a.py\" with extension .py not in extensions"
@@ -929,7 +977,10 @@ fn core_init_update_and_suppression_refusals() -> Result<(), Box<dyn Error>> {
     let packs: [Box<dyn Pack>; 1] = [Box::new(base_fake_pack(counts))];
     let (status, stdout, stderr) = run_core_command("init", repo.path(), &env, &config, &packs)?;
     assert_eq!(status, 0);
-    assert_eq!(stdout, "wrote adoption/baseline.json: 3 violation(s) in 2 file(s)\n");
+    assert_eq!(
+        stdout,
+        "wrote adoption/baseline.json: 3 violation(s) in 2 file(s)\n"
+    );
     assert_eq!(stderr, "");
     let baseline_before = repo.read("adoption/baseline.json")?;
     let (status, stdout, _) = run_core_command("init", repo.path(), &env, &config, &packs)?;
@@ -942,7 +993,10 @@ fn core_init_update_and_suppression_refusals() -> Result<(), Box<dyn Error>> {
     let (status, stdout, stderr) =
         run_core_command("update", repo.path(), &env, &config, &shrunk_packs)?;
     assert_eq!(status, 0);
-    assert_eq!(stdout, "adoption/baseline.json: 3 -> 1 violation(s), 2 -> 1 file(s)\n");
+    assert_eq!(
+        stdout,
+        "adoption/baseline.json: 3 -> 1 violation(s), 2 -> 1 file(s)\n"
+    );
     assert_eq!(stderr, "");
 
     let mut suppressed = base_fake_pack(Counts::new());
@@ -967,13 +1021,8 @@ fn core_init_and_update_fatal_errors_do_not_write_baseline() -> Result<(), Box<d
     failing.failure_stage = Some(FailureStage::Scan);
     failing.failure_message = "broken".to_owned();
     let packs: [Box<dyn Pack>; 1] = [Box::new(failing)];
-    let message = command_error_message(run_core_command(
-        "init",
-        repo.path(),
-        &env,
-        &config,
-        &packs,
-    ))?;
+    let message =
+        command_error_message(run_core_command("init", repo.path(), &env, &config, &packs))?;
     assert_eq!(message, "broken");
     assert!(!repo.path().join("adoption/baseline.json").exists());
     let (status, stdout, _) = run_core_command("update", repo.path(), &env, &config, &packs)?;
