@@ -90,9 +90,7 @@ fn run_binary(cwd: &Path, path: &std::ffi::OsStr) -> Result<Output, Box<dyn Erro
     Ok(output)
 }
 
-#[test]
-fn yaml_rules_cover_all_eleven_cases() -> Result<(), Box<dyn Error>> {
-    let root = tempfile::tempdir()?;
+fn write_yaml_rule_fixtures(root: &Path) -> Result<(), Box<dyn Error>> {
     write_file(
         root.path(),
         "src/shared/use-feature.ts",
@@ -163,6 +161,13 @@ fn yaml_rules_cover_all_eleven_cases() -> Result<(), Box<dyn Error>> {
         "src/escape.ts",
         "export const text = \"\\x41\";\n",
     )?;
+    Ok(())
+}
+
+#[test]
+fn yaml_rules_cover_all_eleven_cases() -> Result<(), Box<dyn Error>> {
+    let root = tempfile::tempdir()?;
+    write_yaml_rule_fixtures(root.path())?;
     let files = strings(&[
         "src/shared/use-feature.ts",
         "src/features/a/index.ts",
@@ -200,8 +205,8 @@ fn yaml_rules_cover_all_eleven_cases() -> Result<(), Box<dyn Error>> {
         assert_eq!(count_of(&result.counts, file, rule), 1, "{file} {rule}");
     }
     assert_eq!(total(&result.counts), 11);
-    assert!(result.diagnostics.is_empty());
-    assert!(result.unchecked_files.is_empty());
+    assert_eq!(result.diagnostics, Vec::<String>::new());
+    assert_eq!(result.unchecked_files, Vec::<String>::new());
     Ok(())
 }
 
@@ -286,9 +291,7 @@ import ".\\x.ts";
     Ok(())
 }
 
-#[test]
-fn custom_source_root_rewrites_files_messages_and_diagnostics() -> Result<(), Box<dyn Error>> {
-    let root = tempfile::tempdir()?;
+fn write_custom_source_root_fixtures(root: &Path) -> Result<(), Box<dyn Error>> {
     write_file(
         root.path(),
         "app/shared/use-feature.ts",
@@ -320,6 +323,13 @@ fn custom_source_root_rewrites_files_messages_and_diagnostics() -> Result<(), Bo
         "tools/comment.ts",
         "// nope\nexport const c = 1;\n",
     )?;
+    Ok(())
+}
+
+#[test]
+fn custom_source_root_rewrites_files_messages_and_diagnostics() -> Result<(), Box<dyn Error>> {
+    let root = tempfile::tempdir()?;
+    write_custom_source_root_fixtures(root.path())?;
     let files = strings(&[
         "app/shared/use-feature.ts",
         "app/effects-outside.ts",
@@ -554,7 +564,7 @@ fn suppressions_use_ast_nodes_and_ignore_string_literals() -> Result<(), Box<dyn
         ScanMode::Adoption,
     );
     let empty = value_or_error(Pack.check_suppressions(&empty_ctx))?;
-    assert!(empty.is_empty());
+    assert_eq!(empty, Vec::<String>::new());
     let walk_ctx = make_context(root.path(), "src", None, None, ScanMode::Strict);
     let walked = value_or_error(Pack.check_suppressions(&walk_ctx))?;
     assert_eq!(walked, expected);
@@ -596,7 +606,7 @@ fn describe_violations_handles_empty_selected_and_strict_modes() -> Result<(), B
     let no_files = make_context(root.path(), "src", None, None, ScanMode::Strict);
     let no_selection: [String; 0] = [];
     let empty = value_or_error(Pack.describe_violations(&no_files, Some(&no_selection)))?;
-    assert!(empty.is_empty());
+    assert_eq!(empty, Vec::new());
     let selected = strings(&["src/comment.ts"]);
     let described = value_or_error(Pack.describe_violations(&ctx, Some(&selected)))?;
     assert_eq!(described.len(), 1);
@@ -608,11 +618,14 @@ fn describe_violations_handles_empty_selected_and_strict_modes() -> Result<(), B
     assert_eq!(described[0].severity, Severity::Error);
     assert!(described[0].message.contains("Comments are forbidden"));
     let clean = strings(&["src/clean.ts"]);
-    assert!(value_or_error(Pack.describe_violations(&ctx, Some(&clean)))?.is_empty());
+    let clean_diagnostics = value_or_error(Pack.describe_violations(&ctx, Some(&clean)))?;
+    assert_eq!(clean_diagnostics, Vec::new());
     let link = strings(&["src/link.ts"]);
-    assert!(value_or_error(Pack.describe_violations(&ctx, Some(&link)))?.is_empty());
+    let link_diagnostics = value_or_error(Pack.describe_violations(&ctx, Some(&link)))?;
+    assert_eq!(link_diagnostics, Vec::new());
     let missing = strings(&["src/missing.ts"]);
-    assert!(value_or_error(Pack.describe_violations(&ctx, Some(&missing)))?.is_empty());
+    let missing_diagnostics = value_or_error(Pack.describe_violations(&ctx, Some(&missing)))?;
+    assert_eq!(missing_diagnostics, Vec::new());
     let all = value_or_error(Pack.describe_violations(&ctx, None))?;
     assert_eq!(all.len(), 2);
     let mut rule_ids: Vec<&str> = all.iter().map(|item| item.rule_id.as_str()).collect();
