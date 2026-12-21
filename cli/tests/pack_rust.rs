@@ -292,11 +292,11 @@ fn target_exclusion_boundaries_and_symlinks() -> Result<(), Box<dyn Error>> {
             ("node_modules/pkg/ignored.rs", "// nope\npub fn f() {}\n"),
             ("notes.txt", "// not rust\n"),
             ("assets/dir/file.txt", "data\n"),
-            ("assets/target.rs", "// hidden\nfn broken() {\n"),
+            ("assets/target.txt", "// hidden\nfn broken() {\n"),
         ],
     )?;
     symlink("../assets/dir", root.join("src/noext_link"))?;
-    symlink("../assets/target.rs", root.join("src/link.rs"))?;
+    symlink("../assets/target.txt", root.join("src/link.rs"))?;
     symlink("../missing.rs", root.join("src/broken.rs"))?;
     let ctx = context(root, ScanMode::Strict);
     let result = scan(&ctx)?;
