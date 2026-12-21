@@ -6,9 +6,10 @@ use crate::core::error::CoreError;
 use crate::packs::PackContext;
 
 use super::lexer::{
-    byte_offset, is_identifier_continue, is_identifier_start, is_whitespace, lex_chars,
-    lex_identifiers, line_of, next_non_whitespace, normalize_identifier, raw_string_hash_count,
-    skip_block_comment, skip_char_literal, skip_quoted, skip_raw_string, starts_with_chars,
+    byte_offset, has_rs_suffix, is_identifier_continue, is_identifier_start, is_whitespace,
+    lex_chars, lex_identifiers, line_of, next_non_whitespace, normalize_identifier,
+    raw_string_hash_count, skip_block_comment, skip_char_literal, skip_quoted, skip_raw_string,
+    starts_with_chars,
 };
 
 pub const BOUNDARY_RULE_ID: &str = "rs-feature-boundaries";
@@ -117,12 +118,12 @@ struct FeatureMembership {
     root: bool,
 }
 
-fn regex_error(error: regex::Error) -> CoreError {
+fn regex_error(error: &regex::Error) -> CoreError {
     CoreError::new(format!("invalid regex: {error}"))
 }
 
 fn matches_pattern(pattern: &str, text: &str) -> Result<bool, CoreError> {
-    let expression = Regex::new(pattern).map_err(regex_error)?;
+    let expression = Regex::new(pattern).map_err(|error| regex_error(&error))?;
     Ok(expression.is_match(text))
 }
 
@@ -280,12 +281,12 @@ impl UseParser {
             return None;
         }
         self.cursor += 1;
-        let alias_token = self.tokens.get(self.cursor);
-        if let Some(token) = alias_token {
-            if token.kind == UseTokenKind::Ident {
-                self.cursor += 1;
-                return Some(normalize_identifier(&token.text).to_owned());
-            }
+        let Some(alias_token) = alias_token else {
+            return None;
+        };
+        if alias_token.kind == UseTokenKind::Ident {
+            self.cursor += 1;
+            return Some(normalize_identifier(&alias_token.text).to_owned());
         }
         None
     }
@@ -322,10 +323,6 @@ impl UseParser {
             };
             if token.kind == UseTokenKind::Punct {
                 match token.text.as_str() {
-                    "::" => {
-                        self.cursor += 1;
-                        continue;
-                    }
                     "*" => {
                         segments.push("*".to_owned());
                         self.add_leaf(segments, None, true);
@@ -451,15 +448,11 @@ fn local_name_for_leaf(leaf: &UseLeaf, resolved: Option<&[String]>) -> Option<St
     if leaf.glob {
         return None;
     }
-    if let Some(last) = leaf.segments.last() {
-        if last != "self" && last != "*" {
-            return Some(normalize_identifier(last).to_owned());
-        }
+    if let Some(last) = leaf.segments.last() && last != "self" && last != "*" {
+        return Some(normalize_identifier(last).to_owned());
     }
-    if let Some(resolved) = resolved {
-        if let Some(last) = resolved.last() {
-            return Some(last.clone());
-        }
+    if let Some(resolved) = resolved && let Some(last) = resolved.last() {
+        return Some(last.clone());
     }
     None
 }
@@ -531,11 +524,11 @@ fn module_segments(source_root: &str, file: &str) -> Vec<String> {
     if file_part == "lib.rs" || file_part == "main.rs" || file_part == "mod.rs" {
         return directories;
     }
-    if !file_part.ends_with(".rs") {
+    let Some(stem) = file_part.strip_suffix(".rs") else {
         return directories;
-    }
+    };
     let mut segments = directories;
-    segments.push(file_part[..file_part.len() - 3].to_owned());
+    segments.push(stem.to_owned());
     segments
 }
 
@@ -555,7 +548,7 @@ fn feature_membership(source_root: &str, file: &str) -> Option<FeatureMembership
             root: relative == format!("{name}/mod.rs"),
         });
     }
-    if !relative.ends_with(".rs") || relative == ".rs" {
+    if !has_rs_suffix(relative) || relative == ".rs" {
         return None;
     }
     Some(FeatureMembership {
@@ -608,7 +601,7 @@ fn classify_entries(entries: &[SyntaxEntry]) -> Result<BTreeMap<String, FileSynt
 
 fn parse_mod_name(text: &str) -> Result<Option<String>, CoreError> {
     let pattern = r"(?s)^\s*(?:pub\s*(?:\([^)]*\)\s*)?)?mod\s+(?:r#)?([A-Za-z_][A-Za-z0-9_]*)";
-    let expression = Regex::new(pattern).map_err(regex_error)?;
+    let expression = Regex::new(pattern).map_err(|error| regex_error(&error))?;
     Ok(expression
         .captures(text)
         .and_then(|captures| captures.get(1).map(|value| value.as_str().to_owned())))
@@ -643,7 +636,7 @@ fn is_cfg_test_attribute(text: &str) -> bool {
 
 fn has_cfg_test_before(mod_entry: &SyntaxEntry, attributes: &[SyntaxEntry], content: &str) -> bool {
     let mut sorted: Vec<&SyntaxEntry> = attributes.iter().collect();
-    sorted.sort_by(|left, right| right.end_byte.cmp(&left.end_byte));
+    sorted.sort_by_key(|entry| std::cmp::Reverse(entry.end_byte));
     let mut cursor_byte = mod_entry.start_byte;
     for attribute in sorted {
         if attribute.end_byte > cursor_byte || attribute.file != mod_entry.file {
@@ -666,7 +659,8 @@ fn has_cfg_test_before(mod_entry: &SyntaxEntry, attributes: &[SyntaxEntry], cont
 fn parse_item_declaration(text: &str) -> Result<Option<ItemDeclaration>, CoreError> {
     let mut rest = text.trim_start();
     let mut exported = false;
-    let visibility_paren = Regex::new(r"(?s)^pub\s*\(\s*([^)]*?)\s*\)\s*").map_err(regex_error)?;
+    let visibility_paren = Regex::new(r"(?s)^pub\s*\(\s*([^)]*?)\s*\)\s*")
+        .map_err(|error| regex_error(&error))?;
     if let Some(captures) = visibility_paren.captures(rest) {
         let end = captures.get(0).map_or(0, |matched| matched.end());
         exported = captures
@@ -674,7 +668,7 @@ fn parse_item_declaration(text: &str) -> Result<Option<ItemDeclaration>, CoreErr
             .is_some_and(|value| value.as_str().trim() == "crate");
         rest = &rest[end..];
     } else {
-        let visibility = Regex::new(r"(?s)^pub\s+").map_err(regex_error)?;
+        let visibility = Regex::new(r"(?s)^pub\s+").map_err(|error| regex_error(&error))?;
         if let Some(matched) = visibility.find(rest) {
             exported = true;
             rest = &rest[matched.end()..];
@@ -705,14 +699,14 @@ fn parse_item_declaration(text: &str) -> Result<Option<ItemDeclaration>, CoreErr
                 index += 1;
                 continue;
             }
-            if let Some(name) = tokens.get(index + 1) {
-                if name.chars().next().is_some_and(is_identifier_start) {
-                    return Ok(Some(ItemDeclaration {
-                        name: name.clone(),
-                        kind: "const".to_owned(),
-                        exported,
-                    }));
-                }
+            if let Some(name) = tokens.get(index + 1)
+                && name.chars().next().is_some_and(is_identifier_start)
+            {
+                return Ok(Some(ItemDeclaration {
+                    name: name.clone(),
+                    kind: "const".to_owned(),
+                    exported,
+                }));
             }
             return Ok(None);
         }
@@ -721,14 +715,14 @@ fn parse_item_declaration(text: &str) -> Result<Option<ItemDeclaration>, CoreErr
             if word == "static" && tokens.get(name_index).is_some_and(|token| token == "mut") {
                 name_index += 1;
             }
-            if let Some(name) = tokens.get(name_index) {
-                if name.chars().next().is_some_and(is_identifier_start) {
-                    return Ok(Some(ItemDeclaration {
-                        name: name.clone(),
-                        kind: word.to_owned(),
-                        exported,
-                    }));
-                }
+            if let Some(name) = tokens.get(name_index)
+                && name.chars().next().is_some_and(is_identifier_start)
+            {
+                return Ok(Some(ItemDeclaration {
+                    name: name.clone(),
+                    kind: word.to_owned(),
+                    exported,
+                }));
             }
             return Ok(None);
         }
@@ -1006,14 +1000,12 @@ fn collect_features(
             let Some(relative) = file.strip_prefix(&feature_dir) else {
                 continue;
             };
-            if relative == "mod.rs" || !relative.ends_with(".rs") {
+            if relative == "mod.rs" || !has_rs_suffix(relative) {
                 continue;
             }
             let first = relative.split('/').next().unwrap_or("");
-            if first.ends_with(".rs") {
-                feature
-                    .submodules
-                    .insert(first[..first.len() - 3].to_owned());
+            if let Some(stem) = first.strip_suffix(".rs") {
+                feature.submodules.insert(stem.to_owned());
             } else if !first.is_empty() {
                 feature.submodules.insert(first.to_owned());
             }
@@ -1042,10 +1034,10 @@ fn collect_item_exports(
         if brace_depth_at(content, start_index) != 0 {
             continue;
         }
-        if let Some(declaration) = parse_item_declaration(&item_entry.text)? {
-            if declaration.exported {
-                feature.exports.insert(declaration.name, declaration.kind);
-            }
+        if let Some(declaration) = parse_item_declaration(&item_entry.text)?
+            && declaration.exported
+        {
+            feature.exports.insert(declaration.name, declaration.kind);
         }
     }
     Ok(())
@@ -1057,7 +1049,7 @@ fn collect_reexports(
     uses: &[SyntaxEntry],
     current_module: &[String],
     crate_prefixes: &BTreeSet<String>,
-) -> Result<(), CoreError> {
+) {
     for use_entry in uses {
         if brace_depth_at(content, byte_to_index(content, use_entry.start_byte)) != 0 {
             continue;
@@ -1090,22 +1082,19 @@ fn collect_reexports(
             let imported_name = if let Some(alias) = &leaf.alias {
                 Some(alias.clone())
             } else if let Some(last) = leaf.segments.last() {
-                if last != "self" {
-                    Some(normalize_identifier(last).to_owned())
-                } else {
+                if last == "self" {
                     resolved.last().cloned()
+                } else {
+                    Some(normalize_identifier(last).to_owned())
                 }
             } else {
                 resolved.last().cloned()
             };
-            if let Some(name) = imported_name {
-                if name != "self" {
-                    feature.exports.insert(name, "reexport".to_owned());
-                }
+            if let Some(name) = imported_name && name != "self" {
+                feature.exports.insert(name, "reexport".to_owned());
             }
         }
     }
-    Ok(())
 }
 
 fn collect_exports(
@@ -1130,18 +1119,18 @@ fn collect_exports(
                 &syntax.uses,
                 &current_module,
                 crate_prefixes,
-            )?;
+            );
         }
     }
     Ok(())
 }
 
 fn scan_mod_entries(
-    context: &FileBoundaryContext<'_>,
+    file_ctx: &FileBoundaryContext<'_>,
     syntax: &FileSyntax,
     content: &str,
 ) -> Result<Vec<FeatureViolation>, CoreError> {
-    if context.current_feature.is_none() {
+    if file_ctx.current_feature.is_none() {
         return Ok(Vec::new());
     }
     let attributes = syntax.attributes.as_slice();
@@ -1152,7 +1141,7 @@ fn scan_mod_entries(
         let cfg_test = has_cfg_test_before(mod_entry, attributes, content);
         if visible || (inline && !cfg_test) {
             matches.push(FeatureViolation {
-                file: context.file.to_owned(),
+                file: file_ctx.file.to_owned(),
                 rule_id: BOUNDARY_RULE_ID,
                 start_byte: mod_entry.start_byte,
                 end_byte: mod_entry.end_byte,
@@ -1192,12 +1181,11 @@ fn scan_use_entries(
             if reason.is_some() && violation.is_none() {
                 violation = reason;
             }
-            if let Some(resolved) = &resolved {
-                if !leaf.glob {
-                    if let Some(local) = local_name_for_leaf(leaf, Some(resolved)) {
-                        aliases.insert(local, resolved.clone());
-                    }
-                }
+            if let Some(resolved) = &resolved
+                && !leaf.glob
+                && let Some(local) = local_name_for_leaf(leaf, Some(resolved))
+            {
+                aliases.insert(local, resolved.clone());
             }
         }
         if let Some(message) = violation {
@@ -1281,7 +1269,7 @@ fn scan_scoped_entries(
 }
 
 fn scan_file_matches(
-    context: &FileBoundaryContext<'_>,
+    file_ctx: &FileBoundaryContext<'_>,
     content: &str,
     syntax: Option<&FileSyntax>,
 ) -> Result<Vec<FeatureViolation>, CoreError> {
@@ -1291,14 +1279,14 @@ fn scan_file_matches(
             matches.extend(attribute_path_matches(attribute));
         }
     }
-    matches.extend(scan_include_macros(content, context.file));
+    matches.extend(scan_include_macros(content, file_ctx.file));
     let Some(syntax) = syntax else {
         return Ok(matches);
     };
-    matches.extend(scan_mod_entries(context, syntax, content)?);
+    matches.extend(scan_mod_entries(file_ctx, syntax, content)?);
     let mut aliases: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    matches.extend(scan_use_entries(context, syntax, &mut aliases));
-    matches.extend(scan_scoped_entries(context, syntax, &aliases));
+    matches.extend(scan_use_entries(file_ctx, syntax, &mut aliases));
+    matches.extend(scan_scoped_entries(file_ctx, syntax, &aliases));
     Ok(matches)
 }
 
@@ -1344,7 +1332,7 @@ pub fn scan_boundary(
         let membership = feature_membership(&ctx.source_root, file);
         let current_feature = membership.as_ref().map(|entry| entry.name.clone());
         let current_module = module_segments(&ctx.source_root, file);
-        let context = FileBoundaryContext {
+        let boundary_ctx = FileBoundaryContext {
             file: file.as_str(),
             current_feature: current_feature.as_deref(),
             current_module: current_module.as_slice(),
@@ -1352,7 +1340,7 @@ pub fn scan_boundary(
             crate_prefixes,
             shared,
         };
-        matches.extend(scan_file_matches(&context, content, syntax)?);
+        matches.extend(scan_file_matches(&boundary_ctx, content, syntax)?);
     }
     Ok(matches)
 }

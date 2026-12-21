@@ -23,6 +23,11 @@ pub fn normalize_identifier(text: &str) -> &str {
     text.strip_prefix("r#").unwrap_or(text)
 }
 
+#[must_use]
+pub fn has_rs_suffix(value: &str) -> bool {
+    value.strip_suffix(".rs").is_some()
+}
+
 pub fn is_whitespace(character: char) -> bool {
     character.is_whitespace() || character == '\u{FEFF}'
 }

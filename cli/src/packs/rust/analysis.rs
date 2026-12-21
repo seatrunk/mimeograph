@@ -12,12 +12,10 @@ use crate::core::output::{AstDiagnostic, Severity};
 use crate::engine::{RuleOutcome, RuleSet, ScanMatch};
 use crate::packs::{PackContext, ScanMode, ScanResult};
 
-use super::boundary::{
-    BOUNDARY_RULE_ID, FeatureViolation, SyntaxCategory, SyntaxEntry, scan_boundary,
-};
+use super::boundary::{FeatureViolation, SyntaxCategory, SyntaxEntry, scan_boundary};
 use super::lexer::{
     ClosureEvent, LexedIdentifier, byte_offset, closure_events, followed_by_double_colon,
-    is_member_access, lex_chars, lex_identifiers, line_of, next_non_whitespace,
+    has_rs_suffix, is_member_access, lex_chars, lex_identifiers, line_of, next_non_whitespace,
     normalize_identifier, opens_closure_parameters, previous_non_whitespace,
 };
 use super::manifest::read_manifest;
@@ -205,7 +203,7 @@ fn read_lossy(path: &Path) -> Result<String, CoreError> {
 }
 
 fn wanted_rust_file(path: &str) -> bool {
-    if !path.ends_with(".rs") {
+    if !has_rs_suffix(path) {
         return false;
     }
     if path == "target" || path.starts_with("target/") {
@@ -219,7 +217,8 @@ fn is_rust_usable_file(root: &Path, path: &str) -> Result<bool, CoreError> {
     let mut current = String::new();
     for (index, part) in parts.iter().enumerate() {
         if index == 0 {
-            current = (*part).to_owned();
+            current.clear();
+            current.push_str(part);
         } else {
             current.push('/');
             current.push_str(part);
@@ -907,7 +906,7 @@ fn ensure_no_parse_errors(analysis: &Analysis) -> Result<(), CoreError> {
     }
     let mut files: Vec<&str> = Vec::new();
     for error in &analysis.parse_errors {
-        if !files.iter().any(|file| *file == error.file.as_str()) {
+        if !files.contains(&error.file.as_str()) {
             files.push(error.file.as_str());
         }
     }
@@ -1044,14 +1043,11 @@ pub fn describe(
         }
     }
     let analysis = analyze(ctx)?;
-    let selected = match files {
-        Some(selected) => selected,
-        None => {
-            let mut diagnostics: Vec<AstDiagnostic> =
-                analysis.records.iter().map(diagnostic_for_record).collect();
-            diagnostics.extend(analysis.parse_errors.iter().map(diagnostic_for_parse_error));
-            return Ok(diagnostics);
-        }
+    let Some(selected) = files else {
+        let mut diagnostics: Vec<AstDiagnostic> =
+            analysis.records.iter().map(diagnostic_for_record).collect();
+        diagnostics.extend(analysis.parse_errors.iter().map(diagnostic_for_parse_error));
+        return Ok(diagnostics);
     };
     let mut diagnostics: Vec<AstDiagnostic> = analysis
         .records

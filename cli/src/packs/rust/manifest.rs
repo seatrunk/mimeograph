@@ -492,6 +492,7 @@ fn parse_table_header(parser: &mut Parser) -> Result<Vec<String>, CoreError> {
     Ok(path)
 }
 
+#[derive(Clone, Copy)]
 enum RelevantName {
     PackageName,
     LibName,
@@ -611,13 +612,10 @@ fn normalize_crate_name(name: &str) -> String {
 
 pub fn read_manifest(root: &std::path::Path) -> Result<RustManifest, CoreError> {
     let path = root.join("Cargo.toml");
-    let bytes = match std::fs::read(&path) {
-        Ok(value) => value,
-        Err(_) => {
-            return Err(manifest_error(
-                "missing at the repository root; add a single-package Cargo.toml with [package] name before enabling the \"rust\" pack",
-            ));
-        }
+    let Ok(bytes) = std::fs::read(&path) else {
+        return Err(manifest_error(
+            "missing at the repository root; add a single-package Cargo.toml with [package] name before enabling the \"rust\" pack",
+        ));
     };
     let text = String::from_utf8_lossy(&bytes).into_owned();
     let values = parse_document(&text)?;
