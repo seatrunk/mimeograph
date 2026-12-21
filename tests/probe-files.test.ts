@@ -1,4 +1,10 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
@@ -49,12 +55,13 @@ test("linkOrCopy rethrows a link error other than EXDEV", () => {
     const source = join(dir, "source.txt");
     writeFileSync(source, "original");
     const destination = join(dir, "destination.txt");
+    const eacces = new Error("permission denied") as NodeJS.ErrnoException;
+    eacces.code = "EACCES";
     const fail = (): void => {
-      throw new Error("permission denied");
+      throw eacces;
     };
-    expect(() => linkOrCopy(source, destination, 1, 1, fail)).toThrow(
-      "permission denied",
-    );
+    expect(() => linkOrCopy(source, destination, 1, 1, fail)).toThrow(eacces);
+    expect(existsSync(destination)).toBe(false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

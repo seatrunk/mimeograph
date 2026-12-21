@@ -84,6 +84,7 @@ function createProbeDir(
   files: Record<string, string>,
   forceAdd: string[] = [],
   symlinks: Record<string, string> = {},
+  placeFile: typeof linkOrCopy = linkOrCopy,
 ): string {
   const base = process.env.RUNNER_TEMP ?? tmpdir();
   const dir = mkdtempSync(join(base, "gate-"));
@@ -99,7 +100,7 @@ function createProbeDir(
     if (overrides.has(path)) {
       return;
     }
-    linkOrCopy(source, join(dir, path), statSync(source).dev, dirDevice);
+    placeFile(source, join(dir, path), statSync(source).dev, dirDevice);
   };
   for (const entry of copied) {
     linkBase(join(root, entry), entry);
@@ -1421,6 +1422,35 @@ const probes: Probe[] = [
 ];
 
 describe.concurrent("gate", () => {
+  test(
+    "createProbeDir passes source, destination and devices to placeFile",
+    () => {
+      const calls: [string, string, number, number][] = [];
+      const spy: typeof linkOrCopy = (
+        source,
+        destination,
+        sourceDevice,
+        destinationDevice,
+      ) => {
+        calls.push([source, destination, sourceDevice, destinationDevice]);
+        linkOrCopy(source, destination, sourceDevice, destinationDevice);
+      };
+      const dir = createProbeDir({}, [], {}, spy);
+      try {
+        const source = join(root, "package.json");
+        const destination = join(dir, "package.json");
+        expect(calls).toContainEqual([
+          source,
+          destination,
+          statSync(source).dev,
+          statSync(dir).dev,
+        ]);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
   test(
     "copy without violations passes all steps",
     { timeout: 120_000 },
