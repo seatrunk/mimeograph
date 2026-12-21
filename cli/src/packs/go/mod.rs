@@ -96,8 +96,8 @@ fn read_module(root: &Path) -> Result<String, CoreError> {
     if !path.exists() {
         return Err(CoreError::new(MISSING_MODULE_FILE));
     }
-    let text = fs::read_to_string(&path)
-        .map_err(|_error| CoreError::new("go.mod: could not be read"))?;
+    let text =
+        fs::read_to_string(&path).map_err(|_error| CoreError::new("go.mod: could not be read"))?;
     for line in text.lines() {
         let trimmed = line.trim_start();
         let Some(rest) = trimmed.strip_prefix("module") else {
@@ -266,8 +266,12 @@ fn walk_src(root: &Path, source_root: &str) -> Result<Entries, CoreError> {
         return Ok(entries);
     }
     visit_src(root, source_root, &mut entries)?;
-    entries.go_files.sort_by(|left, right| compare_text(left, right));
-    entries.links.sort_by(|left, right| compare_text(left, right));
+    entries
+        .go_files
+        .sort_by(|left, right| compare_text(left, right));
+    entries
+        .links
+        .sort_by(|left, right| compare_text(left, right));
     Ok(entries)
 }
 
@@ -298,8 +302,12 @@ fn adoption_entries(
             entries.go_files.push(path.clone());
         }
     }
-    entries.go_files.sort_by(|left, right| compare_text(left, right));
-    entries.links.sort_by(|left, right| compare_text(left, right));
+    entries
+        .go_files
+        .sort_by(|left, right| compare_text(left, right));
+    entries
+        .links
+        .sort_by(|left, right| compare_text(left, right));
     Ok(entries)
 }
 
@@ -312,7 +320,9 @@ struct ImportMatch {
 fn parse_go(source: &str) -> Result<AstGrep<StrDoc<SupportLang>>, CoreError> {
     match StrDoc::<SupportLang>::try_new(source, SupportLang::Go) {
         Ok(doc) => Ok(AstGrep::doc(doc)),
-        Err(message) => Err(CoreError::new(format!("failed to parse document: {message}"))),
+        Err(message) => Err(CoreError::new(format!(
+            "failed to parse document: {message}"
+        ))),
     }
 }
 
@@ -342,10 +352,7 @@ fn import_matches(file: &str, source: &str) -> Result<Vec<ImportMatch>, CoreErro
 }
 
 fn is_relative_import(path: &str) -> bool {
-    path == "."
-        || path == ".."
-        || path.starts_with("./")
-        || path.starts_with("../")
+    path == "." || path == ".." || path.starts_with("./") || path.starts_with("../")
 }
 
 struct Boundary {
@@ -477,7 +484,10 @@ fn has_suppression(source: &str) -> Result<bool, CoreError> {
             continue;
         }
         let text = node.text();
-        if SUPPRESSION_MARKERS.iter().any(|marker| text.contains(*marker)) {
+        if SUPPRESSION_MARKERS
+            .iter()
+            .any(|marker| text.contains(*marker))
+        {
             return Ok(true);
         }
     }

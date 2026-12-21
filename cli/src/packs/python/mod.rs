@@ -297,7 +297,9 @@ fn scan_inner(ctx: &PackContext) -> Result<ScanResult, CoreError> {
 fn parse_python(source: &str) -> Result<AstGrep<StrDoc<SupportLang>>, CoreError> {
     match StrDoc::<SupportLang>::try_new(source, SupportLang::Python) {
         Ok(doc) => Ok(AstGrep::doc(doc)),
-        Err(message) => Err(CoreError::new(format!("failed to parse document: {message}"))),
+        Err(message) => Err(CoreError::new(format!(
+            "failed to parse document: {message}"
+        ))),
     }
 }
 
@@ -309,7 +311,10 @@ fn has_suppression(source: &str) -> Result<bool, CoreError> {
             continue;
         }
         let text = node.text();
-        if SUPPRESSION_MARKERS.iter().any(|marker| text.contains(*marker)) {
+        if SUPPRESSION_MARKERS
+            .iter()
+            .any(|marker| text.contains(*marker))
+        {
             return Ok(true);
         }
     }

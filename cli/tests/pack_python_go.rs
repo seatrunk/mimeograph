@@ -145,7 +145,13 @@ fn python_pack_reports_all_nine_rules() -> Result<(), Box<dyn Error>> {
             result.counts
         );
     }
-    assert!(count_for(&result, "src/pkg/shared/bad_shared.py", "py-shared-boundaries") > 0);
+    assert!(
+        count_for(
+            &result,
+            "src/pkg/shared/bad_shared.py",
+            "py-shared-boundaries"
+        ) > 0
+    );
     assert_eq!(
         result.unchecked_files,
         vec!["src/link.py".to_owned()],
@@ -182,7 +188,13 @@ fn python_pack_rewrites_rules_for_custom_source_root() -> Result<(), Box<dyn Err
     ];
     let ctx = context(root, "app/src", Some(files), None, ScanMode::Strict);
     let result = outcome_value(PackTrait::scan(&PythonPack, &ctx))?;
-    assert!(count_for(&result, "app/src/pkg/features/alpha/bad.py", "py-feature-boundaries") > 0);
+    assert!(
+        count_for(
+            &result,
+            "app/src/pkg/features/alpha/bad.py",
+            "py-feature-boundaries"
+        ) > 0
+    );
     assert!(count_for(&result, "app/src/pkg/shared/bad.py", "py-shared-boundaries") > 0);
     assert_eq!(
         count_for(&result, "outside/bad.py", "py-feature-boundaries"),
@@ -200,12 +212,12 @@ fn python_pack_excludes_only_root_venv_in_git_and_walk() -> Result<(), Box<dyn E
     write_file(root, "pkg/.venv/live.py", "# live comment\n")?;
     let walked = context(root, "src", None, None, ScanMode::Strict);
     let walk_result = outcome_value(PackTrait::scan(&PythonPack, &walked))?;
-    assert_eq!(count_for(&walk_result, ".venv/hidden.py", "py-no-comments"), 0);
+    assert_eq!(
+        count_for(&walk_result, ".venv/hidden.py", "py-no-comments"),
+        0
+    );
     assert!(count_for(&walk_result, "pkg/.venv/live.py", "py-no-comments") > 0);
-    let listed_files = vec![
-        ".venv/hidden.py".to_owned(),
-        "pkg/.venv/live.py".to_owned(),
-    ];
+    let listed_files = vec![".venv/hidden.py".to_owned(), "pkg/.venv/live.py".to_owned()];
     let listed = context(
         root,
         "src",
@@ -214,7 +226,10 @@ fn python_pack_excludes_only_root_venv_in_git_and_walk() -> Result<(), Box<dyn E
         ScanMode::Adoption,
     );
     let listed_result = outcome_value(PackTrait::scan(&PythonPack, &listed))?;
-    assert_eq!(count_for(&listed_result, ".venv/hidden.py", "py-no-comments"), 0);
+    assert_eq!(
+        count_for(&listed_result, ".venv/hidden.py", "py-no-comments"),
+        0
+    );
     assert!(count_for(&listed_result, "pkg/.venv/live.py", "py-no-comments") > 0);
     Ok(())
 }
@@ -264,14 +279,23 @@ fn python_pack_describes_violations_with_file_filters() -> Result<(), Box<dyn Er
     write_file(root, "src/c.py", "value = 1\n")?;
     let ctx = context(root, "src", None, None, ScanMode::Strict);
     let all = outcome_value(PackTrait::describe_violations(&PythonPack, &ctx, None))?;
-    assert!(all.iter().any(|item| item.file == "src/a.py" && item.rule_id == "py-no-comments"));
-    assert!(all.iter().any(|item| item.file == "src/b.py" && item.rule_id == "py-no-docstrings"));
+    assert!(
+        all.iter()
+            .any(|item| item.file == "src/a.py" && item.rule_id == "py-no-comments")
+    );
+    assert!(
+        all.iter()
+            .any(|item| item.file == "src/b.py" && item.rule_id == "py-no-docstrings")
+    );
     assert!(all.iter().all(|item| item.file != "src/c.py"));
     let empty = outcome_value(PackTrait::describe_violations(&PythonPack, &ctx, Some(&[])))?;
     assert!(empty.is_empty());
     let only_one = vec!["src/a.py".to_owned(), "src/none.txt".to_owned()];
-    let filtered =
-        outcome_value(PackTrait::describe_violations(&PythonPack, &ctx, Some(&only_one)))?;
+    let filtered = outcome_value(PackTrait::describe_violations(
+        &PythonPack,
+        &ctx,
+        Some(&only_one),
+    ))?;
     assert!(!filtered.is_empty());
     assert!(filtered.iter().all(|item| item.file == "src/a.py"));
     Ok(())
@@ -382,7 +406,13 @@ fn go_pack_reads_and_validates_go_mod() -> Result<(), Box<dyn Error>> {
     )?;
     let valid_ctx = context(valid_root, "src", None, None, ScanMode::Strict);
     let valid_result = outcome_value(PackTrait::scan(&GoPack, &valid_ctx))?;
-    assert!(count_for(&valid_result, "src/features/b/use.go", "go-feature-boundaries") > 0);
+    assert!(
+        count_for(
+            &valid_result,
+            "src/features/b/use.go",
+            "go-feature-boundaries"
+        ) > 0
+    );
     assert!(
         valid_result
             .diagnostics
@@ -419,10 +449,27 @@ fn go_pack_checks_feature_and_shared_boundaries() -> Result<(), Box<dyn Error>> 
     )?;
     let ctx = context(root, "internal", None, None, ScanMode::Strict);
     let result = outcome_value(PackTrait::scan(&GoPack, &ctx))?;
-    assert_eq!(count_for(&result, "internal/features/b/b.go", "go-feature-boundaries"), 1);
-    assert_eq!(count_for(&result, "internal/shared/text/text.go", "go-feature-boundaries"), 1);
-    assert_eq!(count_for(&result, "internal/features/c/c.go", "go-feature-boundaries"), 0);
-    let relative_count = count_for(&result, "internal/features/a/rel.go", "go-feature-boundaries");
+    assert_eq!(
+        count_for(&result, "internal/features/b/b.go", "go-feature-boundaries"),
+        1
+    );
+    assert_eq!(
+        count_for(
+            &result,
+            "internal/shared/text/text.go",
+            "go-feature-boundaries"
+        ),
+        1
+    );
+    assert_eq!(
+        count_for(&result, "internal/features/c/c.go", "go-feature-boundaries"),
+        0
+    );
+    let relative_count = count_for(
+        &result,
+        "internal/features/a/rel.go",
+        "go-feature-boundaries",
+    );
     assert_eq!(relative_count, 1);
     assert!(
         result
@@ -455,11 +502,7 @@ fn go_pack_detects_suppressions_only_in_comments() -> Result<(), Box<dyn Error>>
         "internal/a.go",
         "package app\n\n// nolint\nfunc alpha() {}\n",
     )?;
-    write_file(
-        root,
-        "internal/b.go",
-        "// ast-grep-ignore\npackage app\n",
-    )?;
+    write_file(root, "internal/b.go", "// ast-grep-ignore\npackage app\n")?;
     write_file(
         root,
         "internal/c.go",
@@ -524,8 +567,11 @@ fn go_pack_describes_violations_with_file_filters() -> Result<(), Box<dyn Error>
     let empty = outcome_value(PackTrait::describe_violations(&GoPack, &ctx, Some(&[])))?;
     assert!(empty.is_empty());
     let only_one = vec!["internal/a.go".to_owned(), "internal/c.go".to_owned()];
-    let filtered =
-        outcome_value(PackTrait::describe_violations(&GoPack, &ctx, Some(&only_one)))?;
+    let filtered = outcome_value(PackTrait::describe_violations(
+        &GoPack,
+        &ctx,
+        Some(&only_one),
+    ))?;
     assert!(!filtered.is_empty());
     assert!(filtered.iter().all(|item| item.file == "internal/a.go"));
     Ok(())
@@ -567,8 +613,8 @@ fn go_swallowed_err_suite_matches_embedded_engine() -> Result<(), Box<dyn Error>
 }
 
 fn find_git() -> Result<PathBuf, Box<dyn Error>> {
-    let path_env = std::env::var_os("PATH")
-        .ok_or_else(|| std::io::Error::other("PATH is not set"))?;
+    let path_env =
+        std::env::var_os("PATH").ok_or_else(|| std::io::Error::other("PATH is not set"))?;
     for dir in std::env::split_paths(&path_env) {
         let candidate = dir.join("git");
         if candidate.is_file() {
