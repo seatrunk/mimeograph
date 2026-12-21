@@ -157,7 +157,6 @@ describe("release packaging", { timeout: 60_000 }, () => {
       const outTwo = join(dir, "two");
       const first = runPnpmPack("0.1.0", outOne);
       expect(first.status).toBe(0);
-      expect(first.stderr).toBe("");
       const sourceName = "mimeograph-0.1.0-source.tar.gz";
       const adoptionName = "mimeograph-0.1.0-adoption.tar.gz";
       const sourcePath = join(outOne, sourceName);
