@@ -435,8 +435,7 @@ describe.concurrent("go template adoption ratchet", { timeout: 60_000 }, () => {
   });
 
   test("golangci disable parser decodes U escapes and rejects invalid ones", () => {
-    const escaped =
-      '  disable: ["exhaustruct_v5", "\\U00000065xhaustruct"]\n';
+    const escaped = '  disable: ["exhaustruct_v5", "\\U00000065xhaustruct"]\n';
     const entries = extractDisableEntries(escaped);
     expect(entries).toEqual(["exhaustruct_v5", "exhaustruct"]);
     expect(
