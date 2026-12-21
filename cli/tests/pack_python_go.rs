@@ -266,7 +266,8 @@ fn python_pack_detects_suppressions_only_in_comments() -> Result<(), Box<dyn Err
         vec!["src/a.py".to_owned()]
     );
     let empty = context(root, "src", Some(Vec::new()), None, ScanMode::Strict);
-    assert!(outcome_value(PackTrait::check_suppressions(&PythonPack, &empty))?.is_empty());
+    let empty_found = outcome_value(PackTrait::check_suppressions(&PythonPack, &empty))?;
+    assert_eq!(empty_found, Vec::new());
     Ok(())
 }
 
@@ -289,14 +290,14 @@ fn python_pack_describes_violations_with_file_filters() -> Result<(), Box<dyn Er
     );
     assert!(all.iter().all(|item| item.file != "src/c.py"));
     let empty = outcome_value(PackTrait::describe_violations(&PythonPack, &ctx, Some(&[])))?;
-    assert!(empty.is_empty());
+    assert_eq!(empty, Vec::new());
     let only_one = vec!["src/a.py".to_owned(), "src/none.txt".to_owned()];
     let filtered = outcome_value(PackTrait::describe_violations(
         &PythonPack,
         &ctx,
         Some(&only_one),
     ))?;
-    assert!(!filtered.is_empty());
+    assert_ne!(filtered, Vec::new());
     assert!(filtered.iter().all(|item| item.file == "src/a.py"));
     Ok(())
 }
