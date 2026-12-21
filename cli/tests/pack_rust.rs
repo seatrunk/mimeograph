@@ -324,7 +324,7 @@ fn target_exclusion_boundaries_and_symlinks() -> Result<(), Box<dyn Error>> {
     assert!(!result.counts.contains_key("target/ignored.rs"));
     assert!(!result.counts.contains_key("node_modules/pkg/ignored.rs"));
     assert_eq!(count(&result.counts, "src/link.rs", "rs-no-comments"), 0);
-    assert_eq!(result.counts.len(), 5);
+    assert_eq!(result.counts.len(), 6);
     Ok(())
 }
 
