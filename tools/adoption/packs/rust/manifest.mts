@@ -126,9 +126,19 @@ function decodeBasicEscape(parser: ParserState, multiline: boolean): string {
       parser.index = lineEnd + lineBreak;
       while (parser.index < parser.text.length) {
         const char = parser.text[parser.index] ?? "";
-        if (isSpace(char) || char === "\n") {
+        if (char === " " || char === "\t" || char === "\n") {
           parser.index += 1;
           continue;
+        }
+        if (char === "\r") {
+          if (parser.text[parser.index + 1] === "\n") {
+            parser.index += 2;
+            continue;
+          }
+          throw invalidSyntax(
+            parser,
+            "invalid carriage return after line continuation",
+          );
         }
         break;
       }

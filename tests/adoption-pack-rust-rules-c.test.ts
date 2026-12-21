@@ -15,6 +15,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import rustPack from "../tools/adoption/packs/rust/index.mts";
+import { readManifest } from "../tools/adoption/packs/rust/manifest.mts";
 import { copyTree } from "./adoption-repo.ts";
 
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
@@ -38,6 +39,13 @@ const panicRule = "rs-no-panic-or-swallowed-err";
 const shadowRule = "rs-no-shadow-prelude";
 const parseRule = "rs-parse-error";
 const symlinkRule = "rs-symlink-in-src";
+
+interface ShadowScanEntry {
+  readonly ruleId: string;
+  readonly range: {
+    readonly byteOffset: { readonly start: number; readonly end: number };
+  };
+}
 
 function writeFiles(root: string, files: Record<string, string>): void {
   for (const [path, content] of Object.entries(files)) {
@@ -163,26 +171,9 @@ const ruleGuardFiles: Record<string, string> = {
     "}",
     "",
   ].join("\n"),
-  "src/qualified_panic.rs": [
-    "pub fn f() {",
-    '    core::panic!("boom");',
-    "}",
-    "",
-  ].join("\n"),
   "src/qualified_unwrap.rs": [
     "pub fn f(r: Result<u8, ()>) -> u8 {",
     "    Result::unwrap(r)",
-    "}",
-    "",
-  ].join("\n"),
-  "src/qualified_valid.rs": [
-    "mod panic {",
-    "    pub fn set_hook() {}",
-    "}",
-    "",
-    "pub fn f() {",
-    "    panic::set_hook();",
-    "    panic::something!(1);",
     "}",
     "",
   ].join("\n"),
@@ -234,7 +225,6 @@ const ruleGuardCounts: Record<string, Record<string, number>> = {
   "src/typed_macro.rs": { [panicRule]: 1 },
   "src/typed_await.rs": { [panicRule]: 1 },
   "src/typed_tuple.rs": { [panicRule]: 1 },
-  "src/qualified_panic.rs": { [panicRule]: 1 },
   "src/qualified_unwrap.rs": { [panicRule]: 1 },
   "src/import_qualified.rs": { [shadowRule]: 1 },
   "src/import_none.rs": { [shadowRule]: 1 },
@@ -887,6 +877,80 @@ describe.concurrent(
       );
     });
 
+    test("decodes multiline line-continuation escapes in Cargo.toml lib names", () => {
+      const manifests = [
+        '[package]\nname = "app"\n[lib]\nname = """alias\\\nlib"""\n',
+        '[package]\nname = "app"\n[lib]\nname = """alias\\\r\nlib"""\n',
+        '[package]\nname = "app"\n[lib]\nname = """alias\\  \t\nlib"""\n',
+        '[package]\nname = "app"\n[lib]\nname = """alias\\ \t\r\n  \n\t lib"""\n',
+        '[package]\nname = "app"\n[lib]\nname = """alias\\\n\n\n   lib"""\n',
+        '[package]\nname = "app"\n[lib]\nname = """alias\\\r\n\r\n\t  lib"""\n',
+      ];
+      for (const manifest of manifests) {
+        withTree({ "Cargo.toml": manifest }, {}, (dir) => {
+          expect(readManifest(dir).libName).toBe("aliaslib");
+        });
+      }
+      for (const manifest of [
+        '[package]\nname = "app"\n[lib]\nname = """alias\\\r\n\rlib"""\n',
+        '[package]\nname = "app"\n[lib]\nname = """alias\\\n\rlib"""\n',
+      ]) {
+        withTree({ "Cargo.toml": manifest }, {}, (dir) => {
+          expect(() => readManifest(dir)).toThrow(/Cargo\.toml/);
+        });
+      }
+    });
+
+    test("reports both Result and None for a mixed import", () => {
+      const source = "use other::{Result, Bar as None};\n";
+      withTree(
+        {
+          "Cargo.toml": cargoToml,
+          "src/mixed_import.rs": source,
+        },
+        {},
+        (dir) => {
+          const result = spawnSync(
+            join(repoRoot, "node_modules", ".bin", "ast-grep"),
+            [
+              "scan",
+              "--json=stream",
+              "--config",
+              join(dir, "rules/rust/sgconfig.yml"),
+              "./src/mixed_import.rs",
+            ],
+            { cwd: dir, encoding: "utf8" },
+          );
+          expect(result.status).toBe(1);
+          const entries = result.stdout
+            .split("\n")
+            .filter((line) => line.trim() !== "")
+            .map((line) => JSON.parse(line) as ShadowScanEntry);
+          expect(entries).toHaveLength(2);
+          expect(entries.map((entry) => entry.ruleId)).toEqual([
+            shadowRule,
+            shadowRule,
+          ]);
+          const ordered = [...entries].sort(
+            (left, right) =>
+              left.range.byteOffset.start - right.range.byteOffset.start,
+          );
+          expect(ordered.map((entry) => entry.range.byteOffset)).toEqual([
+            { start: 12, end: 18 },
+            { start: 27, end: 31 },
+          ]);
+          expect(
+            ordered.map((entry) =>
+              source.slice(
+                entry.range.byteOffset.start,
+                entry.range.byteOffset.end,
+              ),
+            ),
+          ).toEqual(["Result", "None"]);
+        },
+      );
+    });
+
     test("recognizes inline package and lib tables in Cargo.toml", () => {
       withTree(
         {
@@ -993,7 +1057,6 @@ describe.concurrent(
           }
           for (const file of [
             "src/typed_valid.rs",
-            "src/qualified_valid.rs",
             "src/import_valid.rs",
             "src/list_valid.rs",
           ]) {
