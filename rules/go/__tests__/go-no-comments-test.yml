@@ -14,6 +14,8 @@ valid:
   - "package a\n\n//go:generate go run ./gen.go\n\nvar s = \"//go:generate not a directive\"\n"
   - "package a\n\n//go:embed x.txt\nvar s string\n\nvar t = `//go:embed not a directive`\n"
   - "package a\n\n//go:generate go run ./gen.go\n\nvar s = `\n//go:generate not a directive\n`\n"
+  - "package a\n\n//go:generate echo `\nvar s = `x //go:generate y`\n"
+  - "package a\n\n//go:generate echo \"\nvar s = \"x //go:generate y\"\n"
 
 invalid:
   - "// Package a is a package.\npackage a\n"
@@ -39,3 +41,4 @@ invalid:
   - "package a\n\nfunc f() { //go:generate x\n}\n"
   - "package a\n\nvar a int; //go:generate x\n"
   - "package a\n\nvar s = \"//go:generate not a directive\"\nvar a int //go:generate x\n"
+  - "package a\n\n//go:generate echo `\nvar s = `x //go:generate y`\nvar a int //go:generate z\n"

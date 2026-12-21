@@ -922,6 +922,34 @@ snapshots:
         style: secondary
         start: 30
         end: 36
+  "package a\n\ntype T struct{ err error }\n\nfunc f(err error) T {\n\tif err != nil {\n\t\treturn T{err: (nil)}\n\t}\n\treturn T{}\n}\n":
+    labels:
+      - source: "if err != nil {\n\t\treturn T{err: (nil)}\n\t}"
+        style: primary
+        start: 62
+        end: 103
+      - source: "nil"
+        style: secondary
+        start: 72
+        end: 75
+      - source: "err != nil"
+        style: secondary
+        start: 65
+        end: 75
+  "package a\n\ntype T struct{ err error }\n\nfunc f(err, other error) T {\n\tif err != nil {\n\t\treturn T{err: other}\n\t}\n\treturn T{}\n}\n":
+    labels:
+      - source: "if err != nil {\n\t\treturn T{err: other}\n\t}"
+        style: primary
+        start: 69
+        end: 110
+      - source: "nil"
+        style: secondary
+        start: 79
+        end: 82
+      - source: "err != nil"
+        style: secondary
+        start: 72
+        end: 82
   "recover()\n":
     labels:
       - source: "recover()"

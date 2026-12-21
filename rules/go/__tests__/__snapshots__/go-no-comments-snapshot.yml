@@ -54,6 +54,21 @@ snapshots:
         style: primary
         start: 11
         end: 27
+  "package a\n\n//go:generate echo `\nvar s = `x //go:generate y`\nvar a int //go:generate z\n":
+    labels:
+      - source: |
+          package a
+
+          //go:generate echo `
+          var s = `x //go:generate y`
+          var a int //go:generate z
+        style: primary
+        start: 0
+        end: 86
+      - source: "//go:generate echo `"
+        style: secondary
+        start: 11
+        end: 31
   "package a\n\n//go:noinline\nfunc f() {}\n":
     labels:
       - source: "//go:noinline"

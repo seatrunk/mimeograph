@@ -110,20 +110,54 @@ utils:
                     stopBy:
                       kind: literal_element
                 - all:
-                    - has:
-                        field: value
-                        not:
-                          regex: "^nil$"
                     - inside:
                         kind: composite_literal
                         has:
                           field: type
                           any:
-                            - kind: type_identifier
-                            - kind: qualified_type
-                            - kind: generic_type
+                            - all:
+                                - kind: type_identifier
+                                - pattern: $TYPE
+                            - all:
+                                - kind: generic_type
+                                - has:
+                                    field: type
+                                    kind: type_identifier
+                                    pattern: $TYPE
                         stopBy:
                           kind: literal_element
+                    - inside:
+                        kind: source_file
+                        has:
+                          stopBy: end
+                          any:
+                            - kind: type_spec
+                              all:
+                                - has:
+                                    field: name
+                                    kind: type_identifier
+                                    pattern: $TYPE
+                                - has:
+                                    field: type
+                                    any:
+                                      - kind: map_type
+                                      - kind: array_type
+                                      - kind: slice_type
+                                      - kind: implicit_length_array_type
+                            - kind: type_alias
+                              all:
+                                - has:
+                                    field: name
+                                    kind: type_identifier
+                                    pattern: $TYPE
+                                - has:
+                                    field: type
+                                    any:
+                                      - kind: map_type
+                                      - kind: array_type
+                                      - kind: slice_type
+                                      - kind: implicit_length_array_type
+                        stopBy: end
             stopBy: end
   allowed-if:
     kind: if_statement

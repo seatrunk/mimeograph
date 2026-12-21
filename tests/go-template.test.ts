@@ -207,13 +207,23 @@ describe.concurrent("go template adoption ratchet", { timeout: 60_000 }, () => {
       join(root, "templates/go/.golangci.yml"),
       "utf8",
     );
-    const disable = /^  disable:\n((?:    - .*\n)+)/m.exec(config);
-    expect(disable).not.toBeNull();
-    const entries = (disable?.[1] ?? "")
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line !== "")
-      .map((line) => line.replace(/^- /, "").replace(/\s+#.*$/, ""));
+    const lines = config.split(/\r?\n/);
+    const start = lines.findIndex((line) => line === "  disable:");
+    expect(start).toBeGreaterThanOrEqual(0);
+    const entries: string[] = [];
+    for (const line of lines.slice(start + 1)) {
+      if (line.trim() === "" || line.trimStart().startsWith("#")) {
+        continue;
+      }
+      const indent = line.length - line.trimStart().length;
+      if (indent <= 2) {
+        break;
+      }
+      const match = /^\s*- (.*)$/.exec(line);
+      if (match !== null) {
+        entries.push((match[1] ?? "").replace(/\s+#.*$/, "").trim());
+      }
+    }
     expect(entries).toContain("exhaustruct_v5");
     expect(entries).not.toContain("exhaustruct");
     expect(entries.length).toBeLessThanOrEqual(6);

@@ -24,7 +24,8 @@ valid:
   - "package a\n\nvar (\n\t_ io.Reader = (*T)(nil)\n)\n"
   - "package a\n\nvar _ I[int] = (*T)(nil)\n"
   - "package a\n\nfunc f() error {\n\tif err != nil {\n\t\treturn map[error]bool{err: true}\n\t}\n\treturn nil\n}\n"
-  - "package a\n\ntype M map[error]bool\n\nfunc f() error {\n\tif err != nil {\n\t\treturn M{err: true}\n\t}\n\treturn nil\n}\n"
+  - "package a\n\ntype M map[error]bool\n\nfunc f(err error) M {\n\tif err != nil {\n\t\treturn M{err: true}\n\t}\n\treturn nil\n}\n"
+  - "package a\n\ntype M map[error]error\n\nfunc f(err error) M {\n\tif err != nil {\n\t\treturn M{err: nil}\n\t}\n\treturn nil\n}\n"
   - "package a\n\nfunc f() {\n\t_ = (f()).Field\n}\n"
 
 invalid:
@@ -75,3 +76,5 @@ invalid:
   - "package a\n\nfunc f() error {\n\tif err != nil {\n\t\treturn map[string]T{\"a\": {err: nil}}\n\t}\n\treturn nil\n}\n"
   - "if (err != nil) == true {}\n"
   - "if true == (err != nil) {}\n"
+  - "package a\n\ntype T struct{ err error }\n\nfunc f(err error) T {\n\tif err != nil {\n\t\treturn T{err: (nil)}\n\t}\n\treturn T{}\n}\n"
+  - "package a\n\ntype T struct{ err error }\n\nfunc f(err, other error) T {\n\tif err != nil {\n\t\treturn T{err: other}\n\t}\n\treturn T{}\n}\n"
