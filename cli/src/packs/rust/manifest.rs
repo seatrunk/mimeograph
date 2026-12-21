@@ -576,7 +576,11 @@ fn parse_document(text: &str) -> Result<ManifestValues, CoreError> {
         chars: text.chars().collect(),
         index: 0,
     };
-    if parser.chars.first().is_some_and(|character| u32::from(*character) == 0xFEFF) {
+    if parser
+        .chars
+        .first()
+        .is_some_and(|character| u32::from(*character) == 0xFEFF)
+    {
         parser.index = 1;
     }
     let mut values = ManifestValues::default();

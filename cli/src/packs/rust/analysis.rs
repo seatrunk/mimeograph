@@ -104,7 +104,12 @@ fn record_match(
     range: &ParsedRange,
     message: &str,
 ) {
-    let key = (file.to_owned(), rule_id.to_owned(), range.start_byte, range.end_byte);
+    let key = (
+        file.to_owned(),
+        rule_id.to_owned(),
+        range.start_byte,
+        range.end_byte,
+    );
     if accumulator.seen.contains(&key) {
         return;
     }
