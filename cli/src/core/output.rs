@@ -2,7 +2,7 @@ use crate::engine::ScanMatch;
 
 fn push_formatted(output: &mut String, args: std::fmt::Arguments<'_>) {
     if std::fmt::Write::write_fmt(output, args).is_err() {
-        return;
+        output.clear();
     }
 }
 
