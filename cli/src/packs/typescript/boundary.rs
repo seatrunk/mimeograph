@@ -45,10 +45,10 @@ rule:
                         regex: "^require$"
 "#;
 
-struct Data {
-    counts: Counts,
-    diagnostics: Vec<String>,
-    links: Vec<String>,
+pub(super) struct Data {
+    pub(super) counts: Counts,
+    pub(super) diagnostics: Vec<String>,
+    pub(super) links: Vec<String>,
 }
 
 struct Entries {
