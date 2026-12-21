@@ -905,11 +905,17 @@ describe.concurrent(
       const source = "use other::{Result, Bar as None};\n";
       withTree(
         {
-          "Cargo.toml": cargoToml,
+          "Cargo.toml":
+            '[package]\nname = "app"\n[lib]\nname = """alias\\\r\nlib"""\n',
           "src/mixed_import.rs": source,
         },
         {},
         (dir) => {
+          const scan = scanRepo(dir);
+          expect(scan.counts.get("src/mixed_import.rs")?.get(shadowRule)).toBe(
+            2,
+          );
+          expect(scan.diagnostics).toHaveLength(2);
           const result = spawnSync(
             join(repoRoot, "node_modules", ".bin", "ast-grep"),
             [
