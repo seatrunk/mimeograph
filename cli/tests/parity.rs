@@ -394,7 +394,8 @@ impl Repo {
             .arg("--disable-warning=ExperimentalWarning")
             .arg(script_text)
             .args(args)
-            .current_dir(self.path());
+            .current_dir(self.path())
+            .env_clear();
         for (key, value) in env {
             command.env(key, value);
         }
@@ -407,7 +408,7 @@ impl Repo {
         env: &[(OsString, OsString)],
     ) -> Result<CliOutcome, Box<dyn Error>> {
         let mut command = Command::new(env!("CARGO_BIN_EXE_mimeograph"));
-        command.args(args).current_dir(self.path());
+        command.args(args).current_dir(self.path()).env_clear();
         for (key, value) in env {
             command.env(key, value);
         }
