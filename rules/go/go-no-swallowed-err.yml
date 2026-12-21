@@ -59,6 +59,26 @@ utils:
       - kind: binary_expression
         all:
           - any:
+              - pattern: "$_ == $_"
+              - pattern: "$_ != $_"
+          - any:
+              - all:
+                  - has:
+                      field: left
+                      matches: nil-condition
+                  - has:
+                      field: right
+                      regex: "^(true|false)$"
+              - all:
+                  - has:
+                      field: right
+                      matches: nil-condition
+                  - has:
+                      field: left
+                      regex: "^(true|false)$"
+      - kind: binary_expression
+        all:
+          - any:
               - pattern: "$_ && $_"
               - pattern: "$_ || $_"
           - any:
@@ -77,17 +97,33 @@ utils:
             kind: keyed_element
             field: key
             not:
-              inside:
-                kind: composite_literal
-                has:
-                  field: type
-                  any:
-                    - kind: map_type
-                    - kind: array_type
-                    - kind: slice_type
-                    - kind: implicit_length_array_type
-                stopBy:
-                  kind: literal_element
+              any:
+                - inside:
+                    kind: composite_literal
+                    has:
+                      field: type
+                      any:
+                        - kind: map_type
+                        - kind: array_type
+                        - kind: slice_type
+                        - kind: implicit_length_array_type
+                    stopBy:
+                      kind: literal_element
+                - all:
+                    - has:
+                        field: value
+                        not:
+                          regex: "^nil$"
+                    - inside:
+                        kind: composite_literal
+                        has:
+                          field: type
+                          any:
+                            - kind: type_identifier
+                            - kind: qualified_type
+                            - kind: generic_type
+                        stopBy:
+                          kind: literal_element
             stopBy: end
   allowed-if:
     kind: if_statement

@@ -168,6 +168,20 @@ snapshots:
         style: secondary
         start: 22
         end: 37
+  "package a\n\nvar s = \"//go:generate not a directive\"\nvar a int //go:generate x\n":
+    labels:
+      - source: |
+          package a
+
+          var s = "//go:generate not a directive"
+          var a int //go:generate x
+        style: primary
+        start: 0
+        end: 77
+      - source: "//go:generate x"
+        style: secondary
+        start: 61
+        end: 76
   "package a\n\nvar x = T{\n\ta: 1, //go:generate x\n}\n":
     labels:
       - source: |

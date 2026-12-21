@@ -201,4 +201,21 @@ describe.concurrent("go template adoption ratchet", { timeout: 60_000 }, () => {
     const goSum = readFileSync(join(root, "templates/go/go.sum"), "utf8");
     expect(goSum).toContain("github.com/golangci/golangci-lint/v2 v2.16.0");
   });
+
+  test("template golangci config disables exhaustruct_v5 without the deprecated exhaustruct alias", () => {
+    const config = readFileSync(
+      join(root, "templates/go/.golangci.yml"),
+      "utf8",
+    );
+    const disable = /^  disable:\n((?:    - .*\n)+)/m.exec(config);
+    expect(disable).not.toBeNull();
+    const entries = (disable?.[1] ?? "")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== "")
+      .map((line) => line.replace(/^- /, "").replace(/\s+#.*$/, ""));
+    expect(entries).toContain("exhaustruct_v5");
+    expect(entries).not.toContain("exhaustruct");
+    expect(entries.length).toBeLessThanOrEqual(6);
+  });
 });

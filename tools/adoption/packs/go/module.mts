@@ -30,7 +30,7 @@ export function readModule(root: string): string {
     if (match === null) {
       continue;
     }
-    const raw = (match[1] ?? "").replace(/\s+\/\/.*$/, "").trim();
+    const raw = (match[1] ?? "").replace(/\/\/.*$/, "").trim();
     const value = unquote(raw);
     if (value !== "") {
       return value;

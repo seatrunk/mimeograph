@@ -88,6 +88,32 @@ snapshots:
         style: secondary
         start: 3
         end: 26
+  "if (err != nil) == true {}\n":
+    labels:
+      - source: "if (err != nil) == true {}"
+        style: primary
+        start: 0
+        end: 26
+      - source: "nil"
+        style: secondary
+        start: 11
+        end: 14
+      - source: "err != nil"
+        style: secondary
+        start: 4
+        end: 14
+      - source: "(err != nil)"
+        style: secondary
+        start: 3
+        end: 15
+      - source: "true"
+        style: secondary
+        start: 19
+        end: 23
+      - source: "(err != nil) == true"
+        style: secondary
+        start: 3
+        end: 23
   "if err != nil && !os.IsNotExist(err) && verbose { log.Print(err) }\n":
     labels:
       - source: "if err != nil && !os.IsNotExist(err) && verbose { log.Print(err) }"
@@ -256,6 +282,32 @@ snapshots:
         style: secondary
         start: 3
         end: 26
+  "if true == (err != nil) {}\n":
+    labels:
+      - source: "if true == (err != nil) {}"
+        style: primary
+        start: 0
+        end: 26
+      - source: "nil"
+        style: secondary
+        start: 19
+        end: 22
+      - source: "err != nil"
+        style: secondary
+        start: 12
+        end: 22
+      - source: "(err != nil)"
+        style: secondary
+        start: 11
+        end: 23
+      - source: "true"
+        style: secondary
+        start: 3
+        end: 7
+      - source: "true == (err != nil)"
+        style: secondary
+        start: 3
+        end: 23
   "package a\n\nfunc f() error {\n\tif err != nil {\n\t\treturn T{err: nil}\n\t}\n\treturn nil\n}\n":
     labels:
       - source: "if err != nil {\n\t\treturn T{err: nil}\n\t}"
