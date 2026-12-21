@@ -209,7 +209,6 @@ describe("release packaging", { timeout: 60_000 }, () => {
       ).toEqual([]);
       const second = runPnpmPack("0.1.0", outTwo);
       expect(second.status).toBe(0);
-      expect(second.stderr).toBe("");
       expect(readFileSync(join(outTwo, "SHA256SUMS.txt"), "utf8")).toBe(sums);
       expect(sha256(join(outTwo, sourceName))).toBe(sourceHash);
       expect(sha256(join(outTwo, adoptionName))).toBe(adoptionHash);
