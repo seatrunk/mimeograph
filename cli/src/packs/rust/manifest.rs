@@ -133,8 +133,9 @@ fn decode_unicode_escape(parser: &mut Parser, length: usize) -> Result<String, C
         return Err(invalid_syntax(parser, "invalid unicode escape sequence"));
     }
     parser.index += length;
-    let value = u32::from_str_radix(&hex, 16)
-        .map_err(|error| invalid_syntax(parser, format!("invalid unicode escape sequence: {error}")))?;
+    let value = u32::from_str_radix(&hex, 16).map_err(|error| {
+        invalid_syntax(parser, format!("invalid unicode escape sequence: {error}"))
+    })?;
     let Some(decoded) = char::from_u32(value) else {
         return Err(invalid_syntax(parser, "invalid unicode escape sequence"));
     };

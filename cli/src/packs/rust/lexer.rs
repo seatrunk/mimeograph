@@ -354,8 +354,7 @@ pub fn is_member_access(chars: &[char], index: usize) -> bool {
         return true;
     }
     if character == ':' {
-        return previous_non_whitespace(chars, previous)
-            .is_some_and(|before| chars[before] == ':');
+        return previous_non_whitespace(chars, previous).is_some_and(|before| chars[before] == ':');
     }
     false
 }

@@ -15,7 +15,7 @@ use super::boundary::{
     BOUNDARY_RULE_ID, BoundaryMatch, SyntaxCategory, SyntaxEntry, scan_boundary,
 };
 use super::lexer::{
-    ClosureEvent, closure_events, byte_offset, followed_by_double_colon, is_member_access,
+    ClosureEvent, byte_offset, closure_events, followed_by_double_colon, is_member_access,
     lex_chars, lex_identifiers, line_of, next_non_whitespace, normalize_identifier,
     opens_closure_parameters, previous_non_whitespace,
 };
@@ -248,7 +248,8 @@ fn walk_rust_files(
     } else {
         root.join(relative_dir)
     };
-    let entries = std::fs::read_dir(&absolute).map_err(|error| CoreError::new(error.to_string()))?;
+    let entries =
+        std::fs::read_dir(&absolute).map_err(|error| CoreError::new(error.to_string()))?;
     for entry in entries {
         let entry = entry.map_err(|error| CoreError::new(error.to_string()))?;
         let name = entry_name(&entry);
@@ -417,11 +418,7 @@ fn range_from_scan_match(source: &str, matched: &ScanMatch) -> ParsedRange {
     }
 }
 
-fn scan_rules(
-    rules: &RuleSet,
-    file: &str,
-    source: &str,
-) -> Result<Vec<ScanMatch>, CoreError> {
+fn scan_rules(rules: &RuleSet, file: &str, source: &str) -> Result<Vec<ScanMatch>, CoreError> {
     match rules.scan_file(file, source) {
         RuleOutcome::Value(matches) => Ok(matches),
         RuleOutcome::Failure(error) => Err(CoreError::new(error.message().to_owned())),
@@ -486,13 +483,7 @@ fn add_unsafe_token_matches(
             if covered {
                 continue;
             }
-            record_match(
-                accumulator,
-                file,
-                UNSAFE_RULE_ID,
-                &range,
-                NO_UNSAFE_MESSAGE,
-            );
+            record_match(accumulator, file, UNSAFE_RULE_ID, &range, NO_UNSAFE_MESSAGE);
         }
     }
 }

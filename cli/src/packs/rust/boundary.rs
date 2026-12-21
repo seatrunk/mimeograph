@@ -14,13 +14,11 @@ use super::lexer::{
 pub const BOUNDARY_RULE_ID: &str = "rs-feature-boundaries";
 
 const PATH_ATTRIBUTE_MESSAGE: &str = "Rust feature boundaries forbid `#[path = ...]` and `#![path = ...]` attributes (including raw `r#path` and attributes inside `cfg_attr`); keep each module at its normal file path.";
-const INCLUDE_MESSAGE: &str =
-    "Rust feature boundaries forbid `include!(...)` in source files; move the included code into a real module file.";
+const INCLUDE_MESSAGE: &str = "Rust feature boundaries forbid `include!(...)` in source files; move the included code into a real module file.";
 const FEATURE_MOD_MESSAGE: &str = "Modules inside a feature must stay private and use a separate file (`mod name;`); visibility modifiers on `mod` and inline `mod name { ... }` bodies outside `#[cfg(test)]` are forbidden.";
 const SHARED_MESSAGE: &str = "Files under shared cannot reference `features` (including a feature root); keep shared independent of features.";
 const FEATURE_ROOT_MESSAGE: &str = "Use-of-feature boundary violation: access another feature only through its root public exports; feature submodules, private root items and unresolved root names are not reachable from outside the feature.";
-const GLOB_MESSAGE: &str =
-    "Rust feature boundaries forbid glob imports of `features` or of another feature (`features::*`, `features::<name>::*`).";
+const GLOB_MESSAGE: &str = "Rust feature boundaries forbid glob imports of `features` or of another feature (`features::*`, `features::<name>::*`).";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyntaxCategory {
@@ -276,9 +274,8 @@ impl UseParser {
 
     fn parse_as_alias(&mut self) -> Option<String> {
         let as_token = self.tokens.get(self.cursor);
-        let matches_as = as_token.is_some_and(|token| {
-            token.kind == UseTokenKind::Ident && token.text == "as"
-        });
+        let matches_as =
+            as_token.is_some_and(|token| token.kind == UseTokenKind::Ident && token.text == "as");
         if !matches_as {
             return None;
         }
@@ -567,7 +564,8 @@ fn feature_membership(source_root: &str, file: &str) -> Option<FeatureMembership
 }
 
 fn is_shared_file(source_root: &str, file: &str) -> bool {
-    file == format!("{source_root}/shared.rs") || file.starts_with(&format!("{source_root}/shared/"))
+    file == format!("{source_root}/shared.rs")
+        || file.starts_with(&format!("{source_root}/shared/"))
 }
 
 fn is_mod_text(text: &str) -> Result<bool, CoreError> {
@@ -578,10 +576,7 @@ fn is_mod_text(text: &str) -> Result<bool, CoreError> {
 }
 
 fn is_use_text(text: &str) -> Result<bool, CoreError> {
-    matches_pattern(
-        r"(?s)^\s*(?:pub\s*(?:\([^)]*\)\s*)?)?use\s+",
-        text,
-    )
+    matches_pattern(r"(?s)^\s*(?:pub\s*(?:\([^)]*\)\s*)?)?use\s+", text)
 }
 
 fn is_item_text(text: &str) -> Result<bool, CoreError> {
@@ -591,9 +586,7 @@ fn is_item_text(text: &str) -> Result<bool, CoreError> {
     )
 }
 
-fn classify_entries(
-    entries: &[SyntaxEntry],
-) -> Result<BTreeMap<String, FileSyntax>, CoreError> {
+fn classify_entries(entries: &[SyntaxEntry]) -> Result<BTreeMap<String, FileSyntax>, CoreError> {
     let mut files: BTreeMap<String, FileSyntax> = BTreeMap::new();
     for entry in entries {
         let syntax = files.entry(entry.file.clone()).or_default();
@@ -633,10 +626,7 @@ fn mod_is_inline(text: &str) -> Result<bool, CoreError> {
 
 fn is_attribute_gap(text: &str) -> bool {
     text.chars().all(|character| {
-        character == '#'
-            || character == '['
-            || character == ']'
-            || is_whitespace(character)
+        character == '#' || character == '[' || character == ']' || is_whitespace(character)
     })
 }
 
@@ -645,14 +635,12 @@ fn is_cfg_test_attribute(text: &str) -> bool {
         .iter()
         .map(|token| normalize_identifier(&token.text).to_owned())
         .collect();
-    names.len() == 2 && names.first().is_some_and(|name| name == "cfg") && names.get(1).is_some_and(|name| name == "test")
+    names.len() == 2
+        && names.first().is_some_and(|name| name == "cfg")
+        && names.get(1).is_some_and(|name| name == "test")
 }
 
-fn has_cfg_test_before(
-    mod_entry: &SyntaxEntry,
-    attributes: &[SyntaxEntry],
-    content: &str,
-) -> bool {
+fn has_cfg_test_before(mod_entry: &SyntaxEntry, attributes: &[SyntaxEntry], content: &str) -> bool {
     let mut sorted: Vec<&SyntaxEntry> = attributes.iter().collect();
     sorted.sort_by(|left, right| right.end_byte.cmp(&left.end_byte));
     let mut cursor_byte = mod_entry.start_byte;
@@ -717,11 +705,7 @@ fn parse_item_declaration(text: &str) -> Result<Option<ItemDeclaration>, CoreErr
                 continue;
             }
             if let Some(name) = tokens.get(index + 1) {
-                if name
-                    .chars()
-                    .next()
-                    .is_some_and(is_identifier_start)
-                {
+                if name.chars().next().is_some_and(is_identifier_start) {
                     return Ok(Some(ItemDeclaration {
                         name: name.clone(),
                         kind: "const".to_owned(),
@@ -733,17 +717,11 @@ fn parse_item_declaration(text: &str) -> Result<Option<ItemDeclaration>, CoreErr
         }
         if keywords.contains(&word) {
             let mut name_index = index + 1;
-            if word == "static"
-                && tokens.get(name_index).is_some_and(|token| token == "mut")
-            {
+            if word == "static" && tokens.get(name_index).is_some_and(|token| token == "mut") {
                 name_index += 1;
             }
             if let Some(name) = tokens.get(name_index) {
-                if name
-                    .chars()
-                    .next()
-                    .is_some_and(is_identifier_start)
-                {
+                if name.chars().next().is_some_and(is_identifier_start) {
                     return Ok(Some(ItemDeclaration {
                         name: name.clone(),
                         kind: word.to_owned(),
@@ -1041,7 +1019,9 @@ pub fn scan_boundary(
             }
             let first = relative.split('/').next().unwrap_or("");
             if first.ends_with(".rs") {
-                feature.submodules.insert(first[..first.len() - 3].to_owned());
+                feature
+                    .submodules
+                    .insert(first[..first.len() - 3].to_owned());
             } else if !first.is_empty() {
                 feature.submodules.insert(first.to_owned());
             }
@@ -1060,9 +1040,7 @@ pub fn scan_boundary(
     for feature in features.values_mut() {
         let root_files: Vec<String> = feature.root_files.iter().cloned().collect();
         for root_file in root_files {
-            let content = contents
-                .get(&root_file)
-                .map_or("", String::as_str);
+            let content = contents.get(&root_file).map_or("", String::as_str);
             let Some(syntax) = syntax_by_file.get(&root_file) else {
                 continue;
             };
@@ -1074,9 +1052,7 @@ pub fn scan_boundary(
                 }
                 if let Some(declaration) = parse_item_declaration(&item_entry.text)? {
                     if declaration.exported {
-                        feature
-                            .exports
-                            .insert(declaration.name, declaration.kind);
+                        feature.exports.insert(declaration.name, declaration.kind);
                     }
                 }
             }
@@ -1228,8 +1204,7 @@ pub fn scan_boundary(
                     other_index != index
                         && other.start_byte <= entry.start_byte
                         && entry.end_byte <= other.end_byte
-                        && (other.start_byte < entry.start_byte
-                            || other.end_byte > entry.end_byte)
+                        && (other.start_byte < entry.start_byte || other.end_byte > entry.end_byte)
                 });
             if !contained {
                 maximal_scoped.push(entry);
