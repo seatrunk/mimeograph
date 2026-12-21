@@ -244,8 +244,8 @@ class Repo {
     );
     return {
       status: result.status ?? -1,
-      stdout: result.stdout,
-      stderr: result.stderr,
+      stdout: result.stdout ?? "",
+      stderr: result.stderr ?? "",
       text: `${result.stdout}${result.stderr}`,
     };
   }

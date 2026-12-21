@@ -60,7 +60,13 @@ test("linkOrCopy rethrows a link error other than EXDEV", () => {
     const fail = (): void => {
       throw eacces;
     };
-    expect(() => linkOrCopy(source, destination, 1, 1, fail)).toThrow(eacces);
+    let caught: unknown;
+    try {
+      linkOrCopy(source, destination, 1, 1, fail);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBe(eacces);
     expect(existsSync(destination)).toBe(false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
