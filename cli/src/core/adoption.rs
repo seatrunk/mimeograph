@@ -198,6 +198,9 @@ fn scan_strict(cwd: &Path, options: &mut CommandOptions<'_>) -> Result<i32, Core
         write_line(options.stderr, diagnostic)?;
     }
     for pack in options.packs {
+        if pack.id() == "rust" {
+            continue;
+        }
         let described = resolve(pack.describe_violations(&ctx, None))?;
         print_ast_diagnostics(&described, options.stdout, options.stderr)?;
     }
@@ -284,6 +287,9 @@ fn scan_inner(options: &mut CommandOptions<'_>) -> Result<i32, CoreError> {
         }
     }
     for pack in options.packs {
+        if pack.id() == "rust" {
+            continue;
+        }
         let described = resolve(pack.describe_violations(&ctx, Some(&problem_files)))?;
         print_ast_diagnostics(&described, options.stdout, options.stderr)?;
     }
