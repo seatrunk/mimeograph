@@ -14,7 +14,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import rustPack from "../tools/adoption/packs/rust/index.mts";
-import { baselineFile, copyTree } from "./adoption-repo.ts";
+import {
+  baselineFile,
+  copyTree,
+  withMimeographBinEnv,
+} from "./adoption-repo.ts";
 
 const rustConfig = JSON.stringify({
   version: 1,
@@ -51,15 +55,16 @@ interface CliResult {
   readonly text: string;
 }
 
+interface CliRepo {
+  adoption(command: string, extra: Record<string, string>): Promise<CliResult>;
+}
+
 async function runCli(
-  repo: {
-    dir: string;
-    env(extra: Record<string, string>): NodeJS.ProcessEnv;
-  },
+  repo: CliRepo,
   command: string,
   extra: Record<string, string> = {},
 ): Promise<CliResult> {
-  return await runCliWorker(repo.dir, command, repo.env(extra));
+  return await repo.adoption(command, extra);
 }
 
 const suppressionFiles: Record<string, string> = {
@@ -417,11 +422,16 @@ process.on("message", (message) => {
 });
 `;
 
-function templateKey(files: Record<string, string>, branch: string): string {
+function templateKey(
+  files: Record<string, string>,
+  branch: string,
+  mimeographBin: string,
+): string {
   const entries = Object.entries(files).sort(([a], [b]) =>
     a < b ? -1 : a > b ? 1 : 0,
   );
-  return `${branch}\0${JSON.stringify(entries)}`;
+  const mode = mimeographBin === "" ? "node" : `bin:${mimeographBin}`;
+  return `${branch}\0${mode}\0${JSON.stringify(entries)}`;
 }
 
 function snapshot(dir: string): string {
@@ -537,9 +547,11 @@ class Repo {
   readonly templateKey: string;
   private readonly parent: string;
   private readonly bin: string;
+  private readonly mimeographBin: string;
 
   constructor(files: Record<string, string>, branch = "main") {
-    this.templateKey = templateKey(files, branch);
+    this.mimeographBin = (process.env.MIMEOGRAPH_BIN ?? "").trim();
+    this.templateKey = templateKey(files, branch, this.mimeographBin);
     this.parent = mkdtempSync(join(tmpdir(), "adoption-"));
     this.dir = join(this.parent, "repo");
     this.bin = join(repoRoot, "node_modules", ".bin");
@@ -549,11 +561,18 @@ class Repo {
       return;
     }
     mkdirSync(this.dir);
-    for (const entry of ["rules", "sgconfig.yml"]) {
-      cpSync(join(repoRoot, entry), join(this.dir, entry), { recursive: true });
+    if (this.mimeographBin === "") {
+      for (const entry of ["rules", "sgconfig.yml"]) {
+        cpSync(join(repoRoot, entry), join(this.dir, entry), {
+          recursive: true,
+        });
+      }
+      symlinkSync(join(repoRoot, "tools"), join(this.dir, "tools"));
+      symlinkSync(
+        join(repoRoot, "node_modules"),
+        join(this.dir, "node_modules"),
+      );
     }
-    symlinkSync(join(repoRoot, "tools"), join(this.dir, "tools"));
-    symlinkSync(join(repoRoot, "node_modules"), join(this.dir, "node_modules"));
     writeFileSync(join(this.dir, ".gitignore"), "node_modules\n");
     this.write(files);
     this.git("init", "-q", "-b", branch);
@@ -626,7 +645,23 @@ class Repo {
     extra: Record<string, string> = {},
     cwd: string = this.dir,
   ): Promise<CliResult> {
-    return await runCliWorker(cwd, command, this.env(extra));
+    const env = this.env(extra);
+    if (this.mimeographBin !== "") {
+      const result = spawnSync(this.mimeographBin, [command], {
+        cwd,
+        encoding: "utf8",
+        env,
+      });
+      const stdout = result.stdout ?? "";
+      const stderr = result.stderr ?? "";
+      return {
+        status: result.status ?? -1,
+        stdout,
+        stderr,
+        text: `${stdout}${stderr}`,
+      };
+    }
+    return await runCliWorker(cwd, command, env);
   }
 
   baseline(): Record<string, Record<string, number>> {
@@ -679,6 +714,40 @@ describe.concurrent(
   "rust adoption pack integration",
   { timeout: 120_000 },
   () => {
+    test("under MIMEOGRAPH_BIN the local Repo runs the binary without repository tool files", async () => {
+      const binDir = mkdtempSync(join(tmpdir(), "mimeograph-bin-"));
+      try {
+        const binary = join(binDir, "mimeograph");
+        writeFileSync(binary, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n", {
+          mode: 0o755,
+        });
+        const repo = withMimeographBinEnv(binary, () => {
+          return new Repo({
+            "mimeograph.json": rustConfig,
+            "src/clean.rs": "pub fn clean() {}\n",
+          });
+        });
+        try {
+          for (const entry of [
+            "rules",
+            "sgconfig.yml",
+            "tools",
+            "node_modules",
+          ]) {
+            expect(repo.exists(entry)).toBe(false);
+          }
+          const result = await runCli(repo, "scan");
+          expect(result.status).toBe(0);
+          expect(result.stdout).toBe("scan\n");
+          expect(result.stderr).toBe("");
+        } finally {
+          repo.destroy();
+        }
+      } finally {
+        rmSync(binDir, { recursive: true, force: true });
+      }
+    });
+
     test("declares exactly the nine rs-prefixed rules and rust identity", () => {
       expect(rustPack.id).toBe("rust");
       expect(rustPack.extensions).toEqual([".rs"]);

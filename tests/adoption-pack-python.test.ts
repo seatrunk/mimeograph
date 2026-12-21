@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
@@ -12,7 +13,12 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import pythonPack from "../tools/adoption/packs/python/index.mts";
-import { adopted, baselineFile, withRepo } from "./adoption-repo.ts";
+import {
+  adopted,
+  baselineFile,
+  withMimeographBinEnv,
+  withRepo,
+} from "./adoption-repo.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
@@ -185,15 +191,18 @@ describe.concurrent("python adoption pack", { timeout: 120_000 }, () => {
       },
     ));
 
-  test("scan outside a git repository ignores the root .venv and scans nested ones", () => {
+  function outsideGitScenario(): void {
+    const mimeographBin = (process.env.MIMEOGRAPH_BIN ?? "").trim();
     const parent = mkdtempSync(join(tmpdir(), "python-pack-"));
     const dir = join(parent, "repo");
     try {
       mkdirSync(dir);
-      cpSync(join(root, "rules"), join(dir, "rules"), { recursive: true });
-      cpSync(join(root, "sgconfig.yml"), join(dir, "sgconfig.yml"));
-      symlinkSync(join(root, "tools"), join(dir, "tools"));
-      symlinkSync(join(root, "node_modules"), join(dir, "node_modules"));
+      if (mimeographBin === "") {
+        cpSync(join(root, "rules"), join(dir, "rules"), { recursive: true });
+        cpSync(join(root, "sgconfig.yml"), join(dir, "sgconfig.yml"));
+        symlinkSync(join(root, "tools"), join(dir, "tools"));
+        symlinkSync(join(root, "node_modules"), join(dir, "node_modules"));
+      }
       writeFileSync(join(dir, "mimeograph.json"), pythonConfig);
       mkdirSync(join(dir, "src"), { recursive: true });
       writeFileSync(join(dir, "src/clean.py"), "x = 1\n");
@@ -205,25 +214,42 @@ describe.concurrent("python adoption pack", { timeout: 120_000 }, () => {
         NO_COLOR: "1",
         PATH: `${join(root, "node_modules", ".bin")}:${process.env.PATH ?? ""}`,
       };
-      const command = [
-        "--disable-warning=ExperimentalWarning",
-        join(dir, "tools/adoption/cli.mts"),
-        "scan",
-      ];
-      const rootOnly = spawnSync("node", command, {
-        cwd: dir,
-        encoding: "utf8",
-        env,
-      });
+      if (mimeographBin !== "") {
+        for (const entry of [
+          "rules",
+          "sgconfig.yml",
+          "tools",
+          "node_modules",
+        ]) {
+          expect(existsSync(join(dir, entry))).toBe(false);
+        }
+      }
+      const runScan = () =>
+        mimeographBin !== ""
+          ? spawnSync(mimeographBin, ["scan"], {
+              cwd: dir,
+              encoding: "utf8",
+              env,
+            })
+          : spawnSync(
+              "node",
+              [
+                "--disable-warning=ExperimentalWarning",
+                join(dir, "tools/adoption/cli.mts"),
+                "scan",
+              ],
+              {
+                cwd: dir,
+                encoding: "utf8",
+                env,
+              },
+            );
+      const rootOnly = runScan();
       expect(rootOnly.status).toBe(0);
       const nestedVenv = join(dir, "pkg/.venv");
       mkdirSync(nestedVenv, { recursive: true });
       writeFileSync(join(nestedVenv, "nested.py"), "# forbidden\n");
-      const nested = spawnSync("node", command, {
-        cwd: dir,
-        encoding: "utf8",
-        env,
-      });
+      const nested = runScan();
       const output = `${nested.stdout ?? ""}${nested.stderr ?? ""}`;
       expect(nested.status).toBe(1);
       expect(output).toContain("pkg/.venv/nested.py");
@@ -231,6 +257,34 @@ describe.concurrent("python adoption pack", { timeout: 120_000 }, () => {
       expect(output).not.toContain(".venv/lib");
     } finally {
       rmSync(parent, { recursive: true, force: true });
+    }
+  }
+
+  test(
+    "scan outside a git repository ignores the root .venv and scans nested ones",
+    outsideGitScenario,
+  );
+
+  test("under MIMEOGRAPH_BIN scan outside a git repository runs the binary without repository tool files", async () => {
+    const binDir = mkdtempSync(join(tmpdir(), "mimeograph-bin-"));
+    try {
+      const binary = join(binDir, "mimeograph");
+      writeFileSync(
+        binary,
+        [
+          "#!/bin/sh",
+          "if [ -d pkg/.venv ]; then",
+          "  printf '%s\\n' 'pkg/.venv/nested.py: py-no-comments' >&2",
+          "  exit 1",
+          "fi",
+          "exit 0",
+          "",
+        ].join("\n"),
+        { mode: 0o755 },
+      );
+      await withMimeographBinEnv(binary, outsideGitScenario);
+    } finally {
+      rmSync(binDir, { recursive: true, force: true });
     }
   });
 });

@@ -1,8 +1,13 @@
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { legacy, swallowedCatch, withRepo } from "./adoption-repo.ts";
+import {
+  legacy,
+  swallowedCatch,
+  withMimeographBinEnv,
+  withRepo,
+} from "./adoption-repo.ts";
 
 type TestRepo = Parameters<Parameters<typeof withRepo>[1]>[0];
 
@@ -174,14 +179,22 @@ async function runScenario(root: string): Promise<{
     if (root === "lib") {
       repo.write({ "src/ignored.ts": swallowedCatch });
     }
+    const hasRules = repo.exists("rules/core/no-use-effect.yml");
+    const hasConfig = repo.exists("sgconfig.yml");
     const beforeTree = tree(repo.dir);
-    const beforeRules = repo.read("rules/core/no-use-effect.yml");
-    const beforeConfig = repo.read("sgconfig.yml");
+    const beforeRules = hasRules
+      ? repo.read("rules/core/no-use-effect.yml")
+      : "";
+    const beforeConfig = hasConfig ? repo.read("sgconfig.yml") : "";
     const strict = runIsolated(repo, "scan");
     expect(strict.leftovers).toEqual([]);
     expect(tree(repo.dir)).toEqual(beforeTree);
-    expect(repo.read("rules/core/no-use-effect.yml")).toBe(beforeRules);
-    expect(repo.read("sgconfig.yml")).toBe(beforeConfig);
+    if (hasRules) {
+      expect(repo.read("rules/core/no-use-effect.yml")).toBe(beforeRules);
+    }
+    if (hasConfig) {
+      expect(repo.read("sgconfig.yml")).toBe(beforeConfig);
+    }
     const init = runIsolated(repo, "init");
     expect(init.leftovers).toEqual([]);
     expect(init.status).toBe(0);
@@ -231,5 +244,35 @@ describe.concurrent("adoption source root", { timeout: 120_000 }, () => {
     expect(sortedLines(problemOutput(normalizeLib(lib.adoption.text)))).toEqual(
       sortedLines(problemOutput(src.adoption.text)),
     );
+  });
+
+  test("under MIMEOGRAPH_BIN the scenario runs the binary without repository tool files", async () => {
+    const binDir = mkdtempSync(join(tmpdir(), "mimeograph-bin-"));
+    try {
+      const binary = join(binDir, "mimeograph");
+      writeFileSync(
+        binary,
+        [
+          "#!/bin/sh",
+          "printf '%s\\n' \"$1\"",
+          'if [ "$1" = init ]; then',
+          "  mkdir -p adoption",
+          '  printf \'{"version":1,"violations":{}}\' > adoption/baseline.json',
+          "fi",
+          "exit 0",
+          "",
+        ].join("\n"),
+        { mode: 0o755 },
+      );
+      const result = await withMimeographBinEnv(binary, () => {
+        return runScenario("src");
+      });
+      expect(result.strict).toEqual({ status: 0, text: "scan\n" });
+      expect(result.init).toEqual({ status: 0, text: "init\n" });
+      expect(result.baseline).toEqual({});
+      expect(result.adoption).toEqual({ status: 0, text: "scan\n" });
+    } finally {
+      rmSync(binDir, { recursive: true, force: true });
+    }
   });
 });

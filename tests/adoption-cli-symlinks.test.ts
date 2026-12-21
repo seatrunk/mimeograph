@@ -1,7 +1,33 @@
-import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { adopted, legacy, swallowedCatch, withRepo } from "./adoption-repo.ts";
+import {
+  adopted,
+  legacy,
+  swallowedCatch,
+  withMimeographBinEnv,
+  withRepo,
+} from "./adoption-repo.ts";
+
+function realNodeModulesScenario(): Promise<void> {
+  return withRepo({ "src/clean.ts": "export const clean = 1;\n" }, (repo) => {
+    const mimeographBin = (process.env.MIMEOGRAPH_BIN ?? "").trim();
+    if (mimeographBin !== "") {
+      for (const entry of ["rules", "sgconfig.yml", "tools", "node_modules"]) {
+        expect(repo.exists(entry)).toBe(false);
+      }
+    }
+    repo.write({ ".gitignore": "dist/\n" });
+    rmSync(join(repo.dir, "node_modules"), { force: true });
+    mkdirSync(join(repo.dir, "node_modules/pkg"), { recursive: true });
+    writeFileSync(join(repo.dir, "node_modules/pkg/probe.ts"), swallowedCatch);
+    expect(repo.adoption("scan").status).toBe(0);
+    const init = repo.adoption("init");
+    expect(init.status).toBe(0);
+    expect(repo.baseline()).toEqual({});
+  });
+}
 
 describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
   test("a new symlink in src is strict, including directory and broken links", () =>
@@ -154,20 +180,30 @@ describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
       },
     ));
 
-  test("a real node_modules directory is not scanned", () =>
-    withRepo({ "src/clean.ts": "export const clean = 1;\n" }, (repo) => {
-      repo.write({ ".gitignore": "dist/\n" });
-      unlinkSync(join(repo.dir, "node_modules"));
-      mkdirSync(join(repo.dir, "node_modules/pkg"), { recursive: true });
+  test("a real node_modules directory is not scanned", realNodeModulesScenario);
+
+  test("a real node_modules directory works under MIMEOGRAPH_BIN without repository tool files", async () => {
+    const binDir = mkdtempSync(join(tmpdir(), "mimeograph-bin-"));
+    try {
+      const binary = join(binDir, "mimeograph");
       writeFileSync(
-        join(repo.dir, "node_modules/pkg/probe.ts"),
-        swallowedCatch,
+        binary,
+        [
+          "#!/bin/sh",
+          "printf '%s\\n' \"$@\"",
+          'if [ "$1" = init ]; then',
+          "  mkdir -p adoption",
+          '  printf \'{"version":1,"violations":{}}\' > adoption/baseline.json',
+          "fi",
+          "",
+        ].join("\n"),
+        { mode: 0o755 },
       );
-      expect(repo.adoption("scan").status).toBe(0);
-      const init = repo.adoption("init");
-      expect(init.status).toBe(0);
-      expect(repo.baseline()).toEqual({});
-    }));
+      await withMimeographBinEnv(binary, () => realNodeModulesScenario());
+    } finally {
+      rmSync(binDir, { recursive: true, force: true });
+    }
+  });
 
   test("a suppression comment in adoption mode reports the file and is prohibited", () =>
     withRepo(legacy, (repo) => {
