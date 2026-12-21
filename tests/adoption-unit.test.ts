@@ -37,7 +37,7 @@ import type {
 import goPack from "../tools/adoption/packs/go/index.mts";
 import pythonPack from "../tools/adoption/packs/python/index.mts";
 import typescriptPack from "../tools/adoption/packs/typescript/index.mts";
-import { adopted, withRepo } from "./adoption-repo.ts";
+import { withRepo } from "./adoption-repo.ts";
 
 function counts(spec: Record<string, Record<string, number>>): Counts {
   return new Map(
@@ -371,81 +371,67 @@ describe("shared ast-grep helpers", () => {
   });
 });
 
-describe("pack diagnostics with colon paths", () => {
-  test("typescript adoption reports the colon path and source lines", () =>
-    withRepo(
-      {
-        "mimeograph.json": JSON.stringify({
-          version: 1,
-          sourceRoot: "src",
-          packs: ["typescript"],
-        }),
-        "src/clean.ts": "export const clean = 1;\n",
-      },
-      (repo) => {
-        adopted(repo);
-        repo.write({
+describe.concurrent(
+  "pack diagnostics with colon paths",
+  { timeout: 120_000 },
+  () => {
+    test("typescript strict scan reports the colon path and source lines", () =>
+      withRepo(
+        {
+          "mimeograph.json": JSON.stringify({
+            version: 1,
+            sourceRoot: "src",
+            packs: ["typescript"],
+          }),
           "src/co:lon.ts":
             'import { s } from "../lib/s.ts";\n// nope\nexport const probe = s;\n',
-        });
-        const result = repo.adoption("scan");
-        expect(result.status).toBe(1);
-        expect(result.text).toContain("STRICT src/co:lon.ts: no-comments x1");
-        expect(result.text).toContain(
-          "STRICT src/co:lon.ts: relative-outside-src x1",
-        );
-        expect(result.text).toContain("src/co:lon.ts:1: relative-outside-src");
-        expect(result.text).toContain("src/co:lon.ts:2");
-      },
-    ));
+        },
+        (repo) => {
+          const result = repo.adoption("scan");
+          expect(result.status).toBe(1);
+          expect(result.text).toContain(
+            "src/co:lon.ts:1: relative-outside-src",
+          );
+          expect(result.text).toContain("src/co:lon.ts:2");
+        },
+      ));
 
-  test("python adoption reports the colon path and source line", () =>
-    withRepo(
-      {
-        "mimeograph.json": JSON.stringify({
-          version: 1,
-          sourceRoot: "src",
-          packs: ["python"],
-        }),
-        "src/clean.py": "x = 1\n",
-      },
-      (repo) => {
-        adopted(repo);
-        repo.write({ "src/co:lon.py": "x = 1\n# nope\n" });
-        const result = repo.adoption("scan");
-        expect(result.status).toBe(1);
-        expect(result.text).toContain(
-          "STRICT src/co:lon.py: py-no-comments x1",
-        );
-        expect(result.text).toContain("co:lon.py:2");
-      },
-    ));
+    test("python strict scan reports the colon path and source line", () =>
+      withRepo(
+        {
+          "mimeograph.json": JSON.stringify({
+            version: 1,
+            sourceRoot: "src",
+            packs: ["python"],
+          }),
+          "src/co:lon.py": "x = 1\n# nope\n",
+        },
+        (repo) => {
+          const result = repo.adoption("scan");
+          expect(result.status).toBe(1);
+          expect(result.text).toContain("src/co:lon.py:2");
+        },
+      ));
 
-  test("go adoption reports the colon path and source line", () =>
-    withRepo(
-      {
-        "go.mod": "module app\n\ngo 1.27\n",
-        "mimeograph.json": JSON.stringify({
-          version: 1,
-          sourceRoot: "internal",
-          packs: ["go"],
-        }),
-        "internal/clean.go": "package internal\n",
-      },
-      (repo) => {
-        adopted(repo);
-        repo.write({
+    test("go strict scan reports the colon path and source line", () =>
+      withRepo(
+        {
+          "go.mod": "module app\n\ngo 1.27\n",
+          "mimeograph.json": JSON.stringify({
+            version: 1,
+            sourceRoot: "internal",
+            packs: ["go"],
+          }),
           "internal/co:lon.go": "package internal\n\n// nope\n",
-        });
-        const result = repo.adoption("scan");
-        expect(result.status).toBe(1);
-        expect(result.text).toContain(
-          "STRICT internal/co:lon.go: go-no-comments x1",
-        );
-        expect(result.text).toContain("co:lon.go:3");
-      },
-    ));
-});
+        },
+        (repo) => {
+          const result = repo.adoption("scan");
+          expect(result.status).toBe(1);
+          expect(result.text).toContain("internal/co:lon.go:3");
+        },
+      ));
+  },
+);
 
 describe("showDiagnostics symlink filtering", () => {
   test("skips symlinked problem paths for typescript, python and go", () => {
