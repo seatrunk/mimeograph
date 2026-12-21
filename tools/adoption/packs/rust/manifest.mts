@@ -108,21 +108,47 @@ function consumeNewline(parser: ParserState): void {
 }
 
 function decodeBasicEscape(parser: ParserState, multiline: boolean): string {
+  if (multiline) {
+    let lineEnd = parser.index;
+    while (parser.text[lineEnd] === " " || parser.text[lineEnd] === "\t") {
+      lineEnd += 1;
+    }
+    let lineBreak = 0;
+    if (parser.text[lineEnd] === "\n") {
+      lineBreak = 1;
+    } else if (
+      parser.text[lineEnd] === "\r" &&
+      parser.text[lineEnd + 1] === "\n"
+    ) {
+      lineBreak = 2;
+    }
+    if (lineBreak > 0) {
+      parser.index = lineEnd + lineBreak;
+      while (parser.index < parser.text.length) {
+        const char = parser.text[parser.index] ?? "";
+        if (char === " " || char === "\t" || char === "\n") {
+          parser.index += 1;
+          continue;
+        }
+        if (char === "\r") {
+          if (parser.text[parser.index + 1] === "\n") {
+            parser.index += 2;
+            continue;
+          }
+          throw invalidSyntax(
+            parser,
+            "invalid carriage return after line continuation",
+          );
+        }
+        break;
+      }
+      return "";
+    }
+  }
   const escape = parser.text[parser.index];
   parser.index += 1;
   if (escape === undefined) {
     throw invalidSyntax(parser, "unterminated escape sequence");
-  }
-  if (escape === "\n" && multiline) {
-    while (parser.index < parser.text.length) {
-      const char = parser.text[parser.index] ?? "";
-      if (char === " " || char === "\t" || char === "\r" || char === "\n") {
-        parser.index += 1;
-        continue;
-      }
-      break;
-    }
-    return "";
   }
   if (escape === "b") {
     return "\b";

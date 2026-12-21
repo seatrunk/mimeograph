@@ -15,6 +15,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import rustPack from "../tools/adoption/packs/rust/index.mts";
+import { readManifest } from "../tools/adoption/packs/rust/manifest.mts";
 import { copyTree } from "./adoption-repo.ts";
 
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
@@ -34,8 +35,17 @@ const cargoToml = [
 ].join("\n");
 
 const boundaryRule = "rs-feature-boundaries";
+const panicRule = "rs-no-panic-or-swallowed-err";
+const shadowRule = "rs-no-shadow-prelude";
 const parseRule = "rs-parse-error";
 const symlinkRule = "rs-symlink-in-src";
+
+interface ShadowScanEntry {
+  readonly ruleId: string;
+  readonly range: {
+    readonly byteOffset: { readonly start: number; readonly end: number };
+  };
+}
 
 function writeFiles(root: string, files: Record<string, string>): void {
   for (const [path, content] of Object.entries(files)) {
@@ -109,6 +119,118 @@ function scanRepo(
 ) {
   return scanContext(context(dir, mode, sourceRoot));
 }
+
+const ruleGuardFiles: Record<string, string> = {
+  "src/typed_call.rs": [
+    "fn fallible() -> Result<(), ()> {",
+    "    Ok(())",
+    "}",
+    "",
+    "pub fn f() {",
+    "    let _: Result<(), ()> = fallible();",
+    "}",
+    "",
+  ].join("\n"),
+  "src/typed_macro.rs": [
+    "pub fn f() {",
+    '    let _: String = format!("x");',
+    "}",
+    "",
+  ].join("\n"),
+  "src/typed_await.rs": [
+    "async fn fetch() -> u32 {",
+    "    1",
+    "}",
+    "",
+    "pub async fn f() {",
+    "    let _: u32 = fetch().await;",
+    "}",
+    "",
+  ].join("\n"),
+  "src/typed_tuple.rs": [
+    "fn fallible() -> Result<(), ()> {",
+    "    Ok(())",
+    "}",
+    "",
+    "pub fn f() {",
+    "    let (_): Result<(), ()> = fallible();",
+    "}",
+    "",
+  ].join("\n"),
+  "src/typed_valid.rs": [
+    "fn fallible() -> Result<(), ()> {",
+    "    Ok(())",
+    "}",
+    "",
+    "pub fn f() -> Result<(), ()> {",
+    "    let value = 1;",
+    "    let _: u32 = value;",
+    "    let (_): u32 = value;",
+    "    let _: Result<(), ()> = fallible()?;",
+    "    Ok(())",
+    "}",
+    "",
+  ].join("\n"),
+  "src/qualified_unwrap.rs": [
+    "pub fn f(r: Result<u8, ()>) -> u8 {",
+    "    Result::unwrap(r)",
+    "}",
+    "",
+  ].join("\n"),
+  "src/import_qualified.rs": "use other::Result;\n",
+  "src/import_none.rs": "use other::{Bar as None};\n",
+  "src/import_valid.rs": [
+    "use std::result::Result::Ok as MyOk;",
+    "use other::{Bar as MyBar};",
+    "",
+  ].join("\n"),
+  "src/generic_list.rs": [
+    "pub fn g<A, Result>(x: A) -> A {",
+    "    x",
+    "}",
+    "",
+  ].join("\n"),
+  "src/tuple_list.rs": [
+    "fn pair() -> (u8, u8) {",
+    "    (1, 2)",
+    "}",
+    "",
+    "pub fn h() {",
+    "    let (a, Result) = pair();",
+    "}",
+    "",
+  ].join("\n"),
+  "src/list_valid.rs": [
+    "macro_rules! lists {",
+    "    () => {",
+    "        call::<u8, Result, u8>();",
+    "        trait Foo: Bar<A, Result, B> {}",
+    "        type Pair = (u8, Option, u8);",
+    "    };",
+    "}",
+    "",
+    "type Tuple = (u8, Option, u8);",
+    "pub fn f(r: Result<u8, ()>) -> (Option<u8>, Result<u8, ()>) {",
+    "    let Ok(v) = r else {",
+    "        return (None, Ok(()));",
+    "    };",
+    "    (Some(v), Ok(()))",
+    "}",
+    "",
+  ].join("\n"),
+};
+
+const ruleGuardCounts: Record<string, Record<string, number>> = {
+  "src/typed_call.rs": { [panicRule]: 1 },
+  "src/typed_macro.rs": { [panicRule]: 1 },
+  "src/typed_await.rs": { [panicRule]: 1 },
+  "src/typed_tuple.rs": { [panicRule]: 1 },
+  "src/qualified_unwrap.rs": { [panicRule]: 1 },
+  "src/import_qualified.rs": { [shadowRule]: 1 },
+  "src/import_none.rs": { [shadowRule]: 1 },
+  "src/generic_list.rs": { [shadowRule]: 1 },
+  "src/tuple_list.rs": { [shadowRule]: 1 },
+};
 
 const invalidCargoManifests: Record<string, string | null> = {
   missing: null,
@@ -721,6 +843,11 @@ describe.concurrent(
         '[package]\nname = "app"\n[lib]\nname = "aliaslib"\n',
         '[package]\nname = "app"\ndescription = """foo\\\\"""\n',
         '[package]\nname = "app"\ndescription = """foo\\"bar"""\n',
+        '[package]\nname = "app"\ndescription = """line one\\\nline two"""\n',
+        '[package]\nname = "app"\ndescription = """line one\\\r\nline two"""\n',
+        '[package]\nname = "app"\ndescription = """line one\\  \t\nline two"""\n',
+        '[package]\nname = "app"\ndescription = """line one\\ \t\r\n  \n\t line two"""\n',
+        '[package]\nname = "app"\ndescription = """line one\\\n\n\n   line two"""\n',
       ];
       withTree({}, {}, (dir) => {
         for (const manifest of validManifests) {
@@ -746,6 +873,86 @@ describe.concurrent(
             expect(result.counts.size).toBe(0);
             expect(suppressionsContext(ctx)).toEqual([]);
           }
+        },
+      );
+    });
+
+    test("decodes multiline line-continuation escapes in Cargo.toml lib names", () => {
+      const manifests = [
+        '[package]\nname = "app"\n[lib]\nname = """alias\\\nlib"""\n',
+        '[package]\nname = "app"\n[lib]\nname = """alias\\\r\nlib"""\n',
+        '[package]\nname = "app"\n[lib]\nname = """alias\\  \t\nlib"""\n',
+        '[package]\nname = "app"\n[lib]\nname = """alias\\ \t\r\n  \n\t lib"""\n',
+        '[package]\nname = "app"\n[lib]\nname = """alias\\\n\n\n   lib"""\n',
+        '[package]\nname = "app"\n[lib]\nname = """alias\\\r\n\r\n\t  lib"""\n',
+      ];
+      for (const manifest of manifests) {
+        withTree({ "Cargo.toml": manifest }, {}, (dir) => {
+          expect(readManifest(dir).libName).toBe("aliaslib");
+        });
+      }
+      for (const manifest of [
+        '[package]\nname = "app"\n[lib]\nname = """alias\\\r\n\rlib"""\n',
+        '[package]\nname = "app"\n[lib]\nname = """alias\\\n\rlib"""\n',
+      ]) {
+        withTree({ "Cargo.toml": manifest }, {}, (dir) => {
+          expect(() => readManifest(dir)).toThrow(/Cargo\.toml/);
+        });
+      }
+    });
+
+    test("reports both Result and None for a mixed import", () => {
+      const source = "use other::{Result, Bar as None};\n";
+      withTree(
+        {
+          "Cargo.toml":
+            '[package]\nname = "app"\n[lib]\nname = """alias\\\r\nlib"""\n',
+          "src/mixed_import.rs": source,
+        },
+        {},
+        (dir) => {
+          const scan = scanRepo(dir);
+          expect(scan.counts.get("src/mixed_import.rs")?.get(shadowRule)).toBe(
+            2,
+          );
+          expect(scan.diagnostics).toHaveLength(2);
+          const result = spawnSync(
+            join(repoRoot, "node_modules", ".bin", "ast-grep"),
+            [
+              "scan",
+              "--json=stream",
+              "--config",
+              join(dir, "rules/rust/sgconfig.yml"),
+              "./src/mixed_import.rs",
+            ],
+            { cwd: dir, encoding: "utf8" },
+          );
+          expect(result.status).toBe(1);
+          const entries = result.stdout
+            .split("\n")
+            .filter((line) => line.trim() !== "")
+            .map((line) => JSON.parse(line) as ShadowScanEntry);
+          expect(entries).toHaveLength(2);
+          expect(entries.map((entry) => entry.ruleId)).toEqual([
+            shadowRule,
+            shadowRule,
+          ]);
+          const ordered = [...entries].sort(
+            (left, right) =>
+              left.range.byteOffset.start - right.range.byteOffset.start,
+          );
+          expect(ordered.map((entry) => entry.range.byteOffset)).toEqual([
+            { start: 12, end: 18 },
+            { start: 27, end: 31 },
+          ]);
+          expect(
+            ordered.map((entry) =>
+              source.slice(
+                entry.range.byteOffset.start,
+                entry.range.byteOffset.end,
+              ),
+            ),
+          ).toEqual(["Result", "None"]);
         },
       );
     });
@@ -816,6 +1023,7 @@ describe.concurrent(
       withTree(
         {
           "Cargo.toml": cargoToml,
+          ...ruleGuardFiles,
           "src/ffi.rs": 'unsafe extern "C" {\n    safe fn f2();\n}\n',
           "src/broken.rs": "fn broken() {\n",
           "src/allow_broken.rs": "#[allow(dead_code)] fn broken() {\n",
@@ -848,6 +1056,18 @@ describe.concurrent(
           expect(
             strict.counts.get("src/allow.rs")?.get("rs-no-suppression-attr"),
           ).toBe(2);
+          for (const [file, rules] of Object.entries(ruleGuardCounts)) {
+            for (const [rule, count] of Object.entries(rules)) {
+              expect(strict.counts.get(file)?.get(rule)).toBe(count);
+            }
+          }
+          for (const file of [
+            "src/typed_valid.rs",
+            "src/import_valid.rs",
+            "src/list_valid.rs",
+          ]) {
+            expect(strict.counts.has(file)).toBe(false);
+          }
           expect(
             strict.diagnostics.some((line) =>
               line.startsWith("src/ffi.rs:1: rs-no-unsafe: "),
@@ -1261,18 +1481,21 @@ describe("rust feature boundaries", { timeout: 120_000 }, () => {
       withBoundaryChanges(
         layout,
         {
-          "Cargo.toml": '[package]\nname = "app"\n[lib]\nname = "aliaslib"\n',
+          "Cargo.toml":
+            '[package]\nname = "app"\n[lib]\nname = """alias\\\r\n    lib"""\n',
           "src/features/case_aliaslib/mod.rs":
             "use aliaslib::features::example_b::core::format_greeting;\n",
         },
         (dir) => {
-          const result = scanRepo(dir);
-          expect(
-            result.counts
-              .get("src/features/case_aliaslib/mod.rs")
-              ?.get(boundaryRule),
-          ).toBe(1);
-          expect(result.counts.size).toBe(1);
+          for (const mode of ["strict", "adoption"] as const) {
+            const result = scanRepo(dir, mode);
+            expect(
+              result.counts
+                .get("src/features/case_aliaslib/mod.rs")
+                ?.get(boundaryRule),
+            ).toBe(1);
+            expect(result.counts.size).toBe(1);
+          }
         },
       );
     },

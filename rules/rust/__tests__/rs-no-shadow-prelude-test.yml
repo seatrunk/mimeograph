@@ -23,6 +23,7 @@ invalid:
   - "fn f(Option: u8) -> u8 { Option }"
   - "fn f() { for Result in xs {} }"
   - "use other::Ok;"
+  - "use other::{Bar as None};"
   - "use other::{Result, Bar as None};"
   - "macro_rules! panic { () => {}; }"
   - "macro_rules! debug_assert { () => {}; }"
