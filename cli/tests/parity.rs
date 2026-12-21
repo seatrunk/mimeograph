@@ -421,7 +421,7 @@ impl Pair {
     fn new(files: &[(&str, &str)], links: &[(&str, &str)]) -> Result<Self, Box<dyn Error>> {
         let node = Repo::new(files, links)?;
         let rust = Repo::new(files, links)?;
-        let env = cli_env(&repository_root()?)?;
+        let env = cli_env(&repository_root()?);
         Ok(Self { node, rust, env })
     }
 
@@ -549,7 +549,7 @@ fn copy_tree(source: &Path, target: &Path) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn cli_env(repository: &Path) -> Result<Vec<(OsString, OsString)>, Box<dyn Error>> {
+fn cli_env(repository: &Path) -> Vec<(OsString, OsString)> {
     let mut entries = Vec::new();
     for (key, value) in std::env::vars_os() {
         let text = key.to_string_lossy();
@@ -577,7 +577,7 @@ fn cli_env(repository: &Path) -> Result<Vec<(OsString, OsString)>, Box<dyn Error
         OsString::from("GIT_CONFIG_SYSTEM"),
         OsString::from("/dev/null"),
     ));
-    Ok(entries)
+    entries
 }
 
 fn outcome_from_output(output: std::process::Output) -> Result<CliOutcome, Box<dyn Error>> {
