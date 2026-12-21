@@ -281,12 +281,12 @@ impl UseParser {
             return None;
         }
         self.cursor += 1;
-        let Some(alias_token) = alias_token else {
-            return None;
-        };
-        if alias_token.kind == UseTokenKind::Ident {
+        let alias_token = self.tokens.get(self.cursor);
+        if let Some(token) = alias_token
+            && token.kind == UseTokenKind::Ident
+        {
             self.cursor += 1;
-            return Some(normalize_identifier(&alias_token.text).to_owned());
+            return Some(normalize_identifier(&token.text).to_owned());
         }
         None
     }

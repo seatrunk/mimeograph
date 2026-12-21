@@ -185,10 +185,10 @@ fn decode_basic_escape(parser: &mut Parser, multiline: bool) -> Result<String, C
         return Err(invalid_syntax(parser, "unterminated escape sequence"));
     };
     match escape {
-        'b' => Ok("\u{0008}".to_owned()),
+        'b' => Ok(char::from(8u8).to_string()),
         't' => Ok("\t".to_owned()),
         'n' => Ok("\n".to_owned()),
-        'f' => Ok("\u{000C}".to_owned()),
+        'f' => Ok(char::from(12u8).to_string()),
         'r' => Ok("\r".to_owned()),
         '"' | '\\' => Ok(escape.to_string()),
         'u' => decode_unicode_escape(parser, 4),
@@ -576,7 +576,7 @@ fn parse_document(text: &str) -> Result<ManifestValues, CoreError> {
         chars: text.chars().collect(),
         index: 0,
     };
-    if parser.chars.first() == Some(&'\u{FEFF}') {
+    if parser.chars.first().is_some_and(|character| u32::from(*character) == 0xFEFF) {
         parser.index = 1;
     }
     let mut values = ManifestValues::default();

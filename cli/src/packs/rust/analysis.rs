@@ -73,10 +73,10 @@ pub struct Analysis {
 
 struct Accumulator {
     counts: Counts,
-    seen: HashSet<String>,
+    seen: HashSet<(String, String, usize, usize)>,
     records: Vec<MatchRecord>,
     unsafe_ranges: HashMap<String, Vec<ParsedRange>>,
-    matched_ranges: HashMap<String, Vec<ParsedRange>>,
+    matched_ranges: HashMap<(String, String), Vec<ParsedRange>>,
 }
 
 impl Accumulator {
@@ -104,10 +104,7 @@ fn record_match(
     range: &ParsedRange,
     message: &str,
 ) {
-    let key = format!(
-        "{file}\u{0}{rule_id}\u{0}{}\u{0}{}",
-        range.start_byte, range.end_byte
-    );
+    let key = (file.to_owned(), rule_id.to_owned(), range.start_byte, range.end_byte);
     if accumulator.seen.contains(&key) {
         return;
     }
@@ -129,7 +126,7 @@ fn add_matched_range(
     rule_id: &str,
     range: &ParsedRange,
 ) {
-    let key = format!("{file}\u{0}{rule_id}");
+    let key = (file.to_owned(), rule_id.to_owned());
     accumulator
         .matched_ranges
         .entry(key)
@@ -144,7 +141,7 @@ fn is_covered_match(
     start_byte: usize,
     end_byte: usize,
 ) -> bool {
-    let key = format!("{file}\u{0}{rule_id}");
+    let key = (file.to_owned(), rule_id.to_owned());
     accumulator.matched_ranges.get(&key).is_some_and(|ranges| {
         ranges
             .iter()
@@ -612,9 +609,9 @@ fn shadow_token_is_violation(
     }
     let after = next_non_whitespace(chars, token.end);
     let before = previous_non_whitespace(chars, token.start);
-    let before_char = before.map_or('\u{0}', |index| chars[index]);
-    let after_char = chars.get(after).copied().unwrap_or('\u{0}');
-    let after_next = chars.get(after + 1).copied().unwrap_or('\u{0}');
+    let before_char = before.map_or(' ', |index| chars[index]);
+    let after_char = chars.get(after).copied().unwrap_or(' ');
+    let after_next = chars.get(after + 1).copied().unwrap_or(' ');
     let bound_name = matches!(name, "Result" | "Ok" | "Err" | "Option" | "Some");
     let let_or_for_binding = bound_name
         && matches!(facts.previous_name, "let" | "for")
@@ -728,7 +725,7 @@ fn traverse_source(
     accumulator: &mut Accumulator,
     suppression_files: &mut BTreeSet<String>,
     parse_errors: &mut Vec<ParseErrorRecord>,
-    parse_seen: &mut HashSet<String>,
+    parse_seen: &mut HashSet<(String, usize, usize)>,
     syntax_entries: &mut Vec<SyntaxEntry>,
 ) -> Result<(), CoreError> {
     let ast = parse_rust_ast(source)?;
@@ -799,7 +796,7 @@ fn traverse_source(
             });
         }
         if node.is_error() {
-            let key = format!("{file}\u{0}{}\u{0}{}", range.start, range.end);
+            let key = (file.to_owned(), range.start, range.end);
             if parse_seen.insert(key) {
                 parse_errors.push(ParseErrorRecord {
                     file: file.to_owned(),
@@ -820,7 +817,7 @@ fn analyze(ctx: &PackContext) -> Result<Analysis, CoreError> {
     let mut accumulator = Accumulator::new();
     let mut suppression_files: BTreeSet<String> = BTreeSet::new();
     let mut parse_errors = Vec::new();
-    let mut parse_seen: HashSet<String> = HashSet::new();
+    let mut parse_seen: HashSet<(String, usize, usize)> = HashSet::new();
     let mut syntax_entries = Vec::new();
     let link_message = symlink_message(&ctx.source_root);
     for link in &links {

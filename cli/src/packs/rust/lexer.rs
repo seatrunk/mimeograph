@@ -29,7 +29,7 @@ pub fn has_rs_suffix(value: &str) -> bool {
 }
 
 pub fn is_whitespace(character: char) -> bool {
-    character.is_whitespace() || character == '\u{FEFF}'
+    character.is_whitespace() || u32::from(character) == 0xFEFF
 }
 
 pub fn starts_with_chars(chars: &[char], index: usize, pattern: &str) -> bool {
