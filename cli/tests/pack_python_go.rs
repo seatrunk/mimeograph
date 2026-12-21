@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use mimeograph::core::error::Outcome;
+use mimeograph::core::output::AstDiagnostic;
 use mimeograph::engine::{RuleOutcome, RuleSet};
 use mimeograph::packs::go::Pack as GoPack;
 use mimeograph::packs::python::Pack as PythonPack;
@@ -267,7 +268,7 @@ fn python_pack_detects_suppressions_only_in_comments() -> Result<(), Box<dyn Err
     );
     let empty = context(root, "src", Some(Vec::new()), None, ScanMode::Strict);
     let empty_found = outcome_value(PackTrait::check_suppressions(&PythonPack, &empty))?;
-    assert_eq!(empty_found, Vec::new());
+    assert_eq!(empty_found, Vec::<String>::new());
     Ok(())
 }
 
@@ -290,14 +291,14 @@ fn python_pack_describes_violations_with_file_filters() -> Result<(), Box<dyn Er
     );
     assert!(all.iter().all(|item| item.file != "src/c.py"));
     let empty = outcome_value(PackTrait::describe_violations(&PythonPack, &ctx, Some(&[])))?;
-    assert_eq!(empty, Vec::new());
+    assert_eq!(empty, Vec::<AstDiagnostic>::new());
     let only_one = vec!["src/a.py".to_owned(), "src/none.txt".to_owned()];
     let filtered = outcome_value(PackTrait::describe_violations(
         &PythonPack,
         &ctx,
         Some(&only_one),
     ))?;
-    assert_ne!(filtered, Vec::new());
+    assert_ne!(filtered, Vec::<AstDiagnostic>::new());
     assert!(filtered.iter().all(|item| item.file == "src/a.py"));
     Ok(())
 }
@@ -570,14 +571,14 @@ fn go_pack_describes_violations_with_file_filters() -> Result<(), Box<dyn Error>
     assert!(all.iter().any(|item| item.file == "internal/b.go"));
     assert!(all.iter().all(|item| item.file != "internal/c.go"));
     let empty = outcome_value(PackTrait::describe_violations(&GoPack, &ctx, Some(&[])))?;
-    assert!(empty.is_empty());
+    assert_eq!(empty, Vec::new());
     let only_one = vec!["internal/a.go".to_owned(), "internal/c.go".to_owned()];
     let filtered = outcome_value(PackTrait::describe_violations(
         &GoPack,
         &ctx,
         Some(&only_one),
     ))?;
-    assert!(!filtered.is_empty());
+    assert_ne!(filtered, Vec::new());
     assert!(filtered.iter().all(|item| item.file == "internal/a.go"));
     Ok(())
 }
@@ -594,8 +595,8 @@ fn go_swallowed_err_suite_matches_embedded_engine() -> Result<(), Box<dyn Error>
     let text = fs::read_to_string(suite_path)?;
     let suite: RuleSuite = serde_saphyr::from_str(&text)?;
     assert_eq!(suite.id, "go-no-swallowed-err");
-    assert!(!suite.valid.is_empty());
-    assert!(!suite.invalid.is_empty());
+    assert_ne!(suite.valid, Vec::new());
+    assert_ne!(suite.invalid, Vec::new());
     let rules = rule_value(RuleSet::compile("src"))?;
     let rule = rules
         .rule("go-no-swallowed-err")
@@ -679,8 +680,8 @@ fn python_binary_scan_is_self_contained() -> Result<(), Box<dyn Error>> {
     assert!(!repo.path().join("sgconfig.yml").exists());
     let clean = run_scan(repo.path(), bin_dir.path())?;
     assert_eq!(clean.status.code(), Some(0));
-    assert!(clean.stdout.is_empty());
-    assert!(clean.stderr.is_empty());
+    assert_eq!(clean.stdout, Vec::new());
+    assert_eq!(clean.stderr, Vec::new());
     write_file(repo.path(), "src/bad.py", "# forbidden\n")?;
     let dirty = run_scan(repo.path(), bin_dir.path())?;
     assert_eq!(dirty.status.code(), Some(1));
@@ -708,8 +709,8 @@ fn go_binary_scan_is_self_contained() -> Result<(), Box<dyn Error>> {
     assert!(!repo.path().join("sgconfig.yml").exists());
     let clean = run_scan(repo.path(), bin_dir.path())?;
     assert_eq!(clean.status.code(), Some(0));
-    assert!(clean.stdout.is_empty());
-    assert!(clean.stderr.is_empty());
+    assert_eq!(clean.stdout, Vec::new());
+    assert_eq!(clean.stderr, Vec::new());
     write_file(
         repo.path(),
         "internal/bad.go",
