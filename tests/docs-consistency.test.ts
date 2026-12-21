@@ -264,7 +264,7 @@ function checkRemovedSymbols(
 }
 
 describe("documentation consistency", () => {
-  test("docs/adoption.md rule tables match the four packs and existing rule files", () => {
+  test("rule tables match the four packs and existing rule files", () => {
     const file = readDoc("docs/adoption.md");
     const packs: Record<string, readonly string[]> = {
       typescript: typescriptPack.ruleIds(),
@@ -281,7 +281,7 @@ describe("documentation consistency", () => {
     expect(diagnostics).toEqual([]);
   });
 
-  test("README.md, INSTALL.md and docs/adoption.md scripts and links exist", () => {
+  test("README, INSTALL and adoption scripts and links exist", () => {
     const scripts = readPackageScripts(root);
     const exists = (path: string): boolean => existsSync(join(root, path));
     const docs = ["README.md", "INSTALL.md", "docs/adoption.md"].map(readDoc);
@@ -320,7 +320,10 @@ describe("documentation consistency", () => {
     expect(missing).toEqual([
       'docs/simulated.md: missing documented rule id "real-but-undocumented" declared by pack "demo"',
     ]);
-    const phantomTable = `${table}\n| \`ghost-rule\` | \`rules/core/ghost.yml\` |`;
+    const phantomTable = [
+      table,
+      "| `ghost-rule` | `rules/core/ghost.yml` |",
+    ].join("\n");
     const phantom = checkRuleTables(
       "docs/simulated.md",
       phantomTable,
@@ -349,7 +352,7 @@ describe("documentation consistency", () => {
     ]);
   });
 
-  test("script and link verifiers report a missing script and a broken link", () => {
+  test("verifiers report a missing script and a broken link", () => {
     const file: DocFile = {
       path: "docs/simulated.md",
       content: [
