@@ -86,10 +86,7 @@ function readPackageScripts(rootPath: string): PackageScripts {
       templates[entry.name] = readScripts(manifestPath);
     }
   }
-  return {
-    root: readScripts(join(rootPath, "package.json")),
-    templates,
-  };
+  return { root: readScripts(join(rootPath, "package.json")), templates };
 }
 
 function stripBackticks(value: string): string {
