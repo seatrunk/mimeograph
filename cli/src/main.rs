@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::env;
-use std::io::{self, Write};
+use std::io;
 use std::process::ExitCode;
 
 use mimeograph::core::adoption::{
@@ -21,10 +21,7 @@ fn exit_code(code: i32) -> ExitCode {
 }
 
 fn write_error(error: &CoreError) {
-    let mut stderr = io::stderr().lock();
-    if writeln!(stderr, "adoption: {error}").is_err() {
-        return;
-    }
+    eprintln!("adoption: {error}");
 }
 
 fn run_command_inner(command: &str) -> Result<i32, CoreError> {

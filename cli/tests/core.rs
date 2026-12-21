@@ -7,7 +7,7 @@ use std::process::{Command, Output};
 
 use mimeograph::core::adoption::{CommandOptions, CoreConfig, init, scan, update};
 use mimeograph::core::baseline::{
-    Counts, add, count_of, growth, parse_baseline, serialize_baseline, shrink, total,
+    Counts, Growth, add, count_of, growth, parse_baseline, serialize_baseline, shrink, total,
 };
 use mimeograph::core::config::read_config;
 use mimeograph::core::error::{CoreError, Outcome};
@@ -605,7 +605,7 @@ fn baseline_rejects_invalid_documents() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn baseline_shrink_growth_and_counts_helpers() -> Result<(), Box<dyn Error>> {
+fn baseline_shrink_growth_and_counts_helpers() {
     let mut added = Counts::new();
     add(&mut added, "a.ts", "no-comments");
     add(&mut added, "a.ts", "no-comments");
@@ -637,19 +637,21 @@ fn baseline_shrink_growth_and_counts_helpers() -> Result<(), Box<dyn Error>> {
     assert_eq!(grown[0].base, 2);
     assert_eq!(grown[1].rule, "no-swallowed-catch");
     assert_eq!(grown[2].file, "z.ts");
-    assert!(growth(&base, &base).is_empty());
-    assert!(growth(&Counts::new(), &base).is_empty());
-    Ok(())
+    assert_eq!(growth(&base, &base), Vec::<Growth>::new());
+    assert_eq!(growth(&Counts::new(), &base), Vec::<Growth>::new());
 }
 
 #[test]
-fn evaluate_reports_strict_new_and_stale() -> Result<(), Box<dyn Error>> {
+fn evaluate_reports_strict_new_and_stale() {
     let baseline = counts_from(&[
         ("old.ts", &[("no-comments", 2)]),
         ("other.ts", &[("no-swallowed-catch", 1)]),
     ]);
     let no_changes = BTreeSet::new();
-    assert!(evaluate(&baseline, &baseline, &no_changes).is_empty());
+    assert_eq!(
+        evaluate(&baseline, &baseline, &no_changes),
+        Vec::<Problem>::new()
+    );
     let mut changed = BTreeSet::new();
     changed.insert("old.ts".to_owned());
     let problems = evaluate(&baseline, &baseline, &changed);
@@ -691,7 +693,6 @@ fn evaluate_reports_strict_new_and_stale() -> Result<(), Box<dyn Error>> {
     );
     assert!(problems[0].is_stale());
     assert_eq!(problems[0].file(), "old.ts");
-    Ok(())
 }
 
 #[test]
