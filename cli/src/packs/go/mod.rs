@@ -76,7 +76,7 @@ fn normalize_path(path: &str) -> &str {
 }
 
 fn is_go_path(path: &str) -> bool {
-    path.ends_with(".go")
+    path.as_bytes().ends_with(b".go")
 }
 
 fn unquote(value: &str) -> String {
@@ -312,7 +312,6 @@ fn adoption_entries(
 }
 
 struct ImportMatch {
-    file: String,
     text: String,
     line: usize,
 }
@@ -326,7 +325,7 @@ fn parse_go(source: &str) -> Result<AstGrep<StrDoc<SupportLang>>, CoreError> {
     }
 }
 
-fn import_matches(file: &str, source: &str) -> Result<Vec<ImportMatch>, CoreError> {
+fn import_matches(source: &str) -> Result<Vec<ImportMatch>, CoreError> {
     let root = parse_go(source)?;
     let mut matches = Vec::new();
     for node in root.root().dfs() {
@@ -342,7 +341,6 @@ fn import_matches(file: &str, source: &str) -> Result<Vec<ImportMatch>, CoreErro
             continue;
         }
         matches.push(ImportMatch {
-            file: file.to_owned(),
             text: path.text().into_owned(),
             line: path.start_pos().line(),
         });
@@ -383,7 +381,7 @@ fn scan_boundary(ctx: &PackContext) -> Result<Boundary, CoreError> {
     let shared_prefix = format!("{source_root}/shared/");
     for file in &entries.go_files {
         let source = read_source(&ctx.root, file)?;
-        for matched in import_matches(file, &source)? {
+        for matched in import_matches(&source)? {
             let specifier = unquote(&matched.text);
             let context = ImportContext {
                 file,
@@ -513,14 +511,13 @@ fn suppressions_inner(ctx: &PackContext) -> Result<Vec<String>, CoreError> {
 fn without_symlinks(root: &Path, files: &[String]) -> Result<Vec<String>, CoreError> {
     let mut result = Vec::new();
     for file in files {
-        match fs::symlink_metadata(root.join(file)) {
-            Ok(info) => {
-                if !info.file_type().is_symlink() {
-                    result.push(file.clone());
-                }
-            }
+        let info = match fs::symlink_metadata(root.join(file)) {
+            Ok(info) => info,
             Err(error) if error.kind() == ErrorKind::NotFound => continue,
             Err(error) => return Err(CoreError::new(error.to_string())),
+        };
+        if !info.file_type().is_symlink() {
+            result.push(file.clone());
         }
     }
     Ok(result)

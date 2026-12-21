@@ -73,7 +73,8 @@ fn normalize_path(path: &str) -> &str {
 }
 
 fn is_python_path(path: &str) -> bool {
-    path.ends_with(".py") || path.ends_with(".pyi")
+    let bytes = path.as_bytes();
+    bytes.ends_with(b".py") || bytes.ends_with(b".pyi")
 }
 
 fn is_root_venv(path: &str) -> bool {
@@ -340,14 +341,13 @@ fn suppressions_inner(ctx: &PackContext) -> Result<Vec<String>, CoreError> {
 fn without_symlinks(root: &Path, files: &[String]) -> Result<Vec<String>, CoreError> {
     let mut result = Vec::new();
     for file in files {
-        match fs::symlink_metadata(root.join(file)) {
-            Ok(info) => {
-                if !info.file_type().is_symlink() {
-                    result.push(file.clone());
-                }
-            }
+        let info = match fs::symlink_metadata(root.join(file)) {
+            Ok(info) => info,
             Err(error) if error.kind() == ErrorKind::NotFound => continue,
             Err(error) => return Err(CoreError::new(error.to_string())),
+        };
+        if !info.file_type().is_symlink() {
+            result.push(file.clone());
         }
     }
     Ok(result)
