@@ -185,9 +185,27 @@ Tell your coding agent the same prompt from [Agent-Ready Installation](#agent-re
 
 ---
 
+## Release Artifacts and Verification
+
+Releases publish two deterministic archives built from `git archive HEAD` plus a checksum manifest:
+
+- `mimeograph-<version>-source.tar.gz`: the complete tracked repository tree.
+- `mimeograph-<version>-adoption.tar.gz`: the minimal adoption package with `sgconfig.yml`, `rules/`, `tools/adoption/`, `INSTALL.md`, `docs/adoption.md`, `docs/limits.md` and `LICENSE`.
+- `SHA256SUMS.txt`: SHA-256 digests in `<sha256>  <file>` format for both archives.
+
+Maintainers can build the same artifacts locally with `pnpm release:pack -- --version 0.1.0 --out dist`. See [CHANGELOG.md](./CHANGELOG.md) for release notes. Download the archives and `SHA256SUMS.txt` into the same directory, then verify them before unpacking:
+
+```sh
+sha256sum -c SHA256SUMS.txt
+```
+
+Every line must print `OK`. If any line fails, do not unpack or run the files.
+
+---
+
 ## CI Workflows
 
-Mimeograph ships with two GitHub Actions workflows running on `ubuntu-latest` with read-only permissions and per-ref concurrency cancellation:
+Mimeograph ships with three GitHub Actions workflows running on `ubuntu-latest` with per-ref concurrency cancellation:
 
 - **[.github/workflows/ci.yml](./.github/workflows/ci.yml):** runs on pushes to `main` and pull requests with full git history (`fetch-depth: 0`) across four jobs:
   - `check`: installs Node from `.nvmrc` and `pnpm` from `packageManager`, then runs `pnpm check`.
@@ -195,6 +213,7 @@ Mimeograph ships with two GitHub Actions workflows running on `ubuntu-latest` wi
   - `go-template`: archives `templates/go` + the Go pack into a fresh repo and runs `go mod download && pnpm install && pnpm check`.
   - `rust-template`: archives `templates/rust` + the Rust pack into a fresh repo, verifies Cargo metadata and Rust `1.99.1`, and runs `pnpm install && pnpm check`.
 - **[.github/workflows/prova-vermelho.yml](./.github/workflows/prova-vermelho.yml):** runs on pull requests to verify that newly added or modified tests actually fail against the base branch (preventing no-op tests).
+- **[.github/workflows/release.yml](./.github/workflows/release.yml):** runs on `v<major>.<minor>.<patch>` tags and manual dry-run dispatches with read-only workflow permissions, validates the tag against `package.json`, runs `pnpm check`, packs and verifies `SHA256SUMS.txt`, and publishes the GitHub Release only from a job restricted to `refs/tags/v*` with `contents: write`.
 
 ---
 

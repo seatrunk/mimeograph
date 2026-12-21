@@ -506,9 +506,21 @@ describe.concurrent(
         'echo "RUST_TEMPLATE_DIR=$TARGET" >> "$GITHUB_ENV"',
       );
       expect(job).toMatch(/rustc --version[\s\S]*1\.99\.1/);
+      expect(job).toContain("grep -Eq '^rustc 1\\.99\\.1 '");
+      expect(job).not.toContain('[[ "$version" != *1.99.1* ]]');
       expect(job).toContain(
         "cargo metadata --offline --locked --format-version 1",
       );
+      expect(job).toContain("pkg.dependencies.length !== 0");
+      expect(job).toContain('import { resolve } from "node:path";');
+      expect(job).toContain(
+        "resolve(target.src_path) === resolve(process.cwd(), relativePath)",
+      );
+      expect(job).toContain('!hasTarget("lib", "src/lib.rs")');
+      expect(job).toContain('!hasTarget("bin", "src/main.rs")');
+      expect(job).toContain('!hasTarget("test", "tests/app.rs")');
+      expect(job).not.toContain("target.src_path.endsWith");
+      expect(job).toContain("pnpm install");
       expect(job).toMatch(/cd "\$RUST_TEMPLATE_DIR"\n\s+pnpm check/);
       const usesLines = workflow
         .split("\n")

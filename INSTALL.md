@@ -13,6 +13,21 @@ These apply to every step. If a step would break one, stop and ask the human.
 5. Touch only the target directory. Nothing else.
 6. If a safety tool or hook blocks a command, do not reword or split it to get around the block. Tell the human and ask.
 
+## Verifying release downloads
+
+GitHub Releases attach two archives and a `SHA256SUMS.txt` checksum file:
+
+- `mimeograph-<version>-source.tar.gz`: the complete tracked repository tree.
+- `mimeograph-<version>-adoption.tar.gz`: the minimal cage for Path B with `sgconfig.yml`, `rules/`, `tools/adoption/`, `INSTALL.md`, `docs/adoption.md`, `docs/limits.md` and `LICENSE`.
+
+Download the archives and `SHA256SUMS.txt` into the same directory, then verify them before extracting:
+
+```sh
+sha256sum -c SHA256SUMS.txt
+```
+
+Every line must end in `OK`. If any line fails, stop and do not extract or run the files.
+
 A file you copied into the target during this run is not a "file that existed before you started". Anything already in the target before step 4 is. Step 4 copies the template's `.github/workflows/ci.yml` unchanged; that copy is part of the template and needs no question.
 
 Steps that change something have a **Skip if** (already done) and every step ends with a **Check**. If the check fails after you ran the step, stop and show the human the command and its output. Shell variables and the current directory do not survive between commands in some tools, so set the variables again and `cd` again in each command.
@@ -802,18 +817,19 @@ Run the following checks in order, mirroring the `rust-template` job of `.github
 ```sh
 cd "${TARGET:?TARGET is not set}"
 version="$(rustc --version)"
-if [ "${version#*1.99.1}" = "$version" ]; then
-  echo "unexpected rustc version: $version" >&2
+if ! printf '%s\n' "$version" | grep -Eq '^rustc 1\.99\.1 '; then
+  echo "unexpected rustc version (expected 1.99.1): $version" >&2
   exit 1
 fi
 ```
 
-Check: `rustc --version` contains `1.99.1` and the command exits 0. If it exits non-zero, stop and ask the human how they want Rust `1.99.1` installed (hard rule 2).
+Check: `rustc --version` matches `^rustc 1\.99\.1 ` and the command exits 0. If it exits non-zero, stop and ask the human how they want Rust `1.99.1` installed (hard rule 2).
 
 ```sh
 cd "${TARGET:?TARGET is not set}"
 cargo metadata --offline --locked --format-version 1 | node --input-type=module -e '
   import { readFileSync } from "node:fs";
+  import { resolve } from "node:path";
   const metadata = JSON.parse(readFileSync(0, "utf8"));
   if (metadata.packages.length !== 1) {
     throw new Error("expected exactly one package");
@@ -829,24 +845,24 @@ cargo metadata --offline --locked --format-version 1 | node --input-type=module 
   if (pkg.dependencies.length !== 0) {
     throw new Error("expected zero dependencies");
   }
-  const hasTarget = (kind, suffix) =>
+  const hasTarget = (kind, relativePath) =>
     pkg.targets.some(
       (target) =>
         target.kind.includes(kind) &&
         typeof target.src_path === "string" &&
-        target.src_path.endsWith(suffix),
+        resolve(target.src_path) === resolve(process.cwd(), relativePath),
     );
   if (
-    !hasTarget("lib", "/src/lib.rs") ||
-    !hasTarget("bin", "/src/main.rs") ||
-    !hasTarget("test", "/tests/app.rs")
+    !hasTarget("lib", "src/lib.rs") ||
+    !hasTarget("bin", "src/main.rs") ||
+    !hasTarget("test", "tests/app.rs")
   ) {
     throw new Error("missing expected Cargo targets");
   }
 '
 ```
 
-Check: the metadata command exits 0 and validates one package named `app`, edition `2024`, `rust_version` `1.99.1`, zero dependencies, and the `src/lib.rs`, `src/main.rs` and `tests/app.rs` targets. If it fails, stop and show the human the output.
+Check: the metadata command exits 0 and validates one package named `app`, edition `2024`, `rust_version` `1.99.1`, zero dependencies, and the exact absolute target paths for `src/lib.rs`, `src/main.rs` and `tests/app.rs`. If it fails, stop and show the human the output.
 
 ```sh
 cd "${TARGET:?TARGET is not set}"
