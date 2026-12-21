@@ -1,0 +1,135 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+          cache: false
+      - run: pnpm install --frozen-lockfile
+      - name: Resolve and validate version
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          if ! printf '%s\n' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "package.json version is not SemVer: $VERSION" >&2
+            exit 1
+          fi
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            if [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
+              echo "tag $GITHUB_REF_NAME does not match v$VERSION from package.json" >&2
+              exit 1
+            fi
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - run: mkdir -p "$RUNNER_TEMP/node-compile-cache"
+      - run: pnpm check
+        env:
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_CONFIG_SYSTEM: /dev/null
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
+      - name: Pack and verify release artifacts
+        run: |
+          OUT_DIR="$RUNNER_TEMP/release"
+          mkdir -p "$OUT_DIR"
+          pnpm release:pack -- --version "$VERSION" --out "$OUT_DIR"
+          cd "$OUT_DIR"
+          sha256sum -c SHA256SUMS.txt
+          echo "OUT_DIR=$OUT_DIR" >> "$GITHUB_ENV"
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          NOTES_FILE="$RUNNER_TEMP/release-notes.md"
+          node --disable-warning=ExperimentalWarning tools/release/notes.mts --version "$VERSION" --changelog CHANGELOG.md --out "$NOTES_FILE"
+          echo "NOTES_FILE=$NOTES_FILE" >> "$GITHUB_ENV"
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+          cache: false
+      - run: pnpm install --frozen-lockfile
+      - name: Resolve and validate version
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          if ! printf '%s\n' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "package.json version is not SemVer: $VERSION" >&2
+            exit 1
+          fi
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            if [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
+              echo "tag $GITHUB_REF_NAME does not match v$VERSION from package.json" >&2
+              exit 1
+            fi
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - run: mkdir -p "$RUNNER_TEMP/node-compile-cache"
+      - run: pnpm check
+        env:
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_CONFIG_SYSTEM: /dev/null
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
+      - name: Pack and verify release artifacts
+        run: |
+          OUT_DIR="$RUNNER_TEMP/release"
+          mkdir -p "$OUT_DIR"
+          pnpm release:pack -- --version "$VERSION" --out "$OUT_DIR"
+          cd "$OUT_DIR"
+          sha256sum -c SHA256SUMS.txt
+          echo "OUT_DIR=$OUT_DIR" >> "$GITHUB_ENV"
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          NOTES_FILE="$RUNNER_TEMP/release-notes.md"
+          node --disable-warning=ExperimentalWarning tools/release/notes.mts --version "$VERSION" --changelog CHANGELOG.md --out "$NOTES_FILE"
+          echo "NOTES_FILE=$NOTES_FILE" >> "$GITHUB_ENV"
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" \
+            "$OUT_DIR/mimeograph-$VERSION-source.tar.gz" \
+            "$OUT_DIR/mimeograph-$VERSION-adoption.tar.gz" \
+            "$OUT_DIR/SHA256SUMS.txt" \
+            --title "v$VERSION" \
+            --notes-file "$NOTES_FILE"

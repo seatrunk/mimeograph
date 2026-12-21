@@ -1,6 +1,6 @@
 {
   "name": "mimeograph",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -19,6 +19,7 @@
     "ast": "node --disable-warning=ExperimentalWarning tools/adoption/cli.mts scan",
     "adoption:init": "node --disable-warning=ExperimentalWarning tools/adoption/cli.mts init",
     "adoption:update": "node --disable-warning=ExperimentalWarning tools/adoption/cli.mts update",
+    "release:pack": "node --disable-warning=ExperimentalWarning tools/release/pack.mts",
     "ast:test": "ast-grep test && ast-grep test -c rules/rust/sgconfig.yml",
     "typecheck": "tsc --noEmit",
     "knip": "knip",
