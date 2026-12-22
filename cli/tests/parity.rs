@@ -469,6 +469,23 @@ fn check_symlink_case(
     Ok(())
 }
 
+fn check_outside_symlink_ignored(
+    label: &str,
+    files: &[(&str, &str)],
+    link_path: &str,
+    link_target: &str,
+) -> Result<(), Box<dyn Error>> {
+    let Some(repo) = Repo::new(files, &[(link_path, link_target)])? else {
+        return Ok(());
+    };
+    let strict = repo.run_cli(&["scan"])?;
+    assert_eq!(strict.status, 0, "{label}: strict status");
+    assert_eq!(strict.stdout, "", "{label}: strict stdout");
+    assert_eq!(strict.stderr, "", "{label}: strict stderr");
+    assert_eq!(repo.baseline()?, None, "{label}: strict baseline");
+    Ok(())
+}
+
 fn expected_symlink_stderr(link_path: &str, rule_id: &str, rust_pack: bool) -> String {
     let source_root = link_path.split('/').next().unwrap_or("");
     if rust_pack {
@@ -696,6 +713,85 @@ fn tracked_symlinks_are_only_reported_as_symlink_rules() -> Result<(), Box<dyn E
         "rs-symlink-in-src",
         &expected_symlink_stderr("src/link.rs", "rs-symlink-in-src", true),
     )?;
+    Ok(())
+}
+
+#[test]
+fn tracked_symlinks_outside_source_root_are_ignored() -> Result<(), Box<dyn Error>> {
+    check_outside_symlink_ignored(
+        "typescript",
+        &TS_SYMLINK_FILES,
+        "scripts/link.ts",
+        "../assets/target.txt",
+    )?;
+    check_outside_symlink_ignored(
+        "python",
+        &PYTHON_SYMLINK_FILES,
+        "scripts/link.py",
+        "../assets/target.txt",
+    )?;
+    check_outside_symlink_ignored(
+        "go",
+        &GO_SYMLINK_FILES,
+        "scripts/link.go",
+        "../assets/target.txt",
+    )?;
+    check_outside_symlink_ignored(
+        "rust",
+        &RUST_SYMLINK_FILES,
+        "scripts/link.rs",
+        "../assets/target.txt",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn stale_baseline_for_symlink_outside_source_root_e2e() -> Result<(), Box<dyn Error>> {
+    let baseline = baseline_text(&[("scripts/link.ts", &[("no-comments", 1)])]);
+    let Some(repo) = Repo::new(
+        &[
+            ("mimeograph.json", TS_CONFIG),
+            ("adoption/baseline.json", baseline.as_str()),
+            ("src/clean.ts", "export const clean = 1;\n"),
+            (
+                "assets/payload.txt",
+                "// forbidden\nexport const payload = 1;\n",
+            ),
+        ],
+        &[("scripts/link.ts", "../assets/payload.txt")],
+    )?
+    else {
+        return Ok(());
+    };
+    let head = repo.head_short()?;
+    let stale = repo.run_cli(&["scan"])?;
+    assert_eq!(stale.status, 1);
+    assert_eq!(
+        stale.stdout,
+        format!(
+            "adoption: base {head}, 0 changed file(s), baseline 1 violation(s) in 1 file(s)\nSTALE  scripts/link.ts: no-comments x0, baseline still lists 1. Run \"pnpm adoption:update\" and commit adoption/baseline.json.\n"
+        )
+    );
+    assert_eq!(stale.stderr, "");
+    let update = repo.run_cli(&["update"])?;
+    assert_eq!(update.status, 0);
+    assert_eq!(
+        update.stdout,
+        "adoption/baseline.json: 1 -> 0 violation(s), 1 -> 0 file(s)\n"
+    );
+    assert_eq!(update.stderr, "");
+    assert_eq!(repo.baseline()?, Some(baseline_text(&[])));
+    repo.commit("shrink")?;
+    let shrunk_head = repo.head_short()?;
+    let after = repo.run_cli(&["scan"])?;
+    assert_eq!(after.status, 0);
+    assert_eq!(
+        after.stdout,
+        format!(
+            "adoption: base {shrunk_head}, 0 changed file(s), baseline 0 violation(s) in 0 file(s)\nadoption: ok\n"
+        )
+    );
+    assert_eq!(after.stderr, "");
     Ok(())
 }
 

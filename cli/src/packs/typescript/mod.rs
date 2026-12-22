@@ -119,7 +119,7 @@ fn describe_pack(
             if selected.is_empty() {
                 return Ok(Vec::new());
             }
-            without_symlinks(&ctx.root, &ctx.source_root, selected)?
+            without_symlinks(&ctx.root, selected)?
         }
         None => ast_files(ctx)?,
     };

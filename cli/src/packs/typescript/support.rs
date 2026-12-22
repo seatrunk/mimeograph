@@ -30,7 +30,7 @@ pub(super) fn source_files(ctx: &PackContext) -> Option<Vec<String>> {
 
 pub(super) fn ast_files(ctx: &PackContext) -> Result<Vec<String>, CoreError> {
     match source_files(ctx) {
-        Some(files) => without_symlinks(&ctx.root, &ctx.source_root, &files),
+        Some(files) => without_symlinks(&ctx.root, &files),
         None => walk_script_files(&ctx.root, ""),
     }
 }
@@ -104,12 +104,7 @@ fn visit_script_files(
     Ok(())
 }
 
-pub(super) fn without_symlinks(
-    root: &Path,
-    source_root: &str,
-    files: &[String],
-) -> Result<Vec<String>, CoreError> {
-    let prefix = format!("{source_root}/");
+pub(super) fn without_symlinks(root: &Path, files: &[String]) -> Result<Vec<String>, CoreError> {
     let mut targets = Vec::new();
     for file in files {
         let metadata = match fs::symlink_metadata(root.join(file)) {
@@ -118,17 +113,6 @@ pub(super) fn without_symlinks(
             Err(error) => return Err(CoreError::new(error.to_string())),
         };
         if metadata.file_type().is_symlink() {
-            if file == source_root || file.starts_with(&prefix) {
-                continue;
-            }
-            let followed = match fs::metadata(root.join(file)) {
-                Ok(metadata) => metadata,
-                Err(error) if error.kind() == ErrorKind::NotFound => continue,
-                Err(error) => return Err(CoreError::new(error.to_string())),
-            };
-            if followed.is_file() && is_script_path(file) {
-                targets.push(file.clone());
-            }
             continue;
         }
         if metadata.is_dir() {
