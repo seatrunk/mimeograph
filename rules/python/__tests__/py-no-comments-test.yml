@@ -1,6 +1,7 @@
 id: py-no-comments
 valid:
   - "#!/usr/bin/env python3\n"
+  - "#!/usr/bin/env -S python3 -X identity:local\n"
   - "#!/usr/bin/env python3\n# -*- coding: utf-8 -*-\nx = 1\n"
   - "# -*- coding: utf-8 -*-\nx = 1\n"
   - "x = 1\n# -*- coding: utf-8 -*-\n"
@@ -11,6 +12,7 @@ invalid:
   - "x = f()  # type: ignore\n"
   - "x = 1\ny = 2\n# comment on line 3\n"
   - "# pyright: strict\n"
+  - "# ty: ignore\n"
   - "# fmt: off\n"
   - "# pragma: no cover\n"
   - "# ast-grep-ignore\n"

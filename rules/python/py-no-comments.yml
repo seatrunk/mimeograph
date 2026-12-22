@@ -1,7 +1,7 @@
 id: py-no-comments
 language: Python
 severity: error
-message: "Only a `#!` shebang on line 1 and the exact line `# -*- coding: utf-8 -*-` on line 1 or 2 are accepted in Python files. Remove the comment and make the code or the test name explain the behavior; suppression comments such as `# noqa`, `# type: ignore`, `# pyright:`, `# fmt:`, `# pragma` and `ast-grep-ignore` are not allowed."
+message: "Only a `#!` shebang on line 1 and the exact line `# -*- coding: utf-8 -*-` on line 1 or 2 are accepted in Python files. Remove the comment and make the code or the test name explain the behavior; suppression comments such as `# noqa`, `# type: ignore`, `# pyright:`, `# ty:`, `# fmt:`, `# pragma` and `ast-grep-ignore` are not allowed."
 files:
   - "**/*.py"
   - "**/*.pyi"

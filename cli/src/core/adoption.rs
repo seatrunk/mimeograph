@@ -286,12 +286,14 @@ fn scan_inner(options: &mut CommandOptions<'_>) -> Result<i32, CoreError> {
             }
         }
     }
-    for pack in options.packs {
-        if pack.id() == "rust" {
-            continue;
+    if !problem_files.is_empty() {
+        for pack in options.packs {
+            if pack.id() == "rust" {
+                continue;
+            }
+            let described = resolve(pack.describe_violations(&ctx, Some(&problem_files)))?;
+            print_ast_diagnostics(&described, options.stdout, options.stderr)?;
         }
-        let described = resolve(pack.describe_violations(&ctx, Some(&problem_files)))?;
-        print_ast_diagnostics(&described, options.stdout, options.stderr)?;
     }
     print_problem_diagnostics(&scanned.diagnostics, &problem_files, options.stderr)?;
     if grown.is_empty() && problems.is_empty() {

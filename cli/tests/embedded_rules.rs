@@ -4,7 +4,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use mimeograph::engine::{RuleOutcome, RuleSet};
+use mimeograph::engine::{RuleOutcome, RuleSet, rewrite_rule_text};
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -106,5 +106,30 @@ fn embedded_rules_match_all_repository_suites() -> Result<(), Box<dyn Error>> {
             "embedded rule {rule_id} has no test suite"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn rewrite_rule_text_and_compile_honor_custom_source_root() -> Result<(), Box<dyn Error>> {
+    let text = "id: sample\nmessage: \"use src/shared\"\nfiles:\n  - src/**\nignores:\n  - src/ignored/**\nrule:\n  pattern: src/keep\n";
+    let rewritten = rewrite_rule_text(text, "app");
+    let expected = "id: sample\nmessage: \"use app/shared\"\nfiles:\n  - app/**\nignores:\n  - app/ignored/**\nrule:\n  pattern: src/keep\n";
+    assert_eq!(rewritten, expected);
+    let rules = value_or_error(RuleSet::compile("app"))?;
+    let shared = rules
+        .rule("shared-no-features")
+        .ok_or_else(|| std::io::Error::other("missing shared-no-features rule"))?;
+    assert!(shared.matches_path("app/shared/x.ts"));
+    assert!(!shared.matches_path("src/shared/x.ts"));
+    assert!(
+        shared
+            .message()
+            .contains("app/shared cannot depend on features")
+    );
+    let python = rules
+        .rule("py-feature-boundaries")
+        .ok_or_else(|| std::io::Error::other("missing py-feature-boundaries rule"))?;
+    assert!(python.matches_path("app/pkg/a.py"));
+    assert!(!python.matches_path("src/pkg/a.py"));
     Ok(())
 }

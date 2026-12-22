@@ -154,9 +154,15 @@ pub(super) fn parse_document(
     }
 }
 
+fn source_line(source: &str, line: usize) -> String {
+    let text = source.split('\n').nth(line).unwrap_or("");
+    text.strip_suffix('\r').unwrap_or(text).to_owned()
+}
+
 pub(super) fn match_rule(
     rule: &CompiledRule,
     root: &AstGrep<StrDoc<SupportLang>>,
+    source: &str,
 ) -> Vec<ScanMatch> {
     let mut matches = Vec::new();
     for matched in root.root().find_all(&rule.config.matcher) {
@@ -171,12 +177,13 @@ pub(super) fn match_rule(
             end_line: end.line(),
             end_col: end.column(node),
             text: matched.text().into_owned(),
+            line_text: source_line(source, start.line()),
         });
     }
     matches
 }
 
-pub(super) fn parse_errors(root: &AstGrep<StrDoc<SupportLang>>) -> Vec<ScanMatch> {
+pub(super) fn parse_errors(root: &AstGrep<StrDoc<SupportLang>>, source: &str) -> Vec<ScanMatch> {
     let mut errors = Vec::new();
     for node in root.root().dfs() {
         if !node.is_error() {
@@ -192,6 +199,7 @@ pub(super) fn parse_errors(root: &AstGrep<StrDoc<SupportLang>>) -> Vec<ScanMatch
             end_line: end.line(),
             end_col: end.column(&node),
             text: node.text().into_owned(),
+            line_text: source_line(source, start.line()),
         });
     }
     errors

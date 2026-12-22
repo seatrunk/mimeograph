@@ -56,6 +56,7 @@ pub struct ScanMatch {
     pub end_line: usize,
     pub end_col: usize,
     pub text: String,
+    pub line_text: String,
 }
 
 pub struct CompiledRule {
@@ -98,7 +99,7 @@ impl CompiledRule {
             RuleOutcome::Value(root) => root,
             RuleOutcome::Failure(error) => return RuleOutcome::Failure(error),
         };
-        let mut matches = scanner::match_rule(self, &root);
+        let mut matches = scanner::match_rule(self, &root, source);
         sort_matches(&mut matches);
         RuleOutcome::Value(matches)
     }
@@ -140,7 +141,7 @@ impl RuleSet {
         let mut matches = Vec::new();
         for rule in &self.rules {
             if rule.language() == language {
-                matches.extend(scanner::match_rule(rule, &root));
+                matches.extend(scanner::match_rule(rule, &root, source));
             }
         }
         sort_matches(&mut matches);
@@ -167,7 +168,7 @@ impl RuleSet {
         let mut matches = Vec::new();
         for rule in &self.rules {
             if rule.language() == language && rule.matches_path(normalized_path) {
-                matches.extend(scanner::match_rule(rule, &root));
+                matches.extend(scanner::match_rule(rule, &root, source));
             }
         }
         sort_matches(&mut matches);
@@ -202,7 +203,7 @@ pub fn rust_parse_errors(source: &str) -> RuleOutcome<Vec<ScanMatch>> {
         RuleOutcome::Value(root) => root,
         RuleOutcome::Failure(error) => return RuleOutcome::Failure(error),
     };
-    let mut errors = scanner::parse_errors(&root);
+    let mut errors = scanner::parse_errors(&root, source);
     sort_matches(&mut errors);
     RuleOutcome::Value(errors)
 }

@@ -79,7 +79,7 @@ pub fn load_packs(ids: &[String]) -> Outcome<Vec<Box<dyn Pack>>> {
             "typescript" => Box::new(typescript::Pack),
             "python" => Box::new(python::Pack),
             "go" => Box::new(go::Pack),
-            "rust" => Box::new(rust::Pack),
+            "rust" => Box::new(rust::Pack::new()),
             _ => {
                 return Outcome::Failure(CoreError::new(format!("unknown pack \"{id}\"")));
             }

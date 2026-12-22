@@ -27,7 +27,8 @@ const RULE_IDS: &[&str] = &[
     "py-symlink-in-src",
 ];
 
-const SUPPRESSION_MARKERS: [&str; 4] = ["ast-grep-ignore", "noqa", "type: ignore", "pyright:"];
+const SUPPRESSION_MARKERS: [&str; 5] =
+    ["ast-grep-ignore", "noqa", "type: ignore", "pyright:", "ty:"];
 
 pub struct Pack;
 
@@ -305,6 +306,17 @@ fn parse_python(source: &str) -> Result<AstGrep<StrDoc<SupportLang>>, CoreError>
     }
 }
 
+fn has_suppression_marker(text: &str, marker: &str) -> bool {
+    if marker != "ty:" {
+        return text.contains(marker);
+    }
+    text.match_indices(marker).any(|(index, _)| {
+        text.get(..index)
+            .and_then(|prefix| prefix.chars().next_back())
+            .is_none_or(|character| !(character.is_ascii_alphanumeric() || character == '_'))
+    })
+}
+
 fn has_suppression(source: &str) -> Result<bool, CoreError> {
     let root = parse_python(source)?;
     for node in root.root().dfs() {
@@ -314,7 +326,7 @@ fn has_suppression(source: &str) -> Result<bool, CoreError> {
         let text = node.text();
         if SUPPRESSION_MARKERS
             .iter()
-            .any(|marker| text.contains(*marker))
+            .any(|marker| has_suppression_marker(&text, marker))
         {
             return Ok(true);
         }
