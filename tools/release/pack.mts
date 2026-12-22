@@ -29,6 +29,16 @@ interface Artifact {
   readonly data: Buffer;
 }
 
+function compareNames(left: string, right: string): number {
+  if (left < right) {
+    return -1;
+  }
+  if (left > right) {
+    return 1;
+  }
+  return 0;
+}
+
 function parseArgs(argv: readonly string[]): Options {
   const args = argv[0] === "--" ? argv.slice(1) : argv;
   let version: string | undefined;
@@ -156,9 +166,8 @@ function readBinariesDir(value: string, version: string): Artifact[] {
   if (!info.isDirectory()) {
     throw new Error(`binaries path is not a directory: ${value}`);
   }
-  const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
-    a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
-  );
+  const entries = readdirSync(dir, { withFileTypes: true });
+  entries.sort((a, b) => compareNames(a.name, b.name));
   if (entries.length === 0) {
     throw new Error(`binaries directory contains no regular files: ${value}`);
   }
@@ -184,7 +193,7 @@ function readBinariesDir(value: string, version: string): Artifact[] {
     }
     if (entry.name === sourceName || entry.name === "SHA256SUMS.txt") {
       throw new Error(
-        `binaries directory file collides with release artifact: ${entry.name}`,
+        `binaries file collides with release artifact: ${entry.name}`,
       );
     }
     artifacts.push({ name: entry.name, data: readFileSync(full) });
@@ -235,9 +244,7 @@ function pack(options: Options): void {
     { name: sourceName, data: gzipSync(runGitArchive()) },
     ...binaries,
   ];
-  artifacts.sort((a, b) =>
-    a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
-  );
+  artifacts.sort((a, b) => compareNames(a.name, b.name));
   for (const artifact of artifacts) {
     writeFileSync(join(outDir, artifact.name), artifact.data);
   }
