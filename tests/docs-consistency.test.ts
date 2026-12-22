@@ -16,7 +16,13 @@ interface RuleDocumentation {
   readonly line: number;
 }
 
-const removedSymbols = ["CI_RUNS_ON", "tools/adoption/"] as const;
+const removedSymbols = [
+  "CI_RUNS_ON",
+  "tools/adoption/",
+  "ast:test",
+  "@ast-grep/cli",
+  "sgconfig.yml",
+] as const;
 
 const activeDocs = [
   "README.md",
@@ -65,6 +71,14 @@ function readJsonObject(path: string): Record<string, unknown> {
   return parsed as Record<string, unknown>;
 }
 
+function readSvgAssets(): DocFile[] {
+  const dir = join(root, "docs/assets");
+  return readdirSync(dir)
+    .filter((name) => name.endsWith(".svg"))
+    .sort()
+    .map((name) => readDoc(`docs/assets/${name}`));
+}
+
 function readRootScripts(): string[] {
   const path = join(root, "package.json");
   const manifest = readJsonObject(path);
@@ -77,6 +91,55 @@ function readRootScripts(): string[] {
     throw new Error(`${path} has no scripts object`);
   }
   return Object.keys(scripts);
+}
+
+function readCheckStages(): string[] {
+  const path = join(root, "package.json");
+  const manifest = readJsonObject(path);
+  const scripts = manifest.scripts;
+  if (
+    typeof scripts !== "object" ||
+    scripts === null ||
+    Array.isArray(scripts)
+  ) {
+    throw new Error(`${path} has no scripts object`);
+  }
+  const check = (scripts as Record<string, unknown>).check;
+  if (typeof check !== "string") {
+    throw new Error(`${path} has no check script`);
+  }
+  return check.split("&&").map((segment) => {
+    const trimmed = segment.trim();
+    const match = /^pnpm\s+(\S+)$/.exec(trimmed);
+    if (match?.[1] === undefined) {
+      throw new Error(
+        `${path} check segment "${trimmed}" is not a pnpm script`,
+      );
+    }
+    return match[1];
+  });
+}
+
+function readSvgStages(svg: string): string[] {
+  return [...svg.matchAll(/>pnpm ([a-z:]+)<\/text>/g)].map(
+    (match) => match[1] ?? "",
+  );
+}
+
+function checkGateDiagram(
+  svg: string,
+  checkStages: readonly string[],
+): string[] {
+  const svgStages = readSvgStages(svg);
+  if (
+    svgStages.length !== checkStages.length ||
+    svgStages.some((stage, index) => stage !== checkStages[index])
+  ) {
+    return [
+      `docs/assets/gate-pipeline.svg lists stages [${svgStages.join(", ")}], which differ from package.json check stages [${checkStages.join(", ")}]`,
+    ];
+  }
+  return [];
 }
 
 function readPackRuleIds(packId: string): string[] {
@@ -129,7 +192,7 @@ function readYamlRuleIds(): string[] {
   for (const directory of ["core", "second-error", "python", "go", "rust"]) {
     const ruleDir = join(root, "rules", directory);
     for (const name of readdirSync(ruleDir)) {
-      if (!name.endsWith(".yml") || name === "sgconfig.yml") {
+      if (!name.endsWith(".yml")) {
         continue;
       }
       const text = readFileSync(join(ruleDir, name), "utf8");
@@ -349,8 +412,8 @@ describe("documentation consistency", () => {
     expect(diagnostics).toEqual([]);
   });
 
-  test("active documentation does not mention removed symbols", () => {
-    const docs = activeDocs.map(readDoc);
+  test("active documentation and SVG assets do not mention removed symbols", () => {
+    const docs = [...activeDocs.map(readDoc), ...readSvgAssets()];
     const diagnostics = docs.flatMap((file) =>
       checkRemovedSymbols(file, removedSymbols),
     );
@@ -384,6 +447,24 @@ describe("documentation consistency", () => {
     );
     expect(phantom).toEqual([
       'docs/simulated.md: documented rule id "ghost-rule" is not declared by any pack',
+    ]);
+  });
+
+  test("rule table verifier reports a duplicate documented rule id", () => {
+    const table = [
+      "| Rule id | Rule file |",
+      "| --- | --- |",
+      "| `known` | `rules/core/known.yml` |",
+      "| `known` | `rules/core/known.yml` |",
+    ].join("\n");
+    const diagnostics = checkRuleTables(
+      "docs/simulated.md",
+      table,
+      { demo: ["known"] },
+      () => true,
+    );
+    expect(diagnostics).toEqual([
+      'docs/simulated.md:4: duplicate documented rule id "known"',
     ]);
   });
 
@@ -441,15 +522,39 @@ describe("documentation consistency", () => {
     ]);
   });
 
-  test("removed-symbol verifier reports CI_RUNS_ON and tools/adoption/", () => {
+  test("removed-symbol verifier reports all removed tooling symbols", () => {
     const file: DocFile = {
       path: "docs/simulated.md",
       content:
-        "The removed CI_RUNS_ON variable must not return.\nDo not mention tools/adoption/ in active docs.\n",
+        "The removed CI_RUNS_ON variable must not return.\nDo not mention tools/adoption/ in active docs.\nDo not run ast:test or @ast-grep/cli.\nRemove sgconfig.yml.\n",
     };
     expect(checkRemovedSymbols(file, removedSymbols)).toEqual([
       'docs/simulated.md:1: removed symbol "CI_RUNS_ON" must not appear',
       'docs/simulated.md:2: removed symbol "tools/adoption/" must not appear',
+      'docs/simulated.md:3: removed symbol "ast:test" must not appear',
+      'docs/simulated.md:3: removed symbol "@ast-grep/cli" must not appear',
+      'docs/simulated.md:4: removed symbol "sgconfig.yml" must not appear',
+    ]);
+  });
+
+  test("gate diagram lists the package.json check stages in order", () => {
+    const file = readDoc("docs/assets/gate-pipeline.svg");
+    const checkStages = readCheckStages();
+    expect(checkStages).toEqual([
+      "lint",
+      "ast",
+      "typecheck",
+      "knip",
+      "format:check",
+      "test",
+    ]);
+    expect(checkGateDiagram(file.content, checkStages)).toEqual([]);
+  });
+
+  test("gate diagram verifier reports a stage mismatch", () => {
+    const svg = "<text>pnpm lint</text><text>pnpm ast:test</text>";
+    expect(checkGateDiagram(svg, ["lint", "ast"])).toEqual([
+      "docs/assets/gate-pipeline.svg lists stages [lint, ast:test], which differ from package.json check stages [lint, ast]",
     ]);
   });
 });
