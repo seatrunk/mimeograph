@@ -1397,12 +1397,14 @@ mod tests {
         ] {
             compiled_regex(expression)?;
         }
-        let invalid: LazyLock<Result<Regex, regex::Error>> = LazyLock::new(|| Regex::new("("));
+        let invalid_pattern = String::from("(");
+        let invalid: LazyLock<Result<Regex, regex::Error>> =
+            LazyLock::new(|| Regex::new(&invalid_pattern));
         let message = match compiled_regex(&invalid) {
             Ok(_) => return Err(CoreError::new("expected invalid static regex")),
             Err(error) => error.message().to_owned(),
         };
-        let detail = match Regex::new("(") {
+        let detail = match Regex::new(&invalid_pattern) {
             Ok(_) => String::new(),
             Err(error) => error.to_string(),
         };
