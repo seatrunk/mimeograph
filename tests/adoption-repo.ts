@@ -2,7 +2,6 @@ import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
-  cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -41,8 +40,7 @@ function templateKey(
   const entries = Object.entries(files).sort(([a], [b]) =>
     a < b ? -1 : a > b ? 1 : 0,
   );
-  const mode = mimeographBin === "" ? "node" : `bin:${mimeographBin}`;
-  return `${branch}\0${mode}\0${JSON.stringify(entries)}`;
+  return `${branch}\0bin:${mimeographBin}\0${JSON.stringify(entries)}`;
 }
 
 function isMissingUnderGit(error: unknown, path: string): boolean {
@@ -144,7 +142,7 @@ export const swallowedCatch = [
   "",
 ].join("\n");
 
-class Repo {
+export class Repo {
   readonly dir: string;
   readonly templateKey: string;
   private readonly parent: string;
@@ -156,10 +154,11 @@ class Repo {
     branch = "main",
     options: { mimeographBin?: string } = {},
   ) {
-    const configured =
-      options.mimeographBin ?? process.env.MIMEOGRAPH_BIN ?? "";
-    this.mimeographBin = configured.trim();
-    const useBinary = this.mimeographBin !== "";
+    this.mimeographBin = (
+      options.mimeographBin ??
+      process.env.MIMEOGRAPH_BIN ??
+      "mimeograph"
+    ).trim();
     this.templateKey = templateKey(files, branch, this.mimeographBin);
     this.parent = mkdtempSync(join(tmpdir(), "adoption-"));
     this.dir = join(this.parent, "repo");
@@ -170,13 +169,6 @@ class Repo {
       return;
     }
     mkdirSync(this.dir);
-    if (!useBinary) {
-      for (const entry of ["rules", "sgconfig.yml"]) {
-        cpSync(join(root, entry), join(this.dir, entry), { recursive: true });
-      }
-      symlinkSync(join(root, "tools"), join(this.dir, "tools"));
-      symlinkSync(join(root, "node_modules"), join(this.dir, "node_modules"));
-    }
     writeFileSync(join(this.dir, ".gitignore"), "node_modules\n");
     this.write(files);
     this.git("init", "-q", "-b", branch);
@@ -250,18 +242,7 @@ class Repo {
     cwd: string = this.dir,
   ): Outcome {
     const options = { cwd, encoding: "utf8" as const, env: this.env(extra) };
-    const result =
-      this.mimeographBin !== ""
-        ? spawnSync(this.mimeographBin, [command], options)
-        : spawnSync(
-            "node",
-            [
-              "--disable-warning=ExperimentalWarning",
-              join(this.dir, "tools/adoption/cli.mts"),
-              command,
-            ],
-            options,
-          );
+    const result = spawnSync(this.mimeographBin, [command], options);
     return {
       status: result.status ?? -1,
       stdout: result.stdout ?? "",
@@ -292,20 +273,6 @@ export async function withRepo(
     body(repo);
   } finally {
     repo.destroy();
-  }
-}
-
-export function withMimeographBinEnv<T>(bin: string, body: () => T): T {
-  const previous = process.env.MIMEOGRAPH_BIN;
-  process.env.MIMEOGRAPH_BIN = bin;
-  try {
-    return body();
-  } finally {
-    if (previous === undefined) {
-      delete process.env.MIMEOGRAPH_BIN;
-    } else {
-      process.env.MIMEOGRAPH_BIN = previous;
-    }
   }
 }
 

@@ -2,12 +2,7 @@ import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import {
-  legacy,
-  swallowedCatch,
-  withMimeographBinEnv,
-  withRepo,
-} from "./adoption-repo.ts";
+import { legacy, swallowedCatch, withRepo } from "./adoption-repo.ts";
 
 type TestRepo = Parameters<Parameters<typeof withRepo>[1]>[0];
 
@@ -151,7 +146,10 @@ function problemOutput(text: string): string {
     .join("\n");
 }
 
-async function runScenario(root: string): Promise<{
+async function runScenario(
+  root: string,
+  options: { mimeographBin?: string } = {},
+): Promise<{
   strict: RunResult;
   init: RunResult;
   baseline: Record<string, Record<string, number>>;
@@ -174,45 +172,41 @@ async function runScenario(root: string): Promise<{
     baseline: Record<string, Record<string, number>>;
     adoption: RunResult;
   } | null = null;
-  await withRepo(files, (repo) => {
-    addLinks(repo, root);
-    if (root === "lib") {
-      repo.write({ "src/ignored.ts": swallowedCatch });
-    }
-    const hasRules = repo.exists("rules/core/no-use-effect.yml");
-    const hasConfig = repo.exists("sgconfig.yml");
-    const beforeTree = tree(repo.dir);
-    const beforeRules = hasRules
-      ? repo.read("rules/core/no-use-effect.yml")
-      : "";
-    const beforeConfig = hasConfig ? repo.read("sgconfig.yml") : "";
-    const strict = runIsolated(repo, "scan");
-    expect(strict.leftovers).toEqual([]);
-    expect(tree(repo.dir)).toEqual(beforeTree);
-    if (hasRules) {
-      expect(repo.read("rules/core/no-use-effect.yml")).toBe(beforeRules);
-    }
-    if (hasConfig) {
-      expect(repo.read("sgconfig.yml")).toBe(beforeConfig);
-    }
-    const init = runIsolated(repo, "init");
-    expect(init.leftovers).toEqual([]);
-    expect(init.status).toBe(0);
-    const baseline = repo.baseline();
-    repo.write({
-      [`${root}/added.ts`]: "// added\nexport const added = 1;\n",
-      [`${root}/added-boundary.ts`]:
-        'import { s } from "../outside/clean.ts";\n\nexport const addedBoundary = s;\n',
-    });
-    const adoption = runIsolated(repo, "scan");
-    expect(adoption.leftovers).toEqual([]);
-    outcome = {
-      strict: { status: strict.status, text: strict.text },
-      init: { status: init.status, text: init.text },
-      baseline,
-      adoption: { status: adoption.status, text: adoption.text },
-    };
-  });
+  await withRepo(
+    files,
+    (repo) => {
+      for (const entry of ["rules", "sgconfig.yml", "tools", "node_modules"]) {
+        expect(repo.exists(entry)).toBe(false);
+      }
+      addLinks(repo, root);
+      if (root === "lib") {
+        repo.write({ "src/ignored.ts": swallowedCatch });
+      }
+      const beforeTree = tree(repo.dir);
+      const strict = runIsolated(repo, "scan");
+      expect(strict.leftovers).toEqual([]);
+      expect(tree(repo.dir)).toEqual(beforeTree);
+      const init = runIsolated(repo, "init");
+      expect(init.leftovers).toEqual([]);
+      expect(init.status).toBe(0);
+      const baseline = repo.baseline();
+      repo.write({
+        [`${root}/added.ts`]: "// added\nexport const added = 1;\n",
+        [`${root}/added-boundary.ts`]:
+          'import { s } from "../outside/clean.ts";\n\nexport const addedBoundary = s;\n',
+      });
+      const adoption = runIsolated(repo, "scan");
+      expect(adoption.leftovers).toEqual([]);
+      outcome = {
+        strict: { status: strict.status, text: strict.text },
+        init: { status: init.status, text: init.text },
+        baseline,
+        adoption: { status: adoption.status, text: adoption.text },
+      };
+    },
+    "main",
+    options,
+  );
   if (outcome === null) {
     throw new Error("scenario did not run");
   }
@@ -246,7 +240,7 @@ describe.concurrent("adoption source root", { timeout: 120_000 }, () => {
     );
   });
 
-  test("under MIMEOGRAPH_BIN the scenario runs the binary without repository tool files", async () => {
+  test("the scenario runs the configured binary without repository tool files", async () => {
     const binDir = mkdtempSync(join(tmpdir(), "mimeograph-bin-"));
     try {
       const binary = join(binDir, "mimeograph");
@@ -264,9 +258,7 @@ describe.concurrent("adoption source root", { timeout: 120_000 }, () => {
         ].join("\n"),
         { mode: 0o755 },
       );
-      const result = await withMimeographBinEnv(binary, () => {
-        return runScenario("src");
-      });
+      const result = await runScenario("src", { mimeographBin: binary });
       expect(result.strict).toEqual({ status: 0, text: "scan\n" });
       expect(result.init).toEqual({ status: 0, text: "init\n" });
       expect(result.baseline).toEqual({});

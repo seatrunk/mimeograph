@@ -1,5 +1,4 @@
 import { describe, expect, test } from "vitest";
-import goPack from "../tools/adoption/packs/go/index.mts";
 import { adopted, baselineFile, withRepo } from "./adoption-repo.ts";
 
 const goConfig = JSON.stringify({
@@ -18,14 +17,48 @@ const legacyGo: Record<string, string> = {
 };
 
 describe.concurrent("go adoption pack", { timeout: 120_000 }, () => {
-  test("declares the go id, extensions and go-prefixed rules", () => {
-    expect(goPack.id).toBe("go");
-    expect(goPack.extensions).toEqual([".go"]);
-    const ruleIds = goPack.ruleIds();
-    expect(ruleIds.every((ruleId) => ruleId.startsWith("go-"))).toBe(true);
-    expect(ruleIds).toContain("go-feature-boundaries");
-    expect(ruleIds).toContain("go-symlink-in-src");
-  });
+  test("scans Go files with go-prefixed rules", () =>
+    withRepo(
+      {
+        "go.mod": goMod,
+        "mimeograph.json": goConfig,
+        "internal/bad_comment.go":
+          "package app\n\n// forbidden comment\nfunc Alpha() {}\n",
+        "internal/bad_err.go":
+          "package app\n\nfunc beta() {\n\tif err != nil {\n\t}\n}\n",
+        "internal/bad_import.go": 'package app\n\nimport _ "fmt"\n',
+        "internal/bad_escape.go": 'package app\n\nvar text = "\\x41"\n',
+        "internal/bad_shadow.go": "package app\n\nfunc len() {}\n",
+        "internal/bad_relative.go": 'package app\n\nimport "./local"\n',
+        "internal/clean.go": "package app\n",
+      },
+      (repo) => {
+        const init = repo.adoption("init");
+        expect(init.status).toBe(0);
+        const baseline = repo.baseline();
+        const rules = [
+          ...new Set(
+            Object.values(baseline).flatMap((entries) => Object.keys(entries)),
+          ),
+        ].sort();
+        expect(rules).toEqual([
+          "go-feature-boundaries",
+          "go-import-allow",
+          "go-no-comments",
+          "go-no-shadow-predeclared",
+          "go-no-swallowed-err",
+          "go-string-escape",
+        ]);
+        expect(Object.keys(baseline)).toEqual([
+          "internal/bad_comment.go",
+          "internal/bad_err.go",
+          "internal/bad_escape.go",
+          "internal/bad_import.go",
+          "internal/bad_relative.go",
+          "internal/bad_shadow.go",
+        ]);
+      },
+    ));
 
   test("init records Go violations and scan passes after committing", () =>
     withRepo(legacyGo, (repo) => {

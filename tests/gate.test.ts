@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import { linkOrCopy } from "./probe-files.ts";
@@ -26,8 +26,6 @@ const copied = [
   "tsconfig.json",
   "src",
 ];
-
-const linked = ["rules", "sgconfig.yml", "tools"];
 
 interface Step {
   name: string;
@@ -105,9 +103,6 @@ function createProbeDir(
   for (const entry of copied) {
     linkBase(join(root, entry), entry);
   }
-  for (const entry of linked) {
-    symlinkSync(join(root, entry), join(dir, entry));
-  }
   symlinkSync(join(root, "node_modules"), join(dir, "node_modules"));
   for (const [path, content] of Object.entries(files)) {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
@@ -132,7 +127,13 @@ function probeEnv(dir: string): NodeJS.ProcessEnv {
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([key]) => !key.startsWith("VITEST")),
   );
-  env.PATH = `${join(dir, "node_modules", ".bin")}:${process.env.PATH ?? ""}`;
+  const paths = [join(dir, "node_modules", ".bin")];
+  const configured = (process.env.MIMEOGRAPH_BIN ?? "").trim();
+  if (configured !== "") {
+    paths.unshift(dirname(configured));
+  }
+  paths.push(process.env.PATH ?? "");
+  env.PATH = paths.join(delimiter);
   env.NO_COLOR = "1";
   return env;
 }

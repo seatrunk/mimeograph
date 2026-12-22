@@ -2,31 +2,31 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import {
-  adopted,
-  legacy,
-  swallowedCatch,
-  withMimeographBinEnv,
-  withRepo,
-} from "./adoption-repo.ts";
+import { adopted, legacy, swallowedCatch, withRepo } from "./adoption-repo.ts";
 
-function realNodeModulesScenario(): Promise<void> {
-  return withRepo({ "src/clean.ts": "export const clean = 1;\n" }, (repo) => {
-    const mimeographBin = (process.env.MIMEOGRAPH_BIN ?? "").trim();
-    if (mimeographBin !== "") {
+function realNodeModulesScenario(
+  options: { mimeographBin?: string } = {},
+): Promise<void> {
+  return withRepo(
+    { "src/clean.ts": "export const clean = 1;\n" },
+    (repo) => {
       for (const entry of ["rules", "sgconfig.yml", "tools", "node_modules"]) {
         expect(repo.exists(entry)).toBe(false);
       }
-    }
-    repo.write({ ".gitignore": "dist/\n" });
-    rmSync(join(repo.dir, "node_modules"), { force: true });
-    mkdirSync(join(repo.dir, "node_modules/pkg"), { recursive: true });
-    writeFileSync(join(repo.dir, "node_modules/pkg/probe.ts"), swallowedCatch);
-    expect(repo.adoption("scan").status).toBe(0);
-    const init = repo.adoption("init");
-    expect(init.status).toBe(0);
-    expect(repo.baseline()).toEqual({});
-  });
+      repo.write({ ".gitignore": "dist/\n" });
+      mkdirSync(join(repo.dir, "node_modules/pkg"), { recursive: true });
+      writeFileSync(
+        join(repo.dir, "node_modules/pkg/probe.ts"),
+        swallowedCatch,
+      );
+      expect(repo.adoption("scan").status).toBe(0);
+      const init = repo.adoption("init");
+      expect(init.status).toBe(0);
+      expect(repo.baseline()).toEqual({});
+    },
+    "main",
+    options,
+  );
 }
 
 describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
@@ -180,9 +180,10 @@ describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
       },
     ));
 
-  test("a real node_modules directory is not scanned", realNodeModulesScenario);
+  test("a real node_modules directory is not scanned", () =>
+    realNodeModulesScenario());
 
-  test("a real node_modules directory works under MIMEOGRAPH_BIN without repository tool files", async () => {
+  test("a real node_modules directory works with an explicit binary without repository tool files", async () => {
     const binDir = mkdtempSync(join(tmpdir(), "mimeograph-bin-"));
     try {
       const binary = join(binDir, "mimeograph");
@@ -199,7 +200,7 @@ describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
         ].join("\n"),
         { mode: 0o755 },
       );
-      await withMimeographBinEnv(binary, () => realNodeModulesScenario());
+      await realNodeModulesScenario({ mimeographBin: binary });
     } finally {
       rmSync(binDir, { recursive: true, force: true });
     }

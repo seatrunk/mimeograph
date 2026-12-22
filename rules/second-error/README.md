@@ -7,4 +7,4 @@ Each new rule comes with:
 - a `.yml` file in this folder, with a `message` saying the right way;
 - a valid and an invalid case in `rules/__tests__/`.
 
-The `sgconfig.yml` already reads this folder.
+The rules in this folder are embedded automatically from `rules/` into `cli/`.

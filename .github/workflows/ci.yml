@@ -45,6 +45,7 @@ jobs:
         env:
           GIT_CONFIG_GLOBAL: /dev/null
           GIT_CONFIG_SYSTEM: /dev/null
+          MIMEOGRAPH_BIN: ${{ runner.temp }}/mimeograph-bin/mimeograph
           NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
   python-template:
     needs: cli-rust
@@ -187,11 +188,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version-file: .nvmrc
-      - run: pnpm install --frozen-lockfile
       - name: Check Rust toolchain
         run: |
           cd cli
@@ -244,20 +240,3 @@ jobs:
             echo "mimeograph scan exceeded 2s: ${elapsed_ms} ms" >&2
             exit 1
           fi
-      - name: Run CLI Vitest suites with Rust binary
-        env:
-          MIMEOGRAPH_BIN: ${{ github.workspace }}/cli/target/release/mimeograph
-          GIT_CONFIG_GLOBAL: /dev/null
-          GIT_CONFIG_SYSTEM: /dev/null
-        run: |
-          export MIMEOGRAPH_BIN="$PWD/cli/target/release/mimeograph"
-          pnpm exec vitest run --maxWorkers=4 --maxConcurrency=16 \
-            tests/adoption-cli.test.ts \
-            tests/adoption-cli-baseline.test.ts \
-            tests/adoption-cli-symlinks.test.ts \
-            tests/adoption-config.test.ts \
-            tests/adoption-source-root.test.ts \
-            tests/adoption-pack-python.test.ts \
-            tests/adoption-pack-go.test.ts \
-            tests/adoption-pack-rust-integration.test.ts
-          pnpm exec vitest run --maxWorkers=4 --maxConcurrency=16 tests/adoption-cli-errors.test.ts -t '^(?!.*(a scanner that gives|only error diagnostics count))'

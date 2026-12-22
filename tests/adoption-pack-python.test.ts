@@ -1,26 +1,15 @@
 import { spawnSync } from "node:child_process";
 import {
-  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
-import pythonPack from "../tools/adoption/packs/python/index.mts";
-import {
-  adopted,
-  baselineFile,
-  withMimeographBinEnv,
-  withRepo,
-} from "./adoption-repo.ts";
-
-const root = fileURLToPath(new URL("../", import.meta.url));
+import { adopted, baselineFile, withRepo } from "./adoption-repo.ts";
 
 const pythonConfig = JSON.stringify({
   version: 1,
@@ -35,14 +24,44 @@ const legacyPython: Record<string, string> = {
 };
 
 describe.concurrent("python adoption pack", { timeout: 120_000 }, () => {
-  test("declares the python id, extensions and py-prefixed rules", () => {
-    expect(pythonPack.id).toBe("python");
-    expect(pythonPack.extensions).toEqual([".py", ".pyi"]);
-    const ruleIds = pythonPack.ruleIds();
-    expect(ruleIds.every((ruleId) => ruleId.startsWith("py-"))).toBe(true);
-    expect(ruleIds).toContain("py-no-comments");
-    expect(ruleIds).toContain("py-symlink-in-src");
-  });
+  test("scans .py and .pyi files with py-prefixed rules", () =>
+    withRepo(
+      {
+        "mimeograph.json": pythonConfig,
+        "src/bad_comment.py": "# forbidden comment\n",
+        "src/bad_docstring.py": '"module docstring"\n',
+        "src/bad_except.py":
+          "try:\n    value = 1\nexcept ValueError:\n    pass\n",
+        "src/bad_import.py":
+          'import importlib\nname = "x"\nimportlib.import_module(name)\n',
+        "src/bad_escape.py": 'value = "\\x41"\n',
+        "src/bad_shadow.py": "Exception = 1\n",
+        "src/pkg/features/alpha/bad_relative.py": "from ..beta import value\n",
+        "src/pkg/shared/bad_shared.py": "from pkg.features import value\n",
+        "src/stub.pyi": "# forbidden comment\n",
+      },
+      (repo) => {
+        const init = repo.adoption("init");
+        expect(init.status).toBe(0);
+        const baseline = repo.baseline();
+        expect(baseline["src/stub.pyi"]).toEqual({ "py-no-comments": 1 });
+        const rules = [
+          ...new Set(
+            Object.values(baseline).flatMap((entries) => Object.keys(entries)),
+          ),
+        ].sort();
+        expect(rules).toEqual([
+          "py-feature-boundaries",
+          "py-import-literal",
+          "py-no-comments",
+          "py-no-docstrings",
+          "py-no-shadow-builtin-exception",
+          "py-no-swallowed-except",
+          "py-shared-boundaries",
+          "py-string-escape",
+        ]);
+      },
+    ));
 
   test("init records Python violations and scan passes after committing", () =>
     withRepo(legacyPython, (repo) => {
@@ -116,7 +135,7 @@ describe.concurrent("python adoption pack", { timeout: 120_000 }, () => {
       expect(after.text).toContain("adoption: ok");
     }));
 
-  test.each(["ast-grep-ignore", "noqa", "type: ignore", "pyright:"])(
+  test.each(["ast-grep-ignore", "noqa", "type: ignore", "pyright:", "ty:"])(
     "a Python comment containing %s is rejected as a suppression",
     (marker) =>
       withRepo(
@@ -135,11 +154,37 @@ describe.concurrent("python adoption pack", { timeout: 120_000 }, () => {
       ),
   );
 
+  test.each(["# ty: ignore", "# ty: ignore[invalid-assignment]"])(
+    "a Python comment %s is rejected as a suppression in .py and .pyi",
+    (comment) =>
+      withRepo(
+        {
+          "mimeograph.json": pythonConfig,
+          "src/bare.py": `value = 1  ${comment}\n`,
+          "src/stub.pyi": `value: int = 1  ${comment}\n`,
+        },
+        (repo) => {
+          const result = repo.adoption("scan");
+          expect(result.status).toBe(1);
+          expect(result.stderr).toBe(
+            [
+              `src/bare.py: suppression is prohibited: remove the ast-grep-ignore comment and fix the rule violation.`,
+              `src/stub.pyi: suppression is prohibited: remove the ast-grep-ignore comment and fix the rule violation.`,
+              "",
+            ].join("\n"),
+          );
+          expect(result.stdout).toBe("");
+          expect(repo.exists(baselineFile)).toBe(false);
+        },
+      ),
+  );
+
   test("a Python string containing suppression text is not a suppression", () =>
     withRepo(
       {
         "mimeograph.json": pythonConfig,
-        "src/clean.py": 'text = "ast-grep-ignore noqa type: ignore pyright:"\n',
+        "src/clean.py":
+          'text = "ast-grep-ignore noqa type: ignore pyright: ty:"\n',
       },
       (repo) => {
         const result = repo.adoption("scan");
@@ -191,18 +236,13 @@ describe.concurrent("python adoption pack", { timeout: 120_000 }, () => {
       },
     ));
 
-  function outsideGitScenario(): void {
-    const mimeographBin = (process.env.MIMEOGRAPH_BIN ?? "").trim();
+  function outsideGitScenario(
+    binary = process.env.MIMEOGRAPH_BIN ?? "mimeograph",
+  ): void {
     const parent = mkdtempSync(join(tmpdir(), "python-pack-"));
     const dir = join(parent, "repo");
     try {
       mkdirSync(dir);
-      if (mimeographBin === "") {
-        cpSync(join(root, "rules"), join(dir, "rules"), { recursive: true });
-        cpSync(join(root, "sgconfig.yml"), join(dir, "sgconfig.yml"));
-        symlinkSync(join(root, "tools"), join(dir, "tools"));
-        symlinkSync(join(root, "node_modules"), join(dir, "node_modules"));
-      }
       writeFileSync(join(dir, "mimeograph.json"), pythonConfig);
       mkdirSync(join(dir, "src"), { recursive: true });
       writeFileSync(join(dir, "src/clean.py"), "x = 1\n");
@@ -212,38 +252,16 @@ describe.concurrent("python adoption pack", { timeout: 120_000 }, () => {
       const env = {
         ...process.env,
         NO_COLOR: "1",
-        PATH: `${join(root, "node_modules", ".bin")}:${process.env.PATH ?? ""}`,
       };
-      if (mimeographBin !== "") {
-        for (const entry of [
-          "rules",
-          "sgconfig.yml",
-          "tools",
-          "node_modules",
-        ]) {
-          expect(existsSync(join(dir, entry))).toBe(false);
-        }
+      for (const entry of ["rules", "sgconfig.yml", "tools", "node_modules"]) {
+        expect(existsSync(join(dir, entry))).toBe(false);
       }
       const runScan = () =>
-        mimeographBin !== ""
-          ? spawnSync(mimeographBin, ["scan"], {
-              cwd: dir,
-              encoding: "utf8",
-              env,
-            })
-          : spawnSync(
-              "node",
-              [
-                "--disable-warning=ExperimentalWarning",
-                join(dir, "tools/adoption/cli.mts"),
-                "scan",
-              ],
-              {
-                cwd: dir,
-                encoding: "utf8",
-                env,
-              },
-            );
+        spawnSync(binary, ["scan"], {
+          cwd: dir,
+          encoding: "utf8",
+          env,
+        });
       const rootOnly = runScan();
       expect(rootOnly.status).toBe(0);
       const nestedVenv = join(dir, "pkg/.venv");
@@ -260,12 +278,11 @@ describe.concurrent("python adoption pack", { timeout: 120_000 }, () => {
     }
   }
 
-  test(
-    "scan outside a git repository ignores the root .venv and scans nested ones",
-    outsideGitScenario,
-  );
+  test("scan outside a git repository ignores the root .venv and scans nested ones", () => {
+    outsideGitScenario();
+  });
 
-  test("under MIMEOGRAPH_BIN scan outside a git repository runs the binary without repository tool files", async () => {
+  test("scan outside a git repository runs the configured binary without repository tool files", () => {
     const binDir = mkdtempSync(join(tmpdir(), "mimeograph-bin-"));
     try {
       const binary = join(binDir, "mimeograph");
@@ -282,7 +299,7 @@ describe.concurrent("python adoption pack", { timeout: 120_000 }, () => {
         ].join("\n"),
         { mode: 0o755 },
       );
-      await withMimeographBinEnv(binary, outsideGitScenario);
+      outsideGitScenario(binary);
     } finally {
       rmSync(binDir, { recursive: true, force: true });
     }

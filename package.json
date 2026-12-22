@@ -16,18 +16,16 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "oxlint",
-    "ast": "node --disable-warning=ExperimentalWarning tools/adoption/cli.mts scan",
-    "adoption:init": "node --disable-warning=ExperimentalWarning tools/adoption/cli.mts init",
-    "adoption:update": "node --disable-warning=ExperimentalWarning tools/adoption/cli.mts update",
+    "ast": "mimeograph scan",
+    "adoption:init": "mimeograph init",
+    "adoption:update": "mimeograph update",
     "release:pack": "node --disable-warning=ExperimentalWarning tools/release/pack.mts",
-    "ast:test": "ast-grep test && ast-grep test -c rules/rust/sgconfig.yml",
     "typecheck": "tsc --noEmit",
     "knip": "knip",
     "test": "vitest run --maxWorkers=4 --maxConcurrency=16",
-    "check": "pnpm lint && pnpm ast && pnpm typecheck && pnpm knip && pnpm ast:test && pnpm format:check && pnpm test"
+    "check": "pnpm lint && pnpm ast && pnpm typecheck && pnpm knip && pnpm format:check && pnpm test"
   },
   "devDependencies": {
-    "@ast-grep/cli": "^0.51.3",
     "@types/node": "^26.6.10",
     "knip": "^6.48.0",
     "oxlint": "^1.95.0",
