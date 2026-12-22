@@ -815,6 +815,41 @@ fn git_lists_paths_and_files_with_filters() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+fn git_list_paths_returns_conflicted_path_once() -> Result<(), Box<dyn Error>> {
+    let repo = Repo::new(&[("src/a.fake", "base\n")])?;
+    repo.git(&["checkout", "-q", "-b", "side"])?;
+    repo.write_file("src/a.fake", "side\n")?;
+    repo.commit("side")?;
+    repo.git(&["checkout", "-q", "main"])?;
+    repo.write_file("src/a.fake", "main\n")?;
+    repo.commit("main")?;
+    let merge = Command::new("git")
+        .args(["merge", "--no-edit", "side"])
+        .current_dir(repo.path())
+        .env("GIT_AUTHOR_NAME", "test")
+        .env("GIT_AUTHOR_EMAIL", "test@example.com")
+        .env("GIT_COMMITTER_NAME", "test")
+        .env("GIT_COMMITTER_EMAIL", "test@example.com")
+        .env("GIT_CONFIG_COUNT", "1")
+        .env("GIT_CONFIG_KEY_0", "commit.gpgsign")
+        .env("GIT_CONFIG_VALUE_0", "false")
+        .output()?;
+    assert_eq!(merge.status.code(), Some(1));
+    let unmerged = repo.git(&["ls-files", "-u", "--", "src/a.fake"])?;
+    assert_eq!(unmerged.lines().count(), 3);
+    let paths = value_or_error(git::list_paths(repo.path(), "src"))?
+        .ok_or_else(|| std::io::Error::other("expected git paths"))?;
+    assert_eq!(
+        paths
+            .iter()
+            .filter(|path| path.as_str() == "src/a.fake")
+            .count(),
+        1
+    );
+    Ok(())
+}
+
+#[test]
 fn git_resolves_base_variants_and_errors() -> Result<(), Box<dyn Error>> {
     let repo = Repo::new(&[("src/a.fake", "a\n")])?;
     let head = repo.git(&["rev-parse", "HEAD"])?.trim().to_owned();

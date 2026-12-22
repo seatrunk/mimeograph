@@ -173,7 +173,7 @@ describe.concurrent(
           { files: { [violation.path]: violation.content } },
           (dir) => {
             const result = runScan(dir);
-            expect(result.status).not.toBe(0);
+            expect(result.status).toBe(1);
             expect(result.text).toContain(id);
           },
         );
@@ -185,7 +185,7 @@ describe.concurrent(
         { symlinks: { "src/app/shared/link.py": "text.py" } },
         (dir) => {
           const result = runScan(dir);
-          expect(result.status).not.toBe(0);
+          expect(result.status).toBe(1);
           expect(result.text).toContain("py-symlink-in-src");
         },
       );

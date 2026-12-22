@@ -1,9 +1,11 @@
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -120,8 +122,13 @@ function toolPath(name: string): string {
 
 function pathWith(tools: string[]): { bin: string; cleanup: () => void } {
   const bin = mkdtempSync(join(tmpdir(), "install-doc-path-"));
-  for (const name of new Set(["sh", "cat", ...tools])) {
-    symlinkSync(toolPath(name), join(bin, name));
+  try {
+    for (const name of new Set(["sh", "cat", ...tools])) {
+      symlinkSync(toolPath(name), join(bin, name));
+    }
+  } catch (error) {
+    rmSync(bin, { recursive: true, force: true });
+    throw error;
   }
   return {
     bin,
@@ -584,6 +591,9 @@ describe("INSTALL.md path B", () => {
     expect(body).toContain("cmd/");
     expect(body).toContain("limits only the boundary and symlink checks");
     expect(body).toContain("remain subject to the ratchet");
+    expect(body).toContain(
+      "Without `node` or `python3` the check prints the raw `mimeograph.json`; confirm that `version` is `1`, `sourceRoot` is the configured folder and `packs` includes the required pack.",
+    );
     expect(body).toContain("go.mod");
     expect(body).toContain(
       "even when the code lives in `src/` and `package.json` already exists",
@@ -636,6 +646,18 @@ describe("INSTALL.md path B", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  test("pathWith removes its temporary directory and rethrows when a tool is missing", () => {
+    const isPathDir = (name: string): boolean =>
+      /^install-doc-path-[A-Za-z0-9]{6}$/.test(name);
+    const before = readdirSync(tmpdir()).filter(isPathDir);
+    const missing = `missing-tool-${process.pid}`;
+    expect(() => pathWith(["node", missing])).toThrow(
+      `tool not found: ${missing}`,
+    );
+    const after = readdirSync(tmpdir()).filter(isPathDir);
+    expect(after).toEqual(before);
   });
 
   test("B4 adds mimeograph scripts only to an existing package.json", () => {
@@ -1232,6 +1254,59 @@ describe("INSTALL.md path E", { timeout: 60_000 }, () => {
     expect(e4).toContain("tests/app.rs");
     expect(e4).toContain("native gate: green (exit 0)");
     expect(e4).not.toContain("pnpm");
+  });
+
+  test("E1 tool version block runs with simulated tools on PATH", () => {
+    const block = shBlocks(section("Step E1."))[0] ?? "";
+    const bin = mkdtempSync(join(tmpdir(), "install-doc-e1-tools-"));
+    const writeTool = (name: string, body: string): void => {
+      const path = join(bin, name);
+      writeFileSync(path, `#!/bin/sh\n${body}\n`);
+      chmodSync(path, 0o755);
+    };
+    try {
+      symlinkSync(toolPath("sh"), join(bin, "sh"));
+      writeTool(
+        "git",
+        'if [ "$1" = "--version" ]; then echo "git version 2.55.0"; else exit 2; fi',
+      );
+      writeTool(
+        "mimeograph",
+        'if [ "$1" = "--version" ]; then echo "mimeograph 0.2.0"; else exit 2; fi',
+      );
+      writeTool(
+        "python3",
+        'if [ "$1" = "--version" ]; then echo "Python 3.13.0"; else exit 2; fi',
+      );
+      writeTool(
+        "rustup",
+        'if [ "$1" = "--version" ]; then echo "rustup 1.28.0"; else exit 2; fi',
+      );
+      writeTool(
+        "rustc",
+        'if [ "$1" = "--version" ]; then echo "rustc 1.99.1 (test 2026-01-01)"; else exit 2; fi',
+      );
+      writeTool(
+        "cargo",
+        'if [ "$1" = "fmt" ] && [ "$2" = "--version" ]; then echo "rustfmt 1.9.0"; elif [ "$1" = "clippy" ] && [ "$2" = "--version" ]; then echo "clippy 0.1.99"; else exit 2; fi',
+      );
+      const result = runBlock(block, bin, { PATH: bin });
+      expect(result.status).toBe(0);
+      expect(result.err).toBe("");
+      expect(result.out).toBe(
+        [
+          "git version 2.55.0",
+          "mimeograph 0.2.0",
+          "Python 3.13.0",
+          "rustup 1.28.0",
+          "rustc 1.99.1 (test 2026-01-01)",
+          "rustfmt 1.9.0",
+          "clippy 0.1.99",
+        ].join("\n") + "\n",
+      );
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
   });
 
   test("E1 target check handles .git robustness branches without Node", () => {

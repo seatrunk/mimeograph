@@ -305,7 +305,7 @@ describe.concurrent("go template adoption ratchet", { timeout: 60_000 }, () => {
     }
     withTemplate({ files: { [violation.path]: violation.content } }, (dir) => {
       const result = runScan(dir);
-      expect(result.status).not.toBe(0);
+      expect(result.status).toBe(1);
       expect(result.text).toContain(id);
     });
   });
@@ -315,7 +315,7 @@ describe.concurrent("go template adoption ratchet", { timeout: 60_000 }, () => {
       { symlinks: { "internal/shared/link.go": "text/text.go" } },
       (dir) => {
         const result = runScan(dir);
-        expect(result.status).not.toBe(0);
+        expect(result.status).toBe(1);
         expect(result.text).toContain("go-symlink-in-src");
       },
     );
