@@ -129,7 +129,7 @@ function readYamlRuleIds(): string[] {
   for (const directory of ["core", "second-error", "python", "go", "rust"]) {
     const ruleDir = join(root, "rules", directory);
     for (const name of readdirSync(ruleDir)) {
-      if (!name.endsWith(".yml")) {
+      if (!name.endsWith(".yml") || name === "sgconfig.yml") {
         continue;
       }
       const text = readFileSync(join(ruleDir, name), "utf8");
