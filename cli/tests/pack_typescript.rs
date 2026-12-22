@@ -345,6 +345,128 @@ import ".\\x.ts";
     Ok(())
 }
 
+fn assert_symlink_scope_scan(
+    result: &ScanResult,
+    inside_created: bool,
+    broken_inside_created: bool,
+) {
+    assert_eq!(
+        count_of(&result.counts, "outside/real.ts", "no-comments"),
+        1
+    );
+    assert_eq!(
+        count_of(&result.counts, "scripts/link.ts", "no-comments"),
+        0
+    );
+    assert_eq!(
+        count_of(&result.counts, "scripts/link.ts", "symlink-in-src"),
+        0
+    );
+    assert_eq!(
+        count_of(&result.counts, "scripts/broken.ts", "symlink-in-src"),
+        0
+    );
+    if inside_created {
+        assert_eq!(count_of(&result.counts, "src/link.ts", "symlink-in-src"), 1);
+        assert_eq!(count_of(&result.counts, "src/link.ts", "no-comments"), 0);
+    } else {
+        assert_eq!(count_of(&result.counts, "src/link.ts", "symlink-in-src"), 0);
+    }
+    if broken_inside_created {
+        assert_eq!(
+            count_of(&result.counts, "src/broken.ts", "symlink-in-src"),
+            1
+        );
+    } else {
+        assert_eq!(
+            count_of(&result.counts, "src/broken.ts", "symlink-in-src"),
+            0
+        );
+    }
+    let mut expected_unchecked = Vec::new();
+    if broken_inside_created {
+        expected_unchecked.push("src/broken.ts".to_owned());
+    }
+    if inside_created {
+        expected_unchecked.push("src/link.ts".to_owned());
+    }
+    assert_eq!(result.unchecked_files, expected_unchecked);
+    let mut expected_diagnostics = Vec::new();
+    if broken_inside_created {
+        expected_diagnostics.push(symlink_diagnostic("src/broken.ts"));
+    }
+    if inside_created {
+        expected_diagnostics.push(symlink_diagnostic("src/link.ts"));
+    }
+    assert_eq!(result.diagnostics, expected_diagnostics);
+}
+
+#[test]
+fn symlink_scope_ignores_outside_links_and_reports_inside_links_without_reading_targets()
+-> Result<(), Box<dyn Error>> {
+    let root = tempfile::tempdir()?;
+    write_file(root.path(), "src/clean.ts", "export const clean = 1;\n")?;
+    write_file(
+        root.path(),
+        "assets/target.txt",
+        "// ast-grep-ignore\nexport function probe(): unknown {\n  try {\n    JSON.parse(\"bad\");\n  } catch (e) {}\n  return undefined;\n}\n",
+    )?;
+    write_file(
+        root.path(),
+        "outside/real.ts",
+        "// nope\nexport const real = 1;\n",
+    )?;
+    fs::create_dir_all(root.path().join("scripts"))?;
+    let _outside_created = make_symlink(
+        Path::new("../assets/target.txt"),
+        &root.path().join("scripts/link.ts"),
+    )?;
+    let _broken_outside_created = make_symlink(
+        Path::new("../missing.ts"),
+        &root.path().join("scripts/broken.ts"),
+    )?;
+    let inside_created = make_symlink(
+        Path::new("../assets/target.txt"),
+        &root.path().join("src/link.ts"),
+    )?;
+    let broken_inside_created = make_symlink(
+        Path::new("../missing.ts"),
+        &root.path().join("src/broken.ts"),
+    )?;
+    let files = strings(&[
+        "src/clean.ts",
+        "src/link.ts",
+        "src/broken.ts",
+        "scripts/link.ts",
+        "scripts/broken.ts",
+        "outside/real.ts",
+    ]);
+    let ctx = make_context(
+        root.path(),
+        "src",
+        Some(files.clone()),
+        Some(files),
+        ScanMode::Strict,
+    );
+    let result = value_or_error(Pack.scan(&ctx))?;
+    assert_symlink_scope_scan(&result, inside_created, broken_inside_created);
+    let suppressed = value_or_error(Pack.check_suppressions(&ctx))?;
+    assert_eq!(suppressed, Vec::<String>::new());
+    let described = value_or_error(Pack.describe_violations(&ctx, None))?;
+    assert_eq!(described.len(), 1);
+    assert_eq!(described[0].file, "outside/real.ts");
+    assert_eq!(described[0].rule_id, "no-comments");
+    let links = strings(&[
+        "scripts/link.ts",
+        "scripts/broken.ts",
+        "src/link.ts",
+        "src/broken.ts",
+    ]);
+    let link_diagnostics = value_or_error(Pack.describe_violations(&ctx, Some(&links)))?;
+    assert_eq!(link_diagnostics, Vec::new());
+    Ok(())
+}
+
 fn write_custom_source_root_fixtures(root: &tempfile::TempDir) -> Result<(), Box<dyn Error>> {
     write_file(
         root.path(),

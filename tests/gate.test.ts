@@ -1260,15 +1260,6 @@ const srcBoundaryProbes: Probe[] = [
     symlinks: { "src/shared/node_modules/lib": "../../../lib" },
     failsAt: "ast",
   },
-  {
-    name: "comment behind a tracked symlink outside src",
-    files: {
-      "notes/payload.txt": "// forbidden\nexport const payload = 1;\n",
-    },
-    symlinks: { "scripts/probe.ts": "../notes/payload.txt" },
-    forceAdd: ["scripts/probe.ts"],
-    failsAt: "ast",
-  },
   file(
     "legitimate relative and alias imports inside src pass ast",
     "src/shared/nested/probe.ts",
@@ -1468,6 +1459,20 @@ describe.concurrent("gate", () => {
           "src/shared/probe.ts":
             'import { readFileSync } from "node:fs";\n\nexport const probe = readFileSync;\n',
         }),
+      ).toBeNull();
+    },
+  );
+
+  test(
+    "comment behind a tracked symlink outside src is ignored",
+    { timeout: 120_000 },
+    async () => {
+      expect(
+        await runGate(
+          { "notes/payload.txt": "// forbidden\nexport const payload = 1;\n" },
+          ["scripts/probe.ts"],
+          { "scripts/probe.ts": "../notes/payload.txt" },
+        ),
       ).toBeNull();
     },
   );

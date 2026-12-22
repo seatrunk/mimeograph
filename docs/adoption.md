@@ -176,6 +176,8 @@ For every file and rule, with `n` violations now and `b` in the baseline:
 
 So new and changed files meet the full rules; untouched legacy files are held at exactly their recorded level; and when a legacy file is cleaned, the baseline has to be shrunk in the same change, which keeps the ratchet honest.
 
+In all four packs, symbolic links are not followed when reading examined files: a symlink under `sourceRoot` is reported by `*symlink-in-src` without reading its target, and a symlink outside `sourceRoot` is ignored. If a TypeScript repository has an `adoption/baseline.json` entry recorded through a tracked symlink outside `sourceRoot`, the scan no longer sees that violation and reports the entry as `STALE` (exit `1`) until `mimeograph update` shrinks the baseline; there is no automatic baseline migration.
+
 ## How the baseline can only shrink
 
 Three mechanisms, none of which relies on an agent behaving:
