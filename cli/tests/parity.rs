@@ -355,9 +355,14 @@ fn baseline_text(entries: &[(&str, &[(&str, u64)])]) -> String {
     }
     text.push('\n');
     for (file_index, (file, rules)) in entries.iter().enumerate() {
-        text.push_str(&format!("    \"{file}\": {{\n"));
+        text.push_str("    \"");
+        text.push_str(file);
+        text.push_str("\": {\n");
         for (rule_index, (rule, count)) in rules.iter().enumerate() {
-            text.push_str(&format!("      \"{rule}\": {count}"));
+            text.push_str("      \"");
+            text.push_str(rule);
+            text.push_str("\": ");
+            text.push_str(&count.to_string());
             if rule_index + 1 < rules.len() {
                 text.push(',');
             }
@@ -485,14 +490,13 @@ fn check_suppression_case(
     let Some(repo) = Repo::new(files, &[])? else {
         return Ok(());
     };
-    let expected_stderr: String = expected_paths
-        .iter()
-        .map(|path| {
-            format!(
-                "{path}: suppression is prohibited: remove the ast-grep-ignore comment and fix the rule violation.\n"
-            )
-        })
-        .collect();
+    let expected_stderr = expected_paths.iter().fold(String::new(), |mut out, path| {
+        out.push_str(path);
+        out.push_str(
+            ": suppression is prohibited: remove the ast-grep-ignore comment and fix the rule violation.\n",
+        );
+        out
+    });
     for command in ["scan", "init"] {
         let outcome = repo.run_cli(&[command])?;
         assert_eq!(outcome.status, 1, "{label} {command}: status");

@@ -160,6 +160,12 @@ export class Repo {
       "mimeograph"
     ).trim();
     this.templateKey = templateKey(files, branch, this.mimeographBin);
+    if (
+      existsSync(join(root, "sgconfig.yml")) ||
+      existsSync(join(root, "tools/adoption"))
+    ) {
+      throw new Error("legacy adoption tooling must not exist");
+    }
     this.parent = mkdtempSync(join(tmpdir(), "adoption-"));
     this.dir = join(this.parent, "repo");
     this.bin = join(root, "node_modules", ".bin");
