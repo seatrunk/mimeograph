@@ -14,12 +14,20 @@ concurrency:
 
 jobs:
   check:
+    needs: cli-rust
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mimeograph-linux-x86_64
+          path: ${{ runner.temp }}/mimeograph-bin
+      - run: |
+          chmod +x "$RUNNER_TEMP/mimeograph-bin/mimeograph"
+          echo "$RUNNER_TEMP/mimeograph-bin" >> "$GITHUB_PATH"
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
@@ -37,18 +45,23 @@ jobs:
         env:
           GIT_CONFIG_GLOBAL: /dev/null
           GIT_CONFIG_SYSTEM: /dev/null
+          MIMEOGRAPH_BIN: ${{ runner.temp }}/mimeograph-bin/mimeograph
           NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
   python-template:
+    needs: cli-rust
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          node-version-file: .nvmrc
+          name: mimeograph-linux-x86_64
+          path: ${{ runner.temp }}/mimeograph-bin
+      - run: |
+          chmod +x "$RUNNER_TEMP/mimeograph-bin/mimeograph"
+          echo "$RUNNER_TEMP/mimeograph-bin" >> "$GITHUB_PATH"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
@@ -59,31 +72,31 @@ jobs:
           TARGET="$(mktemp -d)"
           STAGE="$(mktemp -d)"
           git init -q -b main "$TARGET"
-          git archive HEAD templates/python tools/adoption rules/python | tar -x -C "$STAGE"
+          git archive HEAD templates/python | tar -x -C "$STAGE"
           cp -R "$STAGE/templates/python/." "$TARGET/"
-          mkdir -p "$TARGET/tools" "$TARGET/rules"
-          cp -R "$STAGE/tools/adoption" "$TARGET/tools/adoption"
-          cp -R "$STAGE/rules/python" "$TARGET/rules/python"
           rm -rf "$STAGE"
           echo "PYTHON_TEMPLATE_DIR=$TARGET" >> "$GITHUB_ENV"
       - run: |
           cd "$PYTHON_TEMPLATE_DIR"
           uv sync --frozen
-          pnpm install
       - run: |
           cd "$PYTHON_TEMPLATE_DIR"
-          pnpm check
+          uv run ruff check && uv run ruff format --check && mimeograph scan && uv run ty check --error-on-warning && uv run pytest
   go-template:
+    needs: cli-rust
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          node-version-file: .nvmrc
+          name: mimeograph-linux-x86_64
+          path: ${{ runner.temp }}/mimeograph-bin
+      - run: |
+          chmod +x "$RUNNER_TEMP/mimeograph-bin/mimeograph"
+          echo "$RUNNER_TEMP/mimeograph-bin" >> "$GITHUB_PATH"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
@@ -92,40 +105,37 @@ jobs:
           TARGET="$(mktemp -d)"
           STAGE="$(mktemp -d)"
           git init -q -b main "$TARGET"
-          git archive HEAD templates/go tools/adoption rules/go | tar -x -C "$STAGE"
+          git archive HEAD templates/go | tar -x -C "$STAGE"
           cp -R "$STAGE/templates/go/." "$TARGET/"
-          mkdir -p "$TARGET/tools" "$TARGET/rules"
-          cp -R "$STAGE/tools/adoption" "$TARGET/tools/adoption"
-          cp -R "$STAGE/rules/go" "$TARGET/rules/go"
           rm -rf "$STAGE"
           echo "GO_TEMPLATE_DIR=$TARGET" >> "$GITHUB_ENV"
       - run: |
           cd "$GO_TEMPLATE_DIR"
           go mod download
-          pnpm install
       - run: |
           cd "$GO_TEMPLATE_DIR"
-          pnpm check
+          test -z "$(gofmt -l .)" && go vet ./... && go tool golangci-lint run && mimeograph scan && go test -race ./...
   rust-template:
+    needs: cli-rust
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          node-version-file: .nvmrc
+          name: mimeograph-linux-x86_64
+          path: ${{ runner.temp }}/mimeograph-bin
+      - run: |
+          chmod +x "$RUNNER_TEMP/mimeograph-bin/mimeograph"
+          echo "$RUNNER_TEMP/mimeograph-bin" >> "$GITHUB_PATH"
       - run: |
           TARGET="$(mktemp -d)"
           STAGE="$(mktemp -d)"
           git init -q -b main "$TARGET"
-          git archive HEAD templates/rust tools/adoption rules/rust | tar -x -C "$STAGE"
+          git archive HEAD templates/rust | tar -x -C "$STAGE"
           cp -R "$STAGE/templates/rust/." "$TARGET/"
-          mkdir -p "$TARGET/tools" "$TARGET/rules"
-          cp -R "$STAGE/tools/adoption" "$TARGET/tools/adoption"
-          cp -R "$STAGE/rules/rust" "$TARGET/rules/rust"
           rm -rf "$STAGE"
           echo "RUST_TEMPLATE_DIR=$TARGET" >> "$GITHUB_ENV"
       - run: |
@@ -137,45 +147,40 @@ jobs:
           fi
       - run: |
           cd "$RUST_TEMPLATE_DIR"
-          cargo metadata --offline --locked --format-version 1 | node --input-type=module -e '
-            import { readFileSync } from "node:fs";
-            import { resolve } from "node:path";
-            const metadata = JSON.parse(readFileSync(0, "utf8"));
-            if (metadata.packages.length !== 1) {
-              throw new Error("expected exactly one package");
-            }
-            const pkg = metadata.packages[0];
-            if (
-              pkg.name !== "app" ||
-              pkg.edition !== "2024" ||
-              pkg.rust_version !== "1.99.1"
-            ) {
-              throw new Error("unexpected package metadata");
-            }
-            if (pkg.dependencies.length !== 0) {
-              throw new Error("expected zero dependencies");
-            }
-            const hasTarget = (kind, relativePath) =>
-              pkg.targets.some(
-                (target) =>
-                  target.kind.includes(kind) &&
-                  typeof target.src_path === "string" &&
-                  resolve(target.src_path) === resolve(process.cwd(), relativePath),
-              );
-            if (
-              !hasTarget("lib", "src/lib.rs") ||
-              !hasTarget("bin", "src/main.rs") ||
-              !hasTarget("test", "tests/app.rs")
-            ) {
-              throw new Error("missing expected Cargo targets");
-            }
+          cargo metadata --offline --locked --format-version 1 | python3 -c '
+          import json
+          import os
+          import sys
+          metadata = json.load(sys.stdin)
+          if len(metadata["packages"]) != 1:
+              raise SystemExit("expected exactly one package")
+          pkg = metadata["packages"][0]
+          if (
+              pkg["name"] != "app"
+              or pkg["edition"] != "2024"
+              or pkg.get("rust_version") != "1.99.1"
+          ):
+              raise SystemExit("unexpected package metadata")
+          if len(pkg["dependencies"]) != 0:
+              raise SystemExit("expected zero dependencies")
+          def has_target(kind, relative_path):
+              expected = os.path.abspath(os.path.join(os.getcwd(), relative_path))
+              return any(
+                  kind in target["kind"]
+                  and isinstance(target.get("src_path"), str)
+                  and os.path.abspath(target["src_path"]) == expected
+                  for target in pkg["targets"]
+              )
+          if (
+              not has_target("lib", "src/lib.rs")
+              or not has_target("bin", "src/main.rs")
+              or not has_target("test", "tests/app.rs")
+          ):
+              raise SystemExit("missing Cargo targets")
           '
       - run: |
           cd "$RUST_TEMPLATE_DIR"
-          pnpm install
-      - run: |
-          cd "$RUST_TEMPLATE_DIR"
-          pnpm check
+          cargo fmt --all -- --check && cargo clippy --all-targets --all-features --locked -- -D warnings && mimeograph scan && cargo test --all-targets --locked
   cli-rust:
     runs-on: ubuntu-latest
     timeout-minutes: 15

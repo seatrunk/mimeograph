@@ -2,12 +2,12 @@
 
 ## Commands
 
-- `pnpm check`: full gate (gofmt check, `go vet`, golangci-lint, adoption scan, ast-grep rule tests, `go test -race`). Fails on the first error.
-- `pnpm ast`: adoption ratchet with the Go pack. `pnpm format`: gofmt. `pnpm test`: `go test -race ./...`. `pnpm lint`: golangci-lint.
+- `test -z "$(gofmt -l .)" && go vet ./... && go tool golangci-lint run && mimeograph scan && go test -race ./...`: full gate (gofmt check, `go vet`, golangci-lint, Mimeograph scan, `go test -race`). Fails on the first error.
+- `mimeograph scan`: run the Mimeograph gate. `mimeograph init`: record the current violations in the adoption baseline. `mimeograph update`: shrink the adoption baseline after fixing violations. `gofmt -w .`: format Go code. `go tool golangci-lint run`: golangci-lint. `go test -race ./...`: tests.
 
 ## Adoption mode
 
-With `adoption/baseline.json`, `pnpm ast` accepts only the old violations already recorded in files you have not touched. A new or changed file is strict. The baseline only shrinks: run `pnpm adoption:update` after cleaning up a file, never edit the JSON by hand.
+With `adoption/baseline.json`, `mimeograph scan` accepts only the old violations already recorded in files you have not touched. A new or changed file is strict. The baseline only shrinks: run `mimeograph update` after cleaning up a file, never edit the JSON by hand.
 
 ## Hard rules
 

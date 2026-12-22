@@ -252,15 +252,6 @@ function assembleTemplate(extra: Extra = {}): string {
   const parent = mkdtempSync(join(tmpdir(), "go-template-"));
   const dir = join(parent, "repo");
   cpSync(join(root, "templates/go"), dir, { recursive: true });
-  mkdirSync(join(dir, "tools"), { recursive: true });
-  cpSync(join(root, "tools/adoption"), join(dir, "tools/adoption"), {
-    recursive: true,
-  });
-  mkdirSync(join(dir, "rules"), { recursive: true });
-  cpSync(join(root, "rules/go"), join(dir, "rules/go"), {
-    recursive: true,
-  });
-  symlinkSync(join(root, "node_modules"), join(dir, "node_modules"));
   for (const [path, content] of Object.entries(extra.files ?? {})) {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     writeFileSync(join(dir, path), content);
@@ -272,15 +263,17 @@ function assembleTemplate(extra: Extra = {}): string {
   return dir;
 }
 
-function runAst(dir: string): { status: number; text: string } {
-  const env = { ...process.env };
-  env.PATH = `${join(root, "node_modules", ".bin")}:${env.PATH ?? ""}`;
-  env.NO_COLOR = "1";
-  const result = spawnSync("pnpm", ["ast"], {
-    cwd: dir,
-    encoding: "utf8",
-    env,
-  });
+function runScan(dir: string): { status: number; text: string } {
+  const env = { ...process.env, NO_COLOR: "1" };
+  const result = spawnSync(
+    process.env.MIMEOGRAPH_BIN ?? "mimeograph",
+    ["scan"],
+    {
+      cwd: dir,
+      encoding: "utf8",
+      env,
+    },
+  );
   return {
     status: result.status ?? -1,
     text: `${result.stdout}${result.stderr}`,
@@ -297,34 +290,57 @@ function withTemplate<T>(extra: Extra, body: (dir: string) => T): T {
 }
 
 describe.concurrent("go template adoption ratchet", { timeout: 60_000 }, () => {
-  test("clean assembled template passes pnpm ast", () => {
+  test("clean assembled template passes mimeograph scan", () => {
     withTemplate({}, (dir) => {
-      const result = runAst(dir);
+      const result = runScan(dir);
       expect(result.status).toBe(0);
+      expect(result.text).toBe("");
     });
   });
 
-  test.each(goRuleIds())("violation of %s fails pnpm ast", (id) => {
+  test.each(goRuleIds())("violation of %s fails mimeograph scan", (id) => {
     const violation = violations[id];
     if (violation === undefined) {
       throw new Error(`missing violation fixture for ${id}`);
     }
     withTemplate({ files: { [violation.path]: violation.content } }, (dir) => {
-      const result = runAst(dir);
+      const result = runScan(dir);
       expect(result.status).not.toBe(0);
       expect(result.text).toContain(id);
     });
   });
 
-  test("violation of go-symlink-in-src fails pnpm ast", () => {
+  test("violation of go-symlink-in-src fails mimeograph scan", () => {
     withTemplate(
       { symlinks: { "internal/shared/link.go": "text/text.go" } },
       (dir) => {
-        const result = runAst(dir);
+        const result = runScan(dir);
         expect(result.status).not.toBe(0);
         expect(result.text).toContain("go-symlink-in-src");
       },
     );
+  });
+
+  test("suppression comments fail mimeograph scan", () => {
+    for (const comment of [
+      "//nolint",
+      "//lint:ignore SA1000",
+      "// ast-grep-ignore",
+    ]) {
+      withTemplate(
+        {
+          files: {
+            "internal/shared/text/probe.go": `package text\n\n${comment}\nvar probe = 1\n`,
+          },
+        },
+        (dir) => {
+          const result = runScan(dir);
+          expect(result.status).toBe(1);
+          expect(result.text).toContain("suppression is prohibited");
+          expect(result.text).toContain("internal/shared/text/probe.go");
+        },
+      );
+    }
   });
 
   test("template does not duplicate rules, pack or core", () => {
@@ -344,26 +360,32 @@ describe.concurrent("go template adoption ratchet", { timeout: 60_000 }, () => {
     });
   });
 
-  test("template gate runs checks in the required order", () => {
-    const manifest = JSON.parse(
-      readFileSync(join(root, "templates/go/package.json"), "utf8"),
-    ) as { scripts: Record<string, string> };
-    expect(manifest.scripts.check).toBe(
-      "pnpm format:check && pnpm vet && pnpm lint && pnpm ast && pnpm ast:test && pnpm test",
-    );
-    expect(manifest.scripts["format:check"]).toBe('test -z "$(gofmt -l .)"');
-    expect(manifest.scripts.vet).toBe("go vet ./...");
-    expect(manifest.scripts.lint).toBe("go tool golangci-lint run");
-    expect(manifest.scripts.test).toBe("go test -race ./...");
-  });
-
-  test("template allows the ast-grep build script in pnpm workspace", () => {
-    const workspace = readFileSync(
-      join(root, "templates/go/pnpm-workspace.yaml"),
+  test("template does not ship Node, pnpm or ast-grep files", () => {
+    for (const path of [
+      "package.json",
+      "pnpm-workspace.yaml",
+      "sgconfig.yml",
+    ]) {
+      expect(existsSync(join(root, "templates/go", path))).toBe(false);
+    }
+    const gitignore = readFileSync(
+      join(root, "templates/go/.gitignore"),
       "utf8",
     );
-    expect(workspace).toContain("allowBuilds:");
-    expect(workspace).toContain('"@ast-grep/cli": true');
+    expect(gitignore).not.toContain("node_modules");
+  });
+
+  test("template README.md and AGENTS.md document the native gate", () => {
+    const gate =
+      'test -z "$(gofmt -l .)" && go vet ./... && go tool golangci-lint run && mimeograph scan && go test -race ./...';
+    for (const path of ["templates/go/README.md", "templates/go/AGENTS.md"]) {
+      const doc = readFileSync(join(root, path), "utf8");
+      expect(doc).not.toMatch(/\bpnpm\b/);
+      expect(doc).toContain(gate);
+      expect(doc).toContain("mimeograph scan");
+      expect(doc).toContain("mimeograph init");
+      expect(doc).toContain("mimeograph update");
+    }
   });
 
   test("template AGENTS.md documents the Go hard rules", () => {
