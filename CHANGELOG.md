@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- GitHub build provenance attestations for the source archive, the four binary archives and `SHA256SUMS.txt`, verifiable with `gh attestation verify` for releases after `0.2.0`.
+- The TypeScript template project now includes `.github/workflows/ci.yml`, which downloads and verifies the pinned Mimeograph release binary with `SHA256SUMS.txt` and runs `pnpm check`; Path A installs this workflow as the new project's CI.
+- Contributor and security governance documentation: `CONTRIBUTING.md`, `SECURITY.md` and `.github/PULL_REQUEST_TEMPLATE.md`.
+
 ### Changed
 
 - The `typescript` pack no longer follows symbolic links outside `sourceRoot` in ast-grep rules, suppression checks or violation descriptions, matching the Python, Go and Rust packs. Tracked symlinks outside the source root are ignored, and an existing `adoption/baseline.json` entry recorded through such a link becomes `STALE` (exit `1`) until `mimeograph update` shrinks it.

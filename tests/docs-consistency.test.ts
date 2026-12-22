@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
+import { extractReleaseNotes } from "../tools/release/notes.mts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
@@ -30,6 +31,12 @@ const activeDocs = [
   "AGENTS.md",
   "docs/adoption.md",
   "docs/limits.md",
+] as const;
+
+const governanceDocs = [
+  "CONTRIBUTING.md",
+  "SECURITY.md",
+  ".github/PULL_REQUEST_TEMPLATE.md",
 ] as const;
 
 const pnpmNonScriptTokens = new Set([
@@ -410,6 +417,41 @@ describe("documentation consistency", () => {
       ...checkMarkdownLinks(file, exists),
     ]);
     expect(diagnostics).toEqual([]);
+  });
+
+  test("governance documents exist and README and governance links resolve", () => {
+    for (const path of governanceDocs) {
+      expect(existsSync(join(root, path)), path).toBe(true);
+    }
+    const exists = (path: string): boolean => existsSync(join(root, path));
+    const docs = ["README.md", ...governanceDocs].map(readDoc);
+    const diagnostics = docs.flatMap((file) =>
+      checkMarkdownLinks(file, exists),
+    );
+    expect(diagnostics).toEqual([]);
+  });
+
+  test("CHANGELOG Unreleased lists visible changes and 0.2.0 notes exclude them", () => {
+    const changelog = readFileSync(join(root, "CHANGELOG.md"), "utf8");
+    const unreleasedMatch =
+      /^## \[Unreleased\][^\n]*\n([\s\S]*?)(?=^## \[)/m.exec(changelog);
+    const unreleased = unreleasedMatch?.[1];
+    if (unreleased === undefined) {
+      throw new Error("CHANGELOG.md has no Unreleased section");
+    }
+    const unreleasedBullets = unreleased
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith("- "));
+    expect(unreleasedBullets.length).toBeGreaterThan(0);
+    expect(unreleased).toContain("mimeograph update");
+    expect(unreleased).toContain("gh attestation verify");
+    const notes = extractReleaseNotes(changelog, "0.2.0");
+    expect(notes.startsWith("Mimeograph 0.2.0")).toBe(true);
+    expect(notes).not.toContain("Unreleased");
+    for (const bullet of unreleasedBullets) {
+      expect(notes).not.toContain(bullet.slice(2));
+    }
   });
 
   test("active documentation and SVG assets do not mention removed symbols", () => {
