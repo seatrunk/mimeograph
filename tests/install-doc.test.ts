@@ -104,6 +104,31 @@ function scriptEnv(extra: Record<string, string> = {}): Record<string, string> {
   };
 }
 
+function toolPath(name: string): string {
+  if (name === "node") {
+    return process.execPath;
+  }
+  const result = spawnSync("sh", ["-c", `command -v ${name}`], {
+    encoding: "utf8",
+  });
+  const found = result.stdout.trim();
+  if (result.status !== 0 || found === "") {
+    throw new Error(`tool not found: ${name}`);
+  }
+  return found;
+}
+
+function pathWith(tools: string[]): { bin: string; cleanup: () => void } {
+  const bin = mkdtempSync(join(tmpdir(), "install-doc-path-"));
+  for (const name of new Set(["sh", "cat", ...tools])) {
+    symlinkSync(toolPath(name), join(bin, name));
+  }
+  return {
+    bin,
+    cleanup: () => rmSync(bin, { recursive: true, force: true }),
+  };
+}
+
 function runBlock(
   block: string,
   target: string,
@@ -573,6 +598,44 @@ describe("INSTALL.md path B", () => {
     expect(json.version).toBe(1);
     expect(json.sourceRoot).toBe("lib");
     expect(json.packs).toEqual(["typescript"]);
+  });
+
+  test("B3 Check block runs with node, with python3 only and with neither", () => {
+    const block = blockAfter(section("Step B3."), "Check:");
+    const missing = plainDir({});
+    const missingPath = pathWith([]);
+    try {
+      const result = runBlock(block, missing, { PATH: missingPath.bin });
+      expect(result.status).toBe(0);
+      expect(result.out).toBe("defaults\n");
+    } finally {
+      missingPath.cleanup();
+      rmSync(missing, { recursive: true, force: true });
+    }
+    const json = '{"version":1,"sourceRoot":"src","packs":["python"]}\n';
+    const dir = plainDir({ "mimeograph.json": json });
+    try {
+      for (const tool of ["node", "python3"]) {
+        const isolated = pathWith([tool]);
+        try {
+          const result = runBlock(block, dir, { PATH: isolated.bin });
+          expect(result.status).toBe(0);
+          expect(result.out).toBe("1\nsrc\npython\n");
+        } finally {
+          isolated.cleanup();
+        }
+      }
+      const bare = pathWith([]);
+      try {
+        const result = runBlock(block, dir, { PATH: bare.bin });
+        expect(result.status).toBe(0);
+        expect(result.out).toBe(json);
+      } finally {
+        bare.cleanup();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("B4 adds mimeograph scripts only to an existing package.json", () => {

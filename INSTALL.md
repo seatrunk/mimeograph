@@ -365,7 +365,7 @@ Replace `lib` with the answer. Every Python repository must keep `"python"` in `
 Check:
 
 ```sh
-cd "${TARGET:?TARGET is not set}" && if [ -f mimeograph.json ]; then node -p "const c = JSON.parse(require('node:fs').readFileSync('mimeograph.json', 'utf8')); [c.version, c.sourceRoot, c.packs.join(',')].join('\n')"; else echo defaults; fi
+cd "${TARGET:?TARGET is not set}" && if [ ! -f mimeograph.json ]; then echo defaults; elif command -v node >/dev/null 2>&1; then node -p "const c = JSON.parse(require('node:fs').readFileSync('mimeograph.json', 'utf8')); [c.version, c.sourceRoot, c.packs.join(',')].join('\n')"; elif command -v python3 >/dev/null 2>&1; then python3 -c "import json; c = json.load(open('mimeograph.json', encoding='utf-8')); print('\n'.join([str(c['version']), c['sourceRoot'], ','.join(c['packs'])]))"; else cat mimeograph.json; fi
 ```
 
 On a repository with no `mimeograph.json` it prints `defaults`. On a Python, Go or Rust repository it prints `1`, the configured source root and the pack list with the required pack.
