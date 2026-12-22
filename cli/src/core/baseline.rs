@@ -259,7 +259,10 @@ fn parse_exponent(text: Option<&str>, all_zero: bool) -> Option<i64> {
             continue;
         }
         let digit = i64::from(byte - b'0');
-        match magnitude.checked_mul(10).and_then(|value| value.checked_add(digit)) {
+        match magnitude
+            .checked_mul(10)
+            .and_then(|value| value.checked_add(digit))
+        {
             Some(value) => magnitude = value,
             None => overflow = true,
         }

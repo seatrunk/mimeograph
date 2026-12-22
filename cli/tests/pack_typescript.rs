@@ -303,9 +303,15 @@ import ".\\x.ts";
         assert_eq!(count_of(&result.counts, "src/link.ts", "symlink-in-src"), 0);
     }
     if logo_created {
-        assert_eq!(count_of(&result.counts, "src/logo.png", "symlink-in-src"), 1);
+        assert_eq!(
+            count_of(&result.counts, "src/logo.png", "symlink-in-src"),
+            1
+        );
     } else {
-        assert_eq!(count_of(&result.counts, "src/logo.png", "symlink-in-src"), 0);
+        assert_eq!(
+            count_of(&result.counts, "src/logo.png", "symlink-in-src"),
+            0
+        );
     }
     let mut expected_unchecked = Vec::new();
     if link_created {
@@ -315,7 +321,10 @@ import ".\\x.ts";
         expected_unchecked.push("src/logo.png".to_owned());
     }
     assert_eq!(result.unchecked_files, expected_unchecked);
-    assert_eq!(total(&result.counts), 4 + u64::try_from(expected_unchecked.len())?);
+    assert_eq!(
+        total(&result.counts),
+        4 + u64::try_from(expected_unchecked.len())?
+    );
     let mut expected_diagnostics = vec![
         "src/absolute.ts:1: absolute-specifier: absolute specifier \"/tmp/x.ts\" is not allowed. Use #features/<name> or #shared/<file> for aliases, or keep relative imports inside src/.".to_owned(),
         "src/backslash.ts:3: backslash-in-specifier: backslashes are not allowed in specifiers. Write the specifier without escapes or use #features/<name> or #shared/<file> for aliases.".to_owned(),
@@ -523,14 +532,26 @@ fn non_git_walk_skips_node_modules_and_git_but_keeps_source_symlinks() -> Result
         assert_eq!(count_of(&result.counts, "src/link.ts", "symlink-in-src"), 0);
     }
     if logo_created {
-        assert_eq!(count_of(&result.counts, "src/logo.png", "symlink-in-src"), 1);
+        assert_eq!(
+            count_of(&result.counts, "src/logo.png", "symlink-in-src"),
+            1
+        );
     } else {
-        assert_eq!(count_of(&result.counts, "src/logo.png", "symlink-in-src"), 0);
+        assert_eq!(
+            count_of(&result.counts, "src/logo.png", "symlink-in-src"),
+            0
+        );
     }
     if nested_link_created {
-        assert_eq!(count_of(&result.counts, "src/node_modules/link.ts", "symlink-in-src"), 1);
+        assert_eq!(
+            count_of(&result.counts, "src/node_modules/link.ts", "symlink-in-src"),
+            1
+        );
     } else {
-        assert_eq!(count_of(&result.counts, "src/node_modules/link.ts", "symlink-in-src"), 0);
+        assert_eq!(
+            count_of(&result.counts, "src/node_modules/link.ts", "symlink-in-src"),
+            0
+        );
     }
     let mut expected_unchecked = Vec::new();
     if link_created {
@@ -543,7 +564,10 @@ fn non_git_walk_skips_node_modules_and_git_but_keeps_source_symlinks() -> Result
         expected_unchecked.push("src/node_modules/link.ts".to_owned());
     }
     assert_eq!(result.unchecked_files, expected_unchecked);
-    assert_eq!(total(&result.counts), 2 + u64::try_from(expected_unchecked.len())?);
+    assert_eq!(
+        total(&result.counts),
+        2 + u64::try_from(expected_unchecked.len())?
+    );
     let expected_diagnostics: Vec<String> = expected_unchecked
         .iter()
         .map(|file| symlink_diagnostic(file))

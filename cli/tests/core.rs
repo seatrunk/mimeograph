@@ -1324,14 +1324,16 @@ fn baseline_and_config_parse_json_numbers_without_rounding() -> Result<(), Box<d
     for literal in rejected_counts {
         let text = format!("{{\"version\":1,\"violations\":{{\"a.ts\":{{\"r\":{literal}}}}}}}");
         let message = failure_message(parse_baseline(&text))?;
-        assert!(message.contains("must be a positive integer"), "{literal}: {message}");
+        assert!(
+            message.contains("must be a positive integer"),
+            "{literal}: {message}"
+        );
     }
     let dir = tempfile::tempdir()?;
     fs::create_dir_all(dir.path().join("src"))?;
     for literal in ["1", "1.0", "1e0", "10e-1"] {
-        let text = format!(
-            "{{\"version\":{literal},\"sourceRoot\":\"src\",\"packs\":[\"typescript\"]}}"
-        );
+        let text =
+            format!("{{\"version\":{literal},\"sourceRoot\":\"src\",\"packs\":[\"typescript\"]}}");
         fs::write(dir.path().join("mimeograph.json"), text)?;
         let config = value_or_error(read_config(dir.path(), available_pack_ids()))?;
         assert_eq!(config.source_root, "src", "{literal}");
@@ -1349,21 +1351,18 @@ fn baseline_and_config_parse_json_numbers_without_rounding() -> Result<(), Box<d
         "null",
     ];
     for literal in rejected_versions {
-        let config_text = format!(
-            "{{\"version\":{literal},\"sourceRoot\":\"src\",\"packs\":[\"typescript\"]}}"
-        );
+        let config_text =
+            format!("{{\"version\":{literal},\"sourceRoot\":\"src\",\"packs\":[\"typescript\"]}}");
         fs::write(dir.path().join("mimeograph.json"), config_text)?;
         let config_message = failure_message(read_config(dir.path(), available_pack_ids()))?;
         assert_eq!(
-            config_message,
-            "mimeograph.json: unsupported \"version\", expected 1",
+            config_message, "mimeograph.json: unsupported \"version\", expected 1",
             "{literal}"
         );
         let baseline_text = format!("{{\"version\":{literal},\"violations\":{{}}}}");
         let baseline_message = failure_message(parse_baseline(&baseline_text))?;
         assert_eq!(
-            baseline_message,
-            "adoption/baseline.json: unsupported version, expected 1",
+            baseline_message, "adoption/baseline.json: unsupported version, expected 1",
             "{literal}"
         );
     }

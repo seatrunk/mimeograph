@@ -187,8 +187,7 @@ fn python_pack_reports_all_nine_rules() -> Result<(), Box<dyn Error>> {
         Vec::new()
     };
     assert_eq!(
-        result.unchecked_files,
-        expected_unchecked,
+        result.unchecked_files, expected_unchecked,
         "symlinks must be reported as unchecked"
     );
     let link_diagnostic = "src/link.py: py-symlink-in-src: symbolic links are not allowed inside src/. Move the real file into src/ and import it with a normal path.";
@@ -386,7 +385,9 @@ fn python_no_comments_carets_align_on_multibyte_lines() -> Result<(), Box<dyn Er
     for (source, line_text, column, width) in cases {
         let matches = rule_value(rule.scan(source))?;
         assert_eq!(matches.len(), 1, "{source}");
-        let matched = matches.first().ok_or_else(|| std::io::Error::other("missing match"))?;
+        let matched = matches
+            .first()
+            .ok_or_else(|| std::io::Error::other("missing match"))?;
         let diagnostic = AstDiagnostic::from_scan_match("src/a.py", matched);
         let output = format_ast_diagnostic(&diagnostic);
         let header_column = column.saturating_add(1);
@@ -783,7 +784,10 @@ fn write_git_shim(git: &Path, directory: &Path) -> Result<(), Box<dyn Error>> {
     {
         use std::os::unix::fs::PermissionsExt;
         let shim = directory.join("git");
-        fs::write(&shim, format!("#!/bin/sh\nexec \"{}\" \"$@\"\n", git.display()))?;
+        fs::write(
+            &shim,
+            format!("#!/bin/sh\nexec \"{}\" \"$@\"\n", git.display()),
+        )?;
         fs::set_permissions(&shim, fs::Permissions::from_mode(0o755))?;
     }
     #[cfg(windows)]
@@ -912,11 +916,17 @@ fn go_pack_skips_listed_symlinks_in_scan_and_suppressions() -> Result<(), Box<dy
     let link_diagnostic = "internal/link.go: go-symlink-in-src: symbolic links are not allowed inside internal/. Move the real file into internal/ and import it with a normal path.";
     let expected_unchecked = if link_created {
         assert_eq!(count_for(&result, "internal/link.go", "go-no-comments"), 0);
-        assert_eq!(count_for(&result, "internal/link.go", "go-symlink-in-src"), 1);
+        assert_eq!(
+            count_for(&result, "internal/link.go", "go-symlink-in-src"),
+            1
+        );
         assert_eq!(result.diagnostics, vec![link_diagnostic.to_owned()]);
         vec!["internal/link.go".to_owned()]
     } else {
-        assert_eq!(count_for(&result, "internal/link.go", "go-symlink-in-src"), 0);
+        assert_eq!(
+            count_for(&result, "internal/link.go", "go-symlink-in-src"),
+            0
+        );
         assert_eq!(result.diagnostics, Vec::<String>::new());
         Vec::new()
     };

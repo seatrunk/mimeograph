@@ -824,7 +824,13 @@ fn describe_short_circuits_with_files_and_paths_in_adoption_mode() -> Result<(),
 fn cache_reuses_prepared_analysis_and_refreshes_between_runs() -> Result<(), Box<dyn Error>> {
     let temp = tempfile::tempdir()?;
     let root = temp.path();
-    write_files(root, &[("Cargo.toml", CARGO_TOML), ("src/a.rs", "pub fn clean() {}\n")])?;
+    write_files(
+        root,
+        &[
+            ("Cargo.toml", CARGO_TOML),
+            ("src/a.rs", "pub fn clean() {}\n"),
+        ],
+    )?;
     let ctx = context(root, ScanMode::Strict);
     let pack = RustPack::new();
     value(pack.prepare(&ctx))?;
@@ -907,7 +913,10 @@ fn write_git_shim(git: &Path, directory: &Path) -> Result<(), Box<dyn Error>> {
     {
         use std::os::unix::fs::PermissionsExt;
         let shim = directory.join("git");
-        fs::write(&shim, format!("#!/bin/sh\nexec \"{}\" \"$@\"\n", git.display()))?;
+        fs::write(
+            &shim,
+            format!("#!/bin/sh\nexec \"{}\" \"$@\"\n", git.display()),
+        )?;
         fs::set_permissions(&shim, fs::Permissions::from_mode(0o755))?;
     }
     #[cfg(windows)]
