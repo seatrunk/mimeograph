@@ -9,7 +9,7 @@ These apply to every step. If a step would break one, stop and ask the human.
 1. No `curl | sh`, no piping a download into a shell, no running a script you have not read.
 2. No global installs (`npm -g`, `corepack enable`, `brew`, `apt`, version managers, and similar) without asking first.
 3. No secrets. Never ask for, read, print or write tokens, passwords or `.env` files. If git needs credentials you do not have, stop and tell the human.
-4. Ask the human before: overwriting or deleting any file that existed before you started; changing `.github/workflows/ci.yml` after step 4, adding other files under `.github/`, or touching any CI setting or repository variable; running any `git push` or creating a remote repository.
+4. Ask the human before: overwriting or deleting any file that existed before you started; changing `.github/workflows/ci.yml` after step 5, adding other files under `.github/`, or touching any CI setting or repository variable; running any `git push` or creating a remote repository.
 5. Touch only the target directory. Nothing else.
 6. If a safety tool or hook blocks a command, do not reword or split it to get around the block. Tell the human and ask.
 
@@ -33,7 +33,7 @@ Every line for a downloaded file must end in `OK`. If you downloaded only some o
 
 Extract the archive for your platform and put the `mimeograph` binary (`mimeograph.exe` on Windows) on your `PATH`; ask the human before any global install (hard rule 2). To build the binary from source instead, with Rust `1.99.1`, run `cargo build --release --locked` inside `cli/` and use `cli/target/release/mimeograph`. Check: `mimeograph --version` prints `mimeograph <version>`.
 
-A file you copied into the target during this run is not a "file that existed before you started". Anything already in the target before step 4 is. Step 4 copies the template's `.github/workflows/ci.yml` unchanged; that copy is part of the template and needs no question.
+A file you copied into the target during this run is not a "file that existed before you started". Anything already in the target before step 4 is. Step 4 copies the template unchanged and step 5 replaces `.github/workflows/ci.yml` with the new project's CI workflow; those copies are part of the template and need no question.
 
 Steps that change something have a **Skip if** (already done) and every step ends with a **Check**. If the check fails after you ran the step, stop and show the human the command and its output. Shell variables and the current directory do not survive between commands in some tools, so set the variables again and `cd` again in each command.
 
@@ -182,7 +182,7 @@ The first prints `ok`; the second prints the resolved `$TARGET`.
 
 ## Step 5. Strip the template-only files
 
-These belong to Mimeograph itself, not to the new project. This step refuses to run when `TARGET` or `NAME` is not set, when `$TARGET` is not the copied template, or when `$TARGET` already has commits, so that nothing is deleted in the wrong folder. The chain below stops at the first link that fails. If it does not print `step5-ok`, do not run anything else in this step, including the `README.md` replacement, and tell the human why.
+These belong to Mimeograph itself, not to the new project. This step refuses to run when `TARGET` or `NAME` is not set, when `$TARGET` is not the copied template, when `$TARGET` lacks `templates/typescript/.github/workflows/ci.yml`, or when `$TARGET` already has commits, so that nothing is deleted in the wrong folder. The chain below stops at the first link that fails. If it does not print `step5-ok`, do not run anything else in this step, including the `README.md` replacement, and tell the human why.
 
 ```sh
 : "${TARGET:?TARGET is not set: do not run this step, ask the human}" "${NAME:?NAME is not set: do not run this step, ask the human}" \
@@ -190,8 +190,10 @@ These belong to Mimeograph itself, not to the new project. This step refuses to 
   && grep -q '"name": "mimeograph"' "$TARGET/package.json" \
   && if git -C "$TARGET" rev-parse --verify -q HEAD >/dev/null 2>&1; then echo "refused: $TARGET already has commits, so nothing was deleted: ask the human" >&2; false; fi \
   && cd "$TARGET" \
+  && cp templates/typescript/.github/workflows/ci.yml .github/workflows/ci.yml \
   && rm -f INSTALL.md docs/assets/logo-mark.svg docs/assets/logo-wordmark.svg docs/assets/orchestration-stack.svg docs/assets/gate-pipeline.svg docs/assets/adoption-ratchet.svg .github/CODEOWNERS \
   && if [ -d docs/assets ]; then rmdir docs/assets; fi \
+  && rm -f .github/workflows/release.yml CHANGELOG.md CONTRIBUTING.md SECURITY.md .github/PULL_REQUEST_TEMPLATE.md \
   && rm -rf cli templates rules tools \
   && rm -f *.yml \
   && rm -rf tests/adoption-* tests/fixtures \
@@ -199,9 +201,9 @@ These belong to Mimeograph itself, not to the new project. This step refuses to 
   && echo step5-ok
 ```
 
-It must print `step5-ok`. Anything else means it refused and changed nothing: an error message names the missing variable, a `refused: ... already has commits` message means `$TARGET` has commits and the human must choose another directory, and no output at all means `$TARGET/package.json` is missing or is not the Mimeograph root template.
+It must print `step5-ok`. Anything else means it refused and changed nothing: an error message names the missing variable, a `refused: ... already has commits` message means `$TARGET` has commits and the human must choose another directory, a `cp` error naming `templates/typescript/.github/workflows/ci.yml` means that copy does not have the replacement workflow (for example an older tag or branch), and no output at all means `$TARGET/package.json` is missing or is not the Mimeograph root template.
 
-The new project keeps `LICENSE`, `.github/workflows/`, `AGENTS.md`, `docs/features/`, `docs/limits.md`, `docs/adoption.md`, the example features and the cage probes under `tests/`. The `mimeograph` binary comes from `PATH`; nothing from the Mimeograph implementation (`cli/`, `rules/`, `tools/`, `templates/`) is copied into the new project. `.github/CODEOWNERS` is template-only because it names Mimeograph's maintainer; create your own for the new project. Do not edit `.github/workflows/ci.yml` (hard rule 4).
+The new project keeps `LICENSE`, `.github/workflows/`, `AGENTS.md`, `docs/features/`, `docs/limits.md`, `docs/adoption.md`, the example features and the cage probes under `tests/`. Step 5 replaces `.github/workflows/ci.yml` with the new project's workflow and removes Mimeograph's `.github/workflows/release.yml`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md` and `.github/PULL_REQUEST_TEMPLATE.md`. The `mimeograph` binary comes from `PATH`; nothing from the Mimeograph implementation (`cli/`, `rules/`, `tools/`, `templates/`) is copied into the new project. `.github/CODEOWNERS` is template-only because it names Mimeograph's maintainer; create your own for the new project. Do not edit `.github/workflows/ci.yml` after step 5 (hard rule 4).
 
 Then replace `$TARGET/README.md` with this text (use `$NAME`):
 
@@ -216,7 +218,7 @@ Built on the Mimeograph cage. Run `pnpm check` before every commit; CI runs the 
 Check:
 
 ```sh
-cd "${TARGET:?TARGET is not set}" && test ! -e INSTALL.md && test ! -e .github/CODEOWNERS && test ! -d docs/assets && test ! -e cli && test ! -e templates && test ! -e rules && test ! -e tools && test -z "$(find . -maxdepth 1 -name '*.yml' -print -quit)" && head -1 README.md
+cd "${TARGET:?TARGET is not set}" && test ! -e INSTALL.md && test ! -e .github/CODEOWNERS && test ! -e .github/workflows/release.yml && test ! -e CHANGELOG.md && test ! -e CONTRIBUTING.md && test ! -e SECURITY.md && test ! -e .github/PULL_REQUEST_TEMPLATE.md && test ! -d docs/assets && test ! -e cli && test ! -e templates && test ! -e rules && test ! -e tools && test -z "$(find . -maxdepth 1 -name '*.yml' -print -quit)" && test -f .github/workflows/ci.yml && grep -q 'mimeograph-0.2.0-x86_64-unknown-linux-gnu.tar.gz' .github/workflows/ci.yml && ! grep -q 'cli/' .github/workflows/ci.yml && head -1 README.md
 ```
 
 The last command must print `# ` followed by the project name.
@@ -282,7 +284,7 @@ Mimeograph installed in <TARGET>.
 - mimeograph: <version> on PATH
 - pnpm check: green (exit 0)
 - git: initialized on main, nothing staged, nothing committed, nothing pushed, no remote
-- CI: .github/workflows/ci.yml copied unchanged. It runs on ubuntu-latest (https://github.com/seatrunk/mimeograph/blob/main/README.md#ci-workflows)
+- CI: .github/workflows/ci.yml replaced with the new project workflow. It runs on ubuntu-latest for pushes to main and pull requests, verifies and installs the Mimeograph 0.2.0 Linux binary from the v0.2.0 release, then runs `pnpm check`
 - license: LICENSE kept as copied (MIT, copyright 2026 seatrunk); decide if your project needs a different one
 - examples: src/features/example-a and example-b and docs/features/example-flow.md kept; delete them when you have your first real feature
 - needs you: create your own .github/CODEOWNERS and protect main, first commit, remote, push

@@ -1013,6 +1013,9 @@ describe("release packaging", { timeout: 60_000 }, () => {
     expect(relativePaths).toContain(".github/workflows/ci.yml");
     expect(relativePaths).toContain(".github/workflows/release.yml");
     expect(relativePaths).toContain(".github/workflows/prova-vermelho.yml");
+    expect(relativePaths).toContain(
+      "templates/typescript/.github/workflows/ci.yml",
+    );
     const violations: string[] = [];
     for (const file of files) {
       const content = readFileSync(file, "utf8");
@@ -1090,6 +1093,65 @@ describe("release packaging", { timeout: 60_000 }, () => {
     expect(mutated).not.toBe(workflow);
     expect(validateWorkflow(mutated)).toContain(
       "pull_request_target is not allowed",
+    );
+  });
+
+  test("typescript template workflow downloads and verifies the release binary before pnpm check", () => {
+    const workflow = readFileSync(
+      join(root, "templates/typescript/.github/workflows/ci.yml"),
+      "utf8",
+    );
+    expect(workflow).toMatch(
+      /on:\n  push:\n    branches: \[main\]\n  pull_request:\n/,
+    );
+    expect(workflow).toContain("permissions:\n  contents: read\n");
+    const check = workflowJob(workflow, "check");
+    expect(check).not.toBe("");
+    expect(check).toContain("runs-on: ubuntu-latest");
+    expect(check).toContain(
+      "https://github.com/seatrunk/mimeograph/releases/download/v0.2.0",
+    );
+    expect(check).toContain("mimeograph-0.2.0-x86_64-unknown-linux-gnu.tar.gz");
+    expect(check).toContain("SHA256SUMS.txt");
+    expect(check).toContain(
+      'grep -Eq "^[0-9a-f]{64}  ${archive}\\$" SHA256SUMS.txt',
+    );
+    expect(check).toContain("missing checksum for $archive in SHA256SUMS.txt");
+    expect(check).toContain("sha256sum -c SHA256SUMS.txt --ignore-missing");
+    const checksumAt = check.indexOf("sha256sum -c SHA256SUMS.txt");
+    const extractAt = check.indexOf('tar -xzf "$archive"');
+    expect(checksumAt).toBeGreaterThan(-1);
+    expect(extractAt).toBeGreaterThan(checksumAt);
+    expect(check).toContain('echo "$bin" >> "$GITHUB_PATH"');
+    expect(check).toContain(
+      "uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115",
+    );
+    expect(check).toContain(
+      "uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+    );
+    expect(check).toContain("node-version-file: .nvmrc");
+    expect(check).toContain("pnpm install --frozen-lockfile");
+    expect(check).toContain("pnpm check");
+    expect(check).not.toContain("cli/");
+  });
+
+  test("ci typescript-template job checks the project using extracted Step 5 and template download blocks", () => {
+    const workflow = readFileSync(
+      join(root, ".github/workflows/ci.yml"),
+      "utf8",
+    );
+    const job = workflowJob(workflow, "typescript-template");
+    expect(job).not.toBe("");
+    expect(job).toContain("needs: cli-rust");
+    expect(job).toContain("git archive HEAD");
+    expect(job).toContain("INSTALL.md");
+    expect(job).toContain("templates/typescript/.github/workflows/ci.yml");
+    expect(job).toContain("pnpm install --frozen-lockfile");
+    expect(job).toContain("pnpm check");
+    expect(job).not.toContain("releases/download/v0.2.0");
+    expect(job).not.toContain("rm -rf cli templates rules tools");
+    expect(job).toContain(
+      'bash -eo pipefail "$RUNNER_TEMP/install-mimeograph.sh"',
     );
   });
 });
