@@ -336,10 +336,19 @@ fn python_pack_detects_ty_suppressions_in_py_and_pyi() -> Result<(), Box<dyn Err
         ]
     );
     let result = outcome_value(PackTrait::scan(&PythonPack, &ctx))?;
-    for file in ["src/bare.py", "src/bare.pyi", "src/with_code.py", "src/with_code.pyi"] {
+    for file in [
+        "src/bare.py",
+        "src/bare.pyi",
+        "src/with_code.py",
+        "src/with_code.pyi",
+    ] {
         assert!(count_for(&result, file, "py-no-comments") > 0, "{file}");
     }
-    for file in ["src/plain_string.py", "src/plain_string.pyi", "src/comment_string.py"] {
+    for file in [
+        "src/plain_string.py",
+        "src/plain_string.pyi",
+        "src/comment_string.py",
+    ] {
         assert_eq!(count_for(&result, file, "py-no-comments"), 0, "{file}");
     }
     Ok(())

@@ -27,13 +27,8 @@ const RULE_IDS: &[&str] = &[
     "py-symlink-in-src",
 ];
 
-const SUPPRESSION_MARKERS: [&str; 5] = [
-    "ast-grep-ignore",
-    "noqa",
-    "type: ignore",
-    "pyright:",
-    "ty:",
-];
+const SUPPRESSION_MARKERS: [&str; 5] =
+    ["ast-grep-ignore", "noqa", "type: ignore", "pyright:", "ty:"];
 
 pub struct Pack;
 

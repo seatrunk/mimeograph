@@ -131,23 +131,16 @@ static ITEM_TEXT_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     .ok()
 });
 static MOD_NAME_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(
-        r"(?s)^\s*(?:pub\s*(?:\([^)]*\)\s*)?)?mod\s+(?:r#)?([A-Za-z_][A-Za-z0-9_]*)",
-    )
-    .ok()
+    Regex::new(r"(?s)^\s*(?:pub\s*(?:\([^)]*\)\s*)?)?mod\s+(?:r#)?([A-Za-z_][A-Za-z0-9_]*)").ok()
 });
 static MOD_VISIBILITY_RE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(?s)^\s*pub\s*(?:\([^)]*\)\s*)?mod\b").ok());
 static MOD_INLINE_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(
-        r"(?s)^\s*(?:pub\s*(?:\([^)]*\)\s*)?)?mod\s+(?:r#)?[A-Za-z_][A-Za-z0-9_]*\s*\{",
-    )
-    .ok()
+    Regex::new(r"(?s)^\s*(?:pub\s*(?:\([^)]*\)\s*)?)?mod\s+(?:r#)?[A-Za-z_][A-Za-z0-9_]*\s*\{").ok()
 });
 static VISIBILITY_PAREN_RE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(?s)^pub\s*\(\s*([^)]*?)\s*\)\s*").ok());
-static VISIBILITY_RE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"(?s)^pub\s+").ok());
+static VISIBILITY_RE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"(?s)^pub\s+").ok());
 
 fn compiled_regex(expression: &LazyLock<Option<Regex>>) -> Result<&Regex, CoreError> {
     match expression.as_ref() {

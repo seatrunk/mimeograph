@@ -291,11 +291,7 @@ fn create_symlink(target: &Path, link: &Path) -> Result<bool, Box<dyn Error>> {
 }
 
 fn null_device() -> &'static str {
-    if cfg!(windows) {
-        "NUL"
-    } else {
-        "/dev/null"
-    }
+    if cfg!(windows) { "NUL" } else { "/dev/null" }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

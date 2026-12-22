@@ -121,7 +121,11 @@ fn rewrite_rule_text_and_compile_honor_custom_source_root() -> Result<(), Box<dy
         .ok_or_else(|| std::io::Error::other("missing shared-no-features rule"))?;
     assert!(shared.matches_path("app/shared/x.ts"));
     assert!(!shared.matches_path("src/shared/x.ts"));
-    assert!(shared.message().contains("app/shared cannot depend on features"));
+    assert!(
+        shared
+            .message()
+            .contains("app/shared cannot depend on features")
+    );
     let python = rules
         .rule("py-feature-boundaries")
         .ok_or_else(|| std::io::Error::other("missing py-feature-boundaries rule"))?;

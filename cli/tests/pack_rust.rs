@@ -811,8 +811,8 @@ fn describe_short_circuits_with_files_and_paths_in_adoption_mode() -> Result<(),
 }
 
 fn find_git() -> Result<PathBuf, Box<dyn Error>> {
-    let path_var = std::env::var_os("PATH")
-        .ok_or_else(|| std::io::Error::other("PATH is not set"))?;
+    let path_var =
+        std::env::var_os("PATH").ok_or_else(|| std::io::Error::other("PATH is not set"))?;
     for directory in std::env::split_paths(&path_var) {
         for name in ["git", "git.exe"] {
             let candidate = directory.join(name);
