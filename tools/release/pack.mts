@@ -235,7 +235,9 @@ function pack(options: Options): void {
     { name: sourceName, data: gzipSync(runGitArchive()) },
     ...binaries,
   ];
-  artifacts.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+  artifacts.sort((a, b) =>
+    a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+  );
   for (const artifact of artifacts) {
     writeFileSync(join(outDir, artifact.name), artifact.data);
   }

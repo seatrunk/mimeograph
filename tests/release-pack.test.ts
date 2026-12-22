@@ -278,6 +278,13 @@ describe("release packaging", { timeout: 60_000 }, () => {
 
   test("pack script rejects invalid, mismatched and missing arguments", () => {
     withTempDir((dir) => {
+      const valid = runDirectPack([
+        "--version",
+        "0.2.0",
+        "--out",
+        join(dir, "valid"),
+      ]);
+      expect(valid.status).toBe(0);
       const invalid = runDirectPack(["--version", "0.1", "--out", dir]);
       expect(invalid.status).not.toBe(0);
       expect(invalid.stderr).toContain("invalid version");
