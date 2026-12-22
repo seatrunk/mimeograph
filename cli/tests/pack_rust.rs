@@ -836,11 +836,11 @@ fn cache_reuses_prepared_analysis_and_refreshes_between_runs() -> Result<(), Box
     value(pack.prepare(&ctx))?;
     write_files(root, &[("src/a.rs", "// forbidden\npub fn f() {}\n")])?;
     let suppressed = value(pack.check_suppressions(&ctx))?;
-    assert!(suppressed.is_empty());
+    assert_eq!(suppressed, Vec::<String>::new());
     let cached_scan = value(pack.scan(&ctx))?;
     assert!(cached_scan.counts.is_empty());
     let cached_described = value(pack.describe_violations(&ctx, None))?;
-    assert!(cached_described.is_empty());
+    assert_eq!(cached_described, Vec::<AstDiagnostic>::new());
     value(pack.prepare(&ctx))?;
     let refreshed = value(pack.scan(&ctx))?;
     assert_eq!(count(&refreshed.counts, "src/a.rs", "rs-no-comments"), 1);

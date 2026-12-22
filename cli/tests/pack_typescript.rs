@@ -464,6 +464,62 @@ fn custom_source_root_rewrites_files_messages_and_diagnostics() -> Result<(), Bo
     Ok(())
 }
 
+fn assert_non_git_symlink_results(
+    result: &ScanResult,
+    link_created: bool,
+    logo_created: bool,
+    nested_link_created: bool,
+) -> Result<(), Box<dyn Error>> {
+    if link_created {
+        assert_eq!(count_of(&result.counts, "src/link.ts", "symlink-in-src"), 1);
+    } else {
+        assert_eq!(count_of(&result.counts, "src/link.ts", "symlink-in-src"), 0);
+    }
+    if logo_created {
+        assert_eq!(
+            count_of(&result.counts, "src/logo.png", "symlink-in-src"),
+            1
+        );
+    } else {
+        assert_eq!(
+            count_of(&result.counts, "src/logo.png", "symlink-in-src"),
+            0
+        );
+    }
+    if nested_link_created {
+        assert_eq!(
+            count_of(&result.counts, "src/node_modules/link.ts", "symlink-in-src"),
+            1
+        );
+    } else {
+        assert_eq!(
+            count_of(&result.counts, "src/node_modules/link.ts", "symlink-in-src"),
+            0
+        );
+    }
+    let mut expected_unchecked = Vec::new();
+    if link_created {
+        expected_unchecked.push("src/link.ts".to_owned());
+    }
+    if logo_created {
+        expected_unchecked.push("src/logo.png".to_owned());
+    }
+    if nested_link_created {
+        expected_unchecked.push("src/node_modules/link.ts".to_owned());
+    }
+    assert_eq!(result.unchecked_files, expected_unchecked);
+    assert_eq!(
+        total(&result.counts),
+        2 + u64::try_from(expected_unchecked.len())?
+    );
+    let expected_diagnostics: Vec<String> = expected_unchecked
+        .iter()
+        .map(|file| symlink_diagnostic(file))
+        .collect();
+    assert_eq!(result.diagnostics, expected_diagnostics);
+    Ok(())
+}
+
 #[test]
 fn non_git_walk_skips_node_modules_and_git_but_keeps_source_symlinks() -> Result<(), Box<dyn Error>>
 {
@@ -526,53 +582,7 @@ fn non_git_walk_skips_node_modules_and_git_but_keeps_source_symlinks() -> Result
         count_of(&result.counts, "src/node_modules/comment.ts", "no-comments"),
         0
     );
-    if link_created {
-        assert_eq!(count_of(&result.counts, "src/link.ts", "symlink-in-src"), 1);
-    } else {
-        assert_eq!(count_of(&result.counts, "src/link.ts", "symlink-in-src"), 0);
-    }
-    if logo_created {
-        assert_eq!(
-            count_of(&result.counts, "src/logo.png", "symlink-in-src"),
-            1
-        );
-    } else {
-        assert_eq!(
-            count_of(&result.counts, "src/logo.png", "symlink-in-src"),
-            0
-        );
-    }
-    if nested_link_created {
-        assert_eq!(
-            count_of(&result.counts, "src/node_modules/link.ts", "symlink-in-src"),
-            1
-        );
-    } else {
-        assert_eq!(
-            count_of(&result.counts, "src/node_modules/link.ts", "symlink-in-src"),
-            0
-        );
-    }
-    let mut expected_unchecked = Vec::new();
-    if link_created {
-        expected_unchecked.push("src/link.ts".to_owned());
-    }
-    if logo_created {
-        expected_unchecked.push("src/logo.png".to_owned());
-    }
-    if nested_link_created {
-        expected_unchecked.push("src/node_modules/link.ts".to_owned());
-    }
-    assert_eq!(result.unchecked_files, expected_unchecked);
-    assert_eq!(
-        total(&result.counts),
-        2 + u64::try_from(expected_unchecked.len())?
-    );
-    let expected_diagnostics: Vec<String> = expected_unchecked
-        .iter()
-        .map(|file| symlink_diagnostic(file))
-        .collect();
-    assert_eq!(result.diagnostics, expected_diagnostics);
+    assert_non_git_symlink_results(&result, link_created, logo_created, nested_link_created)?;
     Ok(())
 }
 
