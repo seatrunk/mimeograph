@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import { extractReleaseNotes } from "../tools/release/notes.mts";
@@ -136,6 +136,96 @@ function workflowJob(workflow: string, name: string): string {
   const rest = lines.slice(start + 1);
   const end = rest.findIndex((line) => /^ {2}[A-Za-z0-9_-]+:$/.test(line));
   return [lines[start], ...(end === -1 ? rest : rest.slice(0, end))].join("\n");
+}
+
+function repositoryWorkflowFiles(): string[] {
+  const files: string[] = [];
+  const collect = (dir: string) => {
+    if (!existsSync(dir)) {
+      return;
+    }
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isFile() && /\.ya?ml$/.test(entry.name)) {
+        files.push(join(dir, entry.name));
+      }
+    }
+  };
+  collect(join(root, ".github/workflows"));
+  const walkTemplates = (dir: string, insideWorkflows: boolean) => {
+    if (!existsSync(dir)) {
+      return;
+    }
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        const workflowsDir =
+          entry.name === "workflows" && basename(dir) === ".github";
+        walkTemplates(full, insideWorkflows || workflowsDir);
+      } else if (
+        entry.isFile() &&
+        insideWorkflows &&
+        /\.ya?ml$/.test(entry.name)
+      ) {
+        files.push(full);
+      }
+    }
+  };
+  walkTemplates(join(root, "templates"), false);
+  return files.sort();
+}
+
+function checkoutBlocks(lines: readonly string[]): string[] {
+  const blocks: string[] = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    const start = /^(\s*)-\s+/.exec(lines[index] ?? "");
+    if (start === null) {
+      continue;
+    }
+    const indent = (start[1] ?? "").length;
+    let end = index + 1;
+    while (end < lines.length) {
+      const candidate = lines[end] ?? "";
+      if (candidate.trim() !== "") {
+        const leading = (/^(\s*)/.exec(candidate)?.[1] ?? "").length;
+        if (leading <= indent) {
+          break;
+        }
+      }
+      end += 1;
+    }
+    const block = lines.slice(index, end).join("\n");
+    if (/^\s*(?:-\s+)?uses:\s+actions\/checkout@/m.test(block)) {
+      blocks.push(block);
+    }
+  }
+  return blocks;
+}
+
+function validateWorkflow(content: string): string[] {
+  const violations: string[] = [];
+  if (!/^permissions:\s*\n\s+\S/m.test(content)) {
+    violations.push("missing explicit top-level permissions");
+  }
+  if (/\bpull_request_target\b/.test(content)) {
+    violations.push("pull_request_target is not allowed");
+  }
+  const lines = content.split("\n");
+  for (const line of lines) {
+    if (
+      /^\s*(?:-\s+)?uses:/.test(line) &&
+      !/^\s*(?:-\s+)?uses:\s+[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_./-]+)?@[0-9a-f]{40}(?:\s+#.*)?\s*$/.test(
+        line,
+      )
+    ) {
+      violations.push(`unpinned action: ${line.trim()}`);
+    }
+  }
+  for (const block of checkoutBlocks(lines)) {
+    if (!/^\s+persist-credentials:\s*false(?:\s+#.*)?\s*$/m.test(block)) {
+      violations.push("checkout without persist-credentials: false");
+    }
+  }
+  return violations;
 }
 
 describe("release packaging", { timeout: 60_000 }, () => {
@@ -700,8 +790,13 @@ describe("release packaging", { timeout: 60_000 }, () => {
     expect(publish).toContain("github.event_name == 'push'");
     expect(publish).toContain("needs: [build-binaries, verify]");
     for (const job of [build, verify, publish]) {
-      expect(job).toContain('if [ "$GITHUB_REF_NAME" != "v$VERSION" ]');
+      expect(job).toContain("bash tools/release/resolve-version.sh");
     }
+    expect(
+      (workflow.match(/bash tools\/release\/resolve-version\.sh/g) ?? [])
+        .length,
+    ).toBe(3);
+    expect(workflow).not.toContain("CARGO_VERSION=");
     expect((workflow.match(/contents: write/g) ?? []).length).toBe(1);
     expect(publish).toMatch(/permissions:\n      contents: write/);
     const targets: readonly (readonly [string, string, string, string])[] = [
@@ -728,8 +823,6 @@ describe("release packaging", { timeout: 60_000 }, () => {
     expect(build).toContain("shell: bash");
     expect(build).toContain("shell: pwsh");
     expect(build).toContain("if-no-files-found: error");
-    expect(build).toContain("cli/Cargo.toml");
-    expect(build).toContain("package.json");
     const expectedPins = [
       "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
       "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
@@ -738,6 +831,7 @@ describe("release packaging", { timeout: 60_000 }, () => {
       "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
       "actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5",
+      "actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8",
     ] as const;
     for (const pin of expectedPins) {
       expect(workflow).toContain(`uses: ${pin}`);
@@ -749,8 +843,6 @@ describe("release packaging", { timeout: 60_000 }, () => {
     for (const line of usesLines) {
       expect(line).toMatch(/uses:\s+\S+@[0-9a-f]{40}(?:\s+#.*)?$/);
     }
-    expect(verify).toContain("package.json");
-    expect(verify).toContain("cli/Cargo.toml");
     expect(verify).toContain("pattern: mimeograph-binary-*");
     expect(verify).toContain("merge-multiple: true");
     expect(verify).toContain("pnpm install --frozen-lockfile");
@@ -770,11 +862,234 @@ describe("release packaging", { timeout: 60_000 }, () => {
     expect(verify).toContain("if-no-files-found: error");
     expect(publish).toContain("release-bundle");
     expect(publish).toContain("sha256sum -c SHA256SUMS.txt");
+    expect(publish).toContain(
+      "permissions:\n      contents: write\n      id-token: write\n      attestations: write",
+    );
+    expect(publish).toContain(
+      "actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8",
+    );
+    expect((workflow.match(/id-token: write/g) ?? []).length).toBe(1);
+    expect((workflow.match(/attestations: write/g) ?? []).length).toBe(1);
+    expect(build).not.toContain("id-token: write");
+    expect(verify).not.toContain("id-token: write");
+    expect(build).not.toContain("attestations: write");
+    expect(verify).not.toContain("attestations: write");
+    for (const file of [
+      "mimeograph-${{ env.VERSION }}-source.tar.gz",
+      "mimeograph-${{ env.VERSION }}-x86_64-unknown-linux-gnu.tar.gz",
+      "mimeograph-${{ env.VERSION }}-aarch64-unknown-linux-gnu.tar.gz",
+      "mimeograph-${{ env.VERSION }}-aarch64-apple-darwin.tar.gz",
+      "mimeograph-${{ env.VERSION }}-x86_64-pc-windows-msvc.zip",
+      "SHA256SUMS.txt",
+    ]) {
+      expect(publish).toContain(file);
+    }
+    const publishChecksumAt = publish.indexOf("sha256sum -c SHA256SUMS.txt");
+    const attestAt = publish.indexOf("actions/attest-build-provenance@");
+    const releaseAt = publish.indexOf("gh release create");
+    expect(attestAt).toBeGreaterThan(publishChecksumAt);
+    expect(attestAt).toBeLessThan(releaseAt);
     expect(publish).toContain("gh release create");
     expect(publish).toContain("--notes-file");
     expect(publish).toContain("GH_TOKEN: ${{ github.token }}");
     expect(publish).toContain("mimeograph-$VERSION-source.tar.gz");
     expect(publish).toContain("SHA256SUMS.txt");
     expect(workflow).not.toContain("adoption.tar.gz");
+  });
+
+  test("resolve-version script validates versions without tags and with matching tags", () => {
+    withTempDir((dir) => {
+      const script = join(root, "tools/release/resolve-version.sh");
+      const cargoPath = join(dir, "cli/Cargo.toml");
+      mkdirSync(join(dir, "cli"), { recursive: true });
+      const runScript = (options: {
+        packageManifest?: string;
+        cargoToml?: string;
+        ref?: string;
+        refName?: string;
+      }) => {
+        writeFileSync(
+          join(dir, "package.json"),
+          options.packageManifest ?? '{"version":"0.2.0"}\n',
+        );
+        writeFileSync(
+          cargoPath,
+          options.cargoToml ??
+            '[package]\nname = "mimeograph"\nversion = "0.2.0"\n',
+        );
+        const envFile = join(dir, "github-env");
+        writeFileSync(envFile, "");
+        const result = run("bash", [script], {
+          cwd: dir,
+          env: {
+            GITHUB_ENV: envFile,
+            GITHUB_REF: options.ref ?? "refs/heads/main",
+            GITHUB_REF_NAME: options.refName ?? "main",
+          },
+        });
+        return { ...result, envFile };
+      };
+      const branch = runScript({});
+      expect(branch.status).toBe(0);
+      expect(branch.stdout.trim()).toBe("0.2.0");
+      expect(readFileSync(branch.envFile, "utf8")).toBe("VERSION=0.2.0\n");
+      const tagged = runScript({
+        ref: "refs/tags/v0.2.0",
+        refName: "v0.2.0",
+      });
+      expect(tagged.status).toBe(0);
+      expect(readFileSync(tagged.envFile, "utf8")).toBe("VERSION=0.2.0\n");
+      expect(readFileSync(script, "utf8")).toContain("package.json");
+      expect(readFileSync(script, "utf8")).toContain("cli/Cargo.toml");
+    });
+  });
+
+  test("resolve-version script rejects non-SemVer, mismatched Cargo and mismatched tag", () => {
+    withTempDir((dir) => {
+      const script = join(root, "tools/release/resolve-version.sh");
+      const cargoPath = join(dir, "cli/Cargo.toml");
+      mkdirSync(join(dir, "cli"), { recursive: true });
+      const runScript = (options: {
+        packageManifest: string;
+        cargoToml: string;
+        ref: string;
+        refName: string;
+      }) => {
+        writeFileSync(join(dir, "package.json"), options.packageManifest);
+        writeFileSync(cargoPath, options.cargoToml);
+        const envFile = join(dir, "github-env");
+        writeFileSync(envFile, "");
+        const result = run("bash", [script], {
+          cwd: dir,
+          env: {
+            GITHUB_ENV: envFile,
+            GITHUB_REF: options.ref,
+            GITHUB_REF_NAME: options.refName,
+          },
+        });
+        return { ...result, envFile };
+      };
+      const nonSemver = runScript({
+        packageManifest: '{"version":"0.1"}\n',
+        cargoToml: '[package]\nname = "mimeograph"\nversion = "0.1"\n',
+        ref: "refs/heads/main",
+        refName: "main",
+      });
+      expect(nonSemver.status).not.toBe(0);
+      expect(nonSemver.stderr).toContain(
+        "package.json version is not SemVer: 0.1",
+      );
+      expect(readFileSync(nonSemver.envFile, "utf8")).toBe("");
+      const mismatch = runScript({
+        packageManifest: '{"version":"0.2.0"}\n',
+        cargoToml: '[package]\nname = "mimeograph"\nversion = "0.1.0"\n',
+        ref: "refs/heads/main",
+        refName: "main",
+      });
+      expect(mismatch.status).not.toBe(0);
+      expect(mismatch.stderr).toContain(
+        "package.json version 0.2.0 does not match cli/Cargo.toml version 0.1.0",
+      );
+      expect(readFileSync(mismatch.envFile, "utf8")).toBe("");
+      const tag = runScript({
+        packageManifest: '{"version":"0.2.0"}\n',
+        cargoToml: '[package]\nname = "mimeograph"\nversion = "0.2.0"\n',
+        ref: "refs/tags/v0.3.0",
+        refName: "v0.3.0",
+      });
+      expect(tag.status).not.toBe(0);
+      expect(tag.stderr).toContain(
+        "tag v0.3.0 does not match v0.2.0 from package.json",
+      );
+      expect(readFileSync(tag.envFile, "utf8")).toBe("");
+    });
+  });
+
+  test("repository and template workflows pin actions, declare permissions, disable persisted credentials and avoid pull_request_target", () => {
+    const files = repositoryWorkflowFiles();
+    const relativePaths = files.map((file) =>
+      relative(root, file).split(sep).join("/"),
+    );
+    expect(relativePaths).toContain(".github/workflows/ci.yml");
+    expect(relativePaths).toContain(".github/workflows/release.yml");
+    expect(relativePaths).toContain(".github/workflows/prova-vermelho.yml");
+    const violations: string[] = [];
+    for (const file of files) {
+      const content = readFileSync(file, "utf8");
+      for (const violation of validateWorkflow(content)) {
+        violations.push(
+          `${relative(root, file).split(sep).join("/")}: ${violation}`,
+        );
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  test("workflow lock rejects mutable action tags", () => {
+    const workflow = readFileSync(
+      join(root, ".github/workflows/ci.yml"),
+      "utf8",
+    );
+    expect(validateWorkflow(workflow)).toEqual([]);
+    const mutated = workflow.replace(
+      "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "actions/checkout@v7",
+    );
+    expect(mutated).not.toBe(workflow);
+    expect(
+      validateWorkflow(mutated).some((violation) =>
+        violation.startsWith("unpinned action:"),
+      ),
+    ).toBe(true);
+  });
+
+  test("workflow lock rejects short action SHAs", () => {
+    const workflow = readFileSync(
+      join(root, ".github/workflows/ci.yml"),
+      "utf8",
+    );
+    expect(validateWorkflow(workflow)).toEqual([]);
+    const mutated = workflow.replace(
+      "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "actions/checkout@3d3c42e5aac5",
+    );
+    expect(mutated).not.toBe(workflow);
+    expect(
+      validateWorkflow(mutated).some((violation) =>
+        violation.startsWith("unpinned action:"),
+      ),
+    ).toBe(true);
+  });
+
+  test("workflow lock rejects checkout steps without persist-credentials disabled", () => {
+    const workflow = readFileSync(
+      join(root, ".github/workflows/ci.yml"),
+      "utf8",
+    );
+    expect(validateWorkflow(workflow)).toEqual([]);
+    const mutated = workflow.replace(
+      "          persist-credentials: false\n",
+      "",
+    );
+    expect(mutated).not.toBe(workflow);
+    expect(validateWorkflow(mutated)).toContain(
+      "checkout without persist-credentials: false",
+    );
+  });
+
+  test("workflow lock rejects pull_request_target", () => {
+    const workflow = readFileSync(
+      join(root, ".github/workflows/prova-vermelho.yml"),
+      "utf8",
+    );
+    expect(validateWorkflow(workflow)).toEqual([]);
+    const mutated = workflow.replace(
+      "  pull_request:\n",
+      "  pull_request_target:\n",
+    );
+    expect(mutated).not.toBe(workflow);
+    expect(validateWorkflow(mutated)).toContain(
+      "pull_request_target is not allowed",
+    );
   });
 });
