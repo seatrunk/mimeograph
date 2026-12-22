@@ -383,12 +383,12 @@ fn python_no_comments_carets_align_on_multibyte_lines() -> Result<(), Box<dyn Er
         ("🚀 = 1 # ação\n", "🚀 = 1 # ação", 6usize, 6usize),
     ];
     for (source, line_text, column, width) in cases {
-        let matches = rule_value(rule.scan(source))?;
-        assert_eq!(matches.len(), 1, "{source}");
-        let matched = matches
+        let found = rule_value(rule.scan(source))?;
+        assert_eq!(found.len(), 1, "{source}");
+        let item = found
             .first()
             .ok_or_else(|| std::io::Error::other("missing match"))?;
-        let diagnostic = AstDiagnostic::from_scan_match("src/a.py", matched);
+        let diagnostic = AstDiagnostic::from_scan_match("src/a.py", item);
         let output = format_ast_diagnostic(&diagnostic);
         let header_column = column.saturating_add(1);
         let indent = " ".repeat(column);
