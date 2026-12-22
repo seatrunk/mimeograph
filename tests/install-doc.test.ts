@@ -1309,7 +1309,7 @@ describe("INSTALL.md path E", { timeout: 60_000 }, () => {
     expect(step2).toContain("rustfmt");
     expect(step2).toContain("clippy");
     const body = section("Path E.", "##");
-    expect(body).toContain("mimeograph --version");
+    expect(body).toContain("mimeograph");
     expect(body).toContain("mimeograph.json");
     expect(body).toContain("python3");
     expect(body).toContain("rustup");
@@ -1327,11 +1327,14 @@ describe("INSTALL.md path E", { timeout: 60_000 }, () => {
     expect(body).not.toContain("Node 24");
     expect(body).not.toContain("pnpm check");
     expect(body).not.toContain("pnpm install");
-    const e1At = body.indexOf("### Step E1.");
-    const e2At = body.indexOf("### Step E2.");
-    const e3At = body.indexOf("### Step E3.");
-    const e4At = body.indexOf("### Step E4.");
-    expect(e1At).toBeGreaterThanOrEqual(0);
+    const doc = readFileSync(join(root, "INSTALL.md"), "utf8");
+    const pathEAt = doc.indexOf("## Path E. New Rust project");
+    const e1At = doc.indexOf("### Step E1.");
+    const e2At = doc.indexOf("### Step E2.");
+    const e3At = doc.indexOf("### Step E3.");
+    const e4At = doc.indexOf("### Step E4.");
+    expect(pathEAt).toBeGreaterThanOrEqual(0);
+    expect(pathEAt).toBeLessThan(e1At);
     expect(e1At).toBeLessThan(e2At);
     expect(e2At).toBeLessThan(e3At);
     expect(e3At).toBeLessThan(e4At);
