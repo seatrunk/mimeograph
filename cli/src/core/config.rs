@@ -5,6 +5,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use super::baseline::json_u64;
 use super::error::{CoreError, Outcome};
 
 pub const FILE_NAME: &str = "mimeograph.json";
@@ -25,7 +26,7 @@ fn validate_version(data: &serde_json::Map<String, Value>) -> Result<(), CoreErr
     let Some(value) = data.get("version") else {
         return Err(config_error("\"version\" is required"));
     };
-    if value.as_u64() != Some(1) {
+    if json_u64(value) != Some(1) {
         return Err(config_error("unsupported \"version\", expected 1"));
     }
     Ok(())

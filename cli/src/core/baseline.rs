@@ -7,6 +7,19 @@ use super::error::{CoreError, Outcome};
 
 pub const FILE_PATH: &str = "adoption/baseline.json";
 
+pub(crate) fn json_u64(value: &Value) -> Option<u64> {
+    if let Some(number) = value.as_u64() {
+        return Some(number);
+    }
+    let number = value.as_f64()?;
+    if !number.is_finite() || number < 0.0 {
+        return None;
+    }
+    let text = number.to_string();
+    let digits = text.strip_suffix(".0").unwrap_or(&text);
+    digits.parse::<u64>().ok()
+}
+
 pub type Counts = BTreeMap<String, BTreeMap<String, u64>>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,7 +75,7 @@ fn parse_baseline_inner(text: &str) -> Result<Counts, CoreError> {
             "{FILE_PATH} must be an object with exactly \"version\" and \"violations\""
         )));
     }
-    if data.get("version").and_then(Value::as_u64) != Some(1) {
+    if data.get("version").and_then(json_u64) != Some(1) {
         return Err(CoreError::new(format!(
             "{FILE_PATH}: unsupported version, expected 1"
         )));
@@ -86,7 +99,7 @@ fn parse_baseline_inner(text: &str) -> Result<Counts, CoreError> {
         }
         let mut parsed: BTreeMap<String, u64> = BTreeMap::new();
         for (rule, count_value) in rules {
-            let Some(count) = count_value.as_u64().filter(|value| *value >= 1) else {
+            let Some(count) = json_u64(count_value).filter(|value| *value >= 1) else {
                 return Err(CoreError::new(format!(
                     "{FILE_PATH}: \"{file}\" / \"{rule}\" must be a positive integer"
                 )));

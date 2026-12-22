@@ -1,6 +1,5 @@
 use std::error::Error;
 use std::fs;
-use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -18,6 +17,32 @@ const SYMLINK_RULE: &str = "rs-symlink-in-src";
 const PARSE_RULE: &str = "rs-parse-error";
 const SHADOW_RULE: &str = "rs-no-shadow-prelude";
 const PANIC_RULE: &str = "rs-no-panic-or-swallowed-err";
+
+#[cfg(unix)]
+fn create_symlink(target: &Path, link: &Path) -> Result<bool, Box<dyn Error>> {
+    std::os::unix::fs::symlink(target, link)?;
+    Ok(true)
+}
+
+#[cfg(windows)]
+fn create_symlink(target: &Path, link: &Path) -> Result<bool, Box<dyn Error>> {
+    let base = link.parent().unwrap_or(Path::new(""));
+    let resolved = if target.is_absolute() {
+        target.to_path_buf()
+    } else {
+        base.join(target)
+    };
+    let result = if resolved.is_dir() {
+        std::os::windows::fs::symlink_dir(target, link)
+    } else {
+        std::os::windows::fs::symlink_file(target, link)
+    };
+    match result {
+        Ok(()) => Ok(true),
+        Err(error) if error.raw_os_error() == Some(1314) => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
 
 fn write_files(root: &Path, files: &[(&str, &str)]) -> Result<(), Box<dyn Error>> {
     for &(path, content) in files {
@@ -63,15 +88,15 @@ fn count(counts: &Counts, file: &str, rule: &str) -> u64 {
 }
 
 fn scan(ctx: &PackContext) -> Result<ScanResult, Box<dyn Error>> {
-    value(RustPack.scan(ctx))
+    value(RustPack::new().scan(ctx))
 }
 
 fn suppressions(ctx: &PackContext) -> Result<Vec<String>, Box<dyn Error>> {
-    value(RustPack.check_suppressions(ctx))
+    value(RustPack::new().check_suppressions(ctx))
 }
 
 fn prepare(ctx: &PackContext) -> Result<(), Box<dyn Error>> {
-    value(RustPack.prepare(ctx))
+    value(RustPack::new().prepare(ctx))
 }
 
 #[test]
@@ -80,11 +105,11 @@ fn rejects_invalid_cargo_manifests() -> Result<(), Box<dyn Error>> {
     let root = temp.path();
     for mode in [ScanMode::Strict, ScanMode::Adoption] {
         let ctx = context(root, mode);
-        let missing = error_text(RustPack.scan(&ctx))?;
+        let missing = error_text(RustPack::new().scan(&ctx))?;
         assert!(missing.contains("Cargo.toml"));
-        let missing = error_text(RustPack.check_suppressions(&ctx))?;
+        let missing = error_text(RustPack::new().check_suppressions(&ctx))?;
         assert!(missing.contains("Cargo.toml"));
-        let missing = error_text(RustPack.prepare(&ctx))?;
+        let missing = error_text(RustPack::new().prepare(&ctx))?;
         assert!(missing.contains("Cargo.toml"));
     }
     let invalid = [
@@ -104,9 +129,9 @@ fn rejects_invalid_cargo_manifests() -> Result<(), Box<dyn Error>> {
         write_files(root, &[("Cargo.toml", content)])?;
         for mode in [ScanMode::Strict, ScanMode::Adoption] {
             let ctx = context(root, mode);
-            assert!(error_text(RustPack.scan(&ctx))?.contains("Cargo.toml"));
-            assert!(error_text(RustPack.check_suppressions(&ctx))?.contains("Cargo.toml"));
-            assert!(error_text(RustPack.prepare(&ctx))?.contains("Cargo.toml"));
+            assert!(error_text(RustPack::new().scan(&ctx))?.contains("Cargo.toml"));
+            assert!(error_text(RustPack::new().check_suppressions(&ctx))?.contains("Cargo.toml"));
+            assert!(error_text(RustPack::new().prepare(&ctx))?.contains("Cargo.toml"));
         }
     }
     Ok(())
@@ -174,12 +199,12 @@ line two"""
     }
     let bad_cr = "[package]\nname = \"app\"\n[lib]\nname = \"\"\"alias\\\rlib\"\"\"\n";
     write_files(root, &[("Cargo.toml", bad_cr)])?;
-    let message = error_text(RustPack.scan(&context(root, ScanMode::Strict)))?;
+    let message = error_text(RustPack::new().scan(&context(root, ScanMode::Strict)))?;
     assert!(message.contains("Cargo.toml"));
     let bad_cr_continuation =
         "[package]\nname = \"app\"\n[lib]\nname = \"\"\"alias\\\r\n\rlib\"\"\"\n";
     write_files(root, &[("Cargo.toml", bad_cr_continuation)])?;
-    let message = error_text(RustPack.scan(&context(root, ScanMode::Strict)))?;
+    let message = error_text(RustPack::new().scan(&context(root, ScanMode::Strict)))?;
     assert!(message.contains("Cargo.toml"));
     Ok(())
 }
@@ -295,9 +320,12 @@ fn target_exclusion_boundaries_and_symlinks() -> Result<(), Box<dyn Error>> {
             ("assets/target.txt", "// hidden\nfn broken() {\n"),
         ],
     )?;
-    symlink("../assets/dir", root.join("src/noext_link"))?;
-    symlink("../assets/target.txt", root.join("src/link.rs"))?;
-    symlink("../missing.rs", root.join("src/broken.rs"))?;
+    if !create_symlink(Path::new("../assets/dir"), &root.join("src/noext_link"))?
+        || !create_symlink(Path::new("../assets/target.txt"), &root.join("src/link.rs"))?
+        || !create_symlink(Path::new("../missing.rs"), &root.join("src/broken.rs"))?
+    {
+        return Ok(());
+    }
     let ctx = context(root, ScanMode::Strict);
     let result = scan(&ctx)?;
     assert_eq!(
@@ -314,13 +342,15 @@ fn target_exclusion_boundaries_and_symlinks() -> Result<(), Box<dyn Error>> {
     );
     for link in ["src/noext_link", "src/link.rs", "src/broken.rs"] {
         assert_eq!(count(&result.counts, link, SYMLINK_RULE), 1);
-        assert!(
-            result
-                .unchecked_files
-                .iter()
-                .any(|file| file.as_str() == link)
-        );
     }
+    assert_eq!(
+        result.unchecked_files,
+        vec![
+            "src/broken.rs".to_owned(),
+            "src/link.rs".to_owned(),
+            "src/noext_link".to_owned(),
+        ]
+    );
     assert!(!result.counts.contains_key("target/ignored.rs"));
     assert!(!result.counts.contains_key("node_modules/pkg/ignored.rs"));
     assert_eq!(count(&result.counts, "src/link.rs", "rs-no-comments"), 0);
@@ -682,25 +712,25 @@ fn parse_errors_follow_strict_and_adoption_modes() -> Result<(), Box<dyn Error>>
         ]
     );
     let adoption = context(root, ScanMode::Adoption);
-    let message = error_text(RustPack.prepare(&adoption))?;
+    let message = error_text(RustPack::new().prepare(&adoption))?;
     assert!(message.contains("Rust parse error (rs-parse-error) in examined files:"));
     assert!(message.contains("src/broken.rs:1: rs-parse-error: "));
     assert!(message.contains("recognized diagnostics in src/allow_broken.rs:"));
     assert!(message.contains("src/allow_broken.rs:1: rs-no-suppression-attr: "));
-    let scan_message = error_text(RustPack.scan(&adoption))?;
+    let scan_message = error_text(RustPack::new().scan(&adoption))?;
     assert!(scan_message.contains("src/broken.rs:1: rs-parse-error: "));
-    let suppression_message = error_text(RustPack.check_suppressions(&adoption))?;
+    let suppression_message = error_text(RustPack::new().check_suppressions(&adoption))?;
     assert!(suppression_message.contains("src/broken.rs:1: rs-parse-error: "));
-    let empty = value(RustPack.describe_violations(&strict, Some(&[])))?;
+    let empty = value(RustPack::new().describe_violations(&strict, Some(&[])))?;
     assert_eq!(empty, Vec::<AstDiagnostic>::new());
-    let all = value(RustPack.describe_violations(&strict, None))?;
+    let all = value(RustPack::new().describe_violations(&strict, None))?;
     assert_ne!(all, Vec::<AstDiagnostic>::new());
     assert!(
         all.iter()
             .any(|diagnostic| diagnostic.rule_id == PARSE_RULE)
     );
     let target = vec!["src/comment.rs".to_owned()];
-    let filtered = value(RustPack.describe_violations(&strict, Some(target.as_slice())))?;
+    let filtered = value(RustPack::new().describe_violations(&strict, Some(target.as_slice())))?;
     assert_ne!(filtered, Vec::<AstDiagnostic>::new());
     assert!(
         filtered
@@ -709,7 +739,7 @@ fn parse_errors_follow_strict_and_adoption_modes() -> Result<(), Box<dyn Error>>
     );
     let direct_adoption = context(root, ScanMode::Adoption);
     let adoption_filtered =
-        value(RustPack.describe_violations(&direct_adoption, Some(target.as_slice())))?;
+        value(RustPack::new().describe_violations(&direct_adoption, Some(target.as_slice())))?;
     assert_eq!(adoption_filtered.len(), filtered.len());
     Ok(())
 }
@@ -725,7 +755,9 @@ fn symlink_source_root_is_reported_with_unchecked_files() -> Result<(), Box<dyn 
             ("app_src/main.rs", "fn main() {}\n"),
         ],
     )?;
-    symlink("app_src", root.join("src"))?;
+    if !create_symlink(Path::new("app_src"), &root.join("src"))? {
+        return Ok(());
+    }
     let ctx = context(root, ScanMode::Strict);
     let result = scan(&ctx)?;
     assert_eq!(count(&result.counts, "src", SYMLINK_RULE), 1);
@@ -733,12 +765,60 @@ fn symlink_source_root_is_reported_with_unchecked_files() -> Result<(), Box<dyn 
     Ok(())
 }
 
+#[test]
+fn describe_short_circuits_with_files_and_paths_in_adoption_mode() -> Result<(), Box<dyn Error>> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    write_files(
+        root,
+        &[
+            ("Cargo.toml", CARGO_TOML),
+            ("src/comment.rs", "// nope\npub fn f() {}\n"),
+        ],
+    )?;
+    let selected = vec!["src/comment.rs".to_owned()];
+    let with_files = PackContext {
+        root: root.to_path_buf(),
+        source_root: "src".to_owned(),
+        files: Some(selected.clone()),
+        paths: Some(selected.clone()),
+        mode: ScanMode::Adoption,
+    };
+    let pack = RustPack::new();
+    let from_files = value(pack.describe_violations(&with_files, Some(&selected)))?;
+    assert_eq!(from_files, Vec::<AstDiagnostic>::new());
+    let all_files = value(pack.describe_violations(&with_files, None))?;
+    assert_ne!(all_files, Vec::<AstDiagnostic>::new());
+    let with_paths = PackContext {
+        root: root.to_path_buf(),
+        source_root: "src".to_owned(),
+        files: None,
+        paths: Some(selected.clone()),
+        mode: ScanMode::Adoption,
+    };
+    let from_paths = value(pack.describe_violations(&with_paths, Some(&selected)))?;
+    assert_eq!(from_paths, Vec::<AstDiagnostic>::new());
+    let strict = PackContext {
+        root: root.to_path_buf(),
+        source_root: "src".to_owned(),
+        files: Some(selected.clone()),
+        paths: None,
+        mode: ScanMode::Strict,
+    };
+    let strict_described = value(pack.describe_violations(&strict, Some(&selected)))?;
+    assert_ne!(strict_described, Vec::<AstDiagnostic>::new());
+    Ok(())
+}
+
 fn find_git() -> Result<PathBuf, Box<dyn Error>> {
-    let path_var = std::env::var("PATH")?;
-    for directory in path_var.split(':') {
-        let candidate = Path::new(directory).join("git");
-        if candidate.is_file() {
-            return Ok(candidate);
+    let path_var = std::env::var_os("PATH")
+        .ok_or_else(|| std::io::Error::other("PATH is not set"))?;
+    for directory in std::env::split_paths(&path_var) {
+        for name in ["git", "git.exe"] {
+            let candidate = directory.join(name);
+            if candidate.is_file() {
+                return Ok(candidate);
+            }
         }
     }
     Err("git not found".to_owned().into())
@@ -785,18 +865,23 @@ fn run_binary(
         .output()?)
 }
 
-fn limited_path(git: &Path) -> Result<(TempDir, std::ffi::OsString), Box<dyn Error>> {
+fn limited_path(git: &Path) -> Result<Option<(TempDir, std::ffi::OsString)>, Box<dyn Error>> {
     let temp = tempfile::tempdir()?;
-    symlink(git, temp.path().join("git"))?;
+    let name = git
+        .file_name()
+        .ok_or_else(|| std::io::Error::other("git path has no file name"))?;
+    if !create_symlink(git, &temp.path().join(name))? {
+        return Ok(None);
+    }
     let value = temp.path().as_os_str().to_owned();
-    Ok((temp, value))
+    Ok(Some((temp, value)))
 }
 
 #[test]
 fn cli_scan_is_self_contained_without_node_or_ast_grep() -> Result<(), Box<dyn Error>> {
     let repo = tempfile::tempdir()?;
     let root = repo.path();
-    let config = "{\"version\":1,\"sourceRoot\":\"src\",\"packs\":[\"rust\"]}\n";
+    let config = "{\"version\":1,\"sourceRoot\":\"src\",\"packs\":[\"rust\",\"typescript\"]}\n";
     write_files(
         root,
         &[
@@ -806,6 +891,7 @@ fn cli_scan_is_self_contained_without_node_or_ast_grep() -> Result<(), Box<dyn E
                 "src/bad.rs",
                 "// nope\npub fn f() { unsafe { let x = 1; } }\npub fn g() -> &'static str { \"\\x41\" }\n",
             ),
+            ("src/comment.ts", "// nope\nexport const value = 1;\n"),
         ],
     )?;
     init_git(root)?;
@@ -813,10 +899,15 @@ fn cli_scan_is_self_contained_without_node_or_ast_grep() -> Result<(), Box<dyn E
         assert!(!root.join(entry).exists());
     }
     let git = find_git()?;
-    let (_bin, path_var) = limited_path(&git)?;
+    let Some((_bin, path_var)) = limited_path(&git)? else {
+        return Ok(());
+    };
     let output = run_binary(root, "scan", &path_var)?;
     assert_eq!(output.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stdout.contains("error["));
+    assert!(!stderr.contains("┌─"));
     assert!(stderr.contains("src/bad.rs:1: rs-no-comments"));
     assert!(stderr.contains("src/bad.rs:2: rs-no-unsafe"));
     assert!(stderr.contains("src/bad.rs:3: rs-string-escape"));
@@ -843,7 +934,9 @@ fn cli_adoption_precedence_reports_parse_error_before_baseline_writes() -> Resul
     )?;
     init_git(root)?;
     let git = find_git()?;
-    let (_bin, path_var) = limited_path(&git)?;
+    let Some((_bin, path_var)) = limited_path(&git)? else {
+        return Ok(());
+    };
     for command in ["init", "update"] {
         let output = run_binary(root, command, &path_var)?;
         assert_eq!(output.status.code(), Some(2), "{command}");

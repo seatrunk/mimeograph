@@ -1,6 +1,5 @@
 use std::error::Error;
 use std::fs;
-use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -20,6 +19,32 @@ fn value_or_error<T>(outcome: Outcome<T>) -> Result<T, Box<dyn Error>> {
 
 fn strings(items: &[&str]) -> Vec<String> {
     items.iter().copied().map(str::to_owned).collect()
+}
+
+#[cfg(unix)]
+fn make_symlink(target: &Path, link: &Path) -> Result<bool, Box<dyn Error>> {
+    std::os::unix::fs::symlink(target, link)?;
+    Ok(true)
+}
+
+#[cfg(windows)]
+fn make_symlink(target: &Path, link: &Path) -> Result<bool, Box<dyn Error>> {
+    let base = link.parent().unwrap_or(Path::new(""));
+    let resolved = if target.is_absolute() {
+        target.to_path_buf()
+    } else {
+        base.join(target)
+    };
+    let result = if resolved.is_dir() {
+        std::os::windows::fs::symlink_dir(target, link)
+    } else {
+        std::os::windows::fs::symlink_file(target, link)
+    };
+    match result {
+        Ok(()) => Ok(true),
+        Err(error) if error.raw_os_error() == Some(1314) => Ok(false),
+        Err(error) => Err(error.into()),
+    }
 }
 
 fn write_file(root: &Path, relative: &str, content: &str) -> Result<(), Box<dyn Error>> {
@@ -236,8 +261,15 @@ import ".\\x.ts";
     )?;
     write_file(root.path(), "outside/clean.ts", "export const clean = 1;\n")?;
     write_file(root.path(), "outside/logo.png", "png\n")?;
-    symlink("../outside/clean.ts", root.path().join("src/link.ts"))?;
-    symlink("../outside/logo.png", root.path().join("src/logo.png"))?;
+    if !make_symlink(
+        Path::new("../outside/clean.ts"),
+        &root.path().join("src/link.ts"),
+    )? || !make_symlink(
+        Path::new("../outside/logo.png"),
+        &root.path().join("src/logo.png"),
+    )? {
+        return Ok(());
+    }
     let files = strings(&[
         "src/backslash.ts",
         "src/absolute.ts",
@@ -270,27 +302,17 @@ import ".\\x.ts";
         result.unchecked_files,
         strings(&["src/link.ts", "src/logo.png"])
     );
-    assert_eq!(result.diagnostics.len(), 6);
-    let mut sorted_diagnostics = result.diagnostics.clone();
-    sorted_diagnostics.sort();
-    assert_eq!(result.diagnostics, sorted_diagnostics);
-    let has = |needle: &str| result.diagnostics.iter().any(|line| line.contains(needle));
-    assert!(has("src/backslash.ts:3: backslash-in-specifier: "));
-    assert!(has(
-        "src/absolute.ts:1: absolute-specifier: absolute specifier \"/tmp/x.ts\""
-    ));
-    assert!(has(
-        "src/url.ts:1: url-specifier: URL specifier \"https://example.test/x.ts\""
-    ));
-    assert!(has(
-        "src/outside.ts:1: relative-outside-src: relative specifier \"../outside/clean.ts\" resolves outside src/."
-    ));
-    assert!(has(
-        "src/link.ts: symlink-in-src: symbolic links are not allowed inside src/."
-    ));
-    assert!(has(
-        "src/logo.png: symlink-in-src: symbolic links are not allowed inside src/."
-    ));
+    assert_eq!(
+        result.diagnostics,
+        vec![
+            "src/absolute.ts:1: absolute-specifier: absolute specifier \"/tmp/x.ts\" is not allowed. Use #features/<name> or #shared/<file> for aliases, or keep relative imports inside src/.".to_owned(),
+            "src/backslash.ts:3: backslash-in-specifier: backslashes are not allowed in specifiers. Write the specifier without escapes or use #features/<name> or #shared/<file> for aliases.".to_owned(),
+            "src/link.ts: symlink-in-src: symbolic links are not allowed inside src/. Move the real file into src/ and import it with a normal path.".to_owned(),
+            "src/logo.png: symlink-in-src: symbolic links are not allowed inside src/. Move the real file into src/ and import it with a normal path.".to_owned(),
+            "src/outside.ts:1: relative-outside-src: relative specifier \"../outside/clean.ts\" resolves outside src/. Use #features/<name> or #shared/<file> for aliases, or keep relative imports inside src/.".to_owned(),
+            "src/url.ts:1: url-specifier: URL specifier \"https://example.test/x.ts\" is not allowed; only node: built-ins may use a scheme. Use a bare package name, #features/<name> or #shared/<file>.".to_owned(),
+        ]
+    );
     Ok(())
 }
 
@@ -386,28 +408,30 @@ fn custom_source_root_rewrites_files_messages_and_diagnostics() -> Result<(), Bo
         count_of(&result.counts, "tools/comment.ts", "no-comments"),
         1
     );
-    assert!(
-        result
-            .diagnostics
-            .iter()
-            .any(|line| line.contains("resolves outside app/."))
-    );
-    assert!(
-        result
-            .diagnostics
-            .iter()
-            .any(|line| line.contains("inside app/."))
+    assert_eq!(
+        result.diagnostics,
+        vec![
+            "app/absolute.ts:1: absolute-specifier: absolute specifier \"/tmp/x.ts\" is not allowed. Use #features/<name> or #shared/<file> for aliases, or keep relative imports inside app/.".to_owned(),
+            "app/outside.ts:1: relative-outside-src: relative specifier \"../outside/clean.ts\" resolves outside app/. Use #features/<name> or #shared/<file> for aliases, or keep relative imports inside app/.".to_owned(),
+        ]
     );
     let diagnostics = value_or_error(Pack.describe_violations(&ctx, None))?;
-    assert!(diagnostics.iter().any(|item| {
-        item.rule_id == "no-use-effect" && item.message.contains("app/shared/effects/**")
-    }));
-    assert!(diagnostics.iter().any(|item| {
-        item.rule_id == "shared-no-features"
-            && item
-                .message
-                .contains("app/shared cannot depend on features")
-    }));
+    assert_eq!(diagnostics.len(), 3);
+    assert_eq!(diagnostics[0].file, "app/shared/use-feature.ts");
+    assert_eq!(diagnostics[0].rule_id, "shared-no-features");
+    assert!(
+        diagnostics[0]
+            .message
+            .contains("app/shared cannot depend on features")
+    );
+    assert_eq!(diagnostics[1].file, "app/effects-outside.ts");
+    assert_eq!(diagnostics[1].rule_id, "no-use-effect");
+    assert_eq!(
+        diagnostics[1].message,
+        "useEffect, useLayoutEffect and useInsertionEffect are only allowed in app/shared/effects/**, including importing, renaming, destructuring or accessing them with brackets. Move the effect there and expose a specific hook, or derive the value during render."
+    );
+    assert_eq!(diagnostics[2].file, "tools/comment.ts");
+    assert_eq!(diagnostics[2].rule_id, "no-comments");
     Ok(())
 }
 
@@ -443,12 +467,21 @@ fn non_git_walk_skips_node_modules_and_git_but_keeps_source_symlinks() -> Result
     )?;
     write_file(root.path(), "outside/clean.ts", "export const clean = 1;\n")?;
     write_file(root.path(), "outside/logo.png", "png\n")?;
-    symlink("../outside/clean.ts", root.path().join("src/link.ts"))?;
-    symlink("../outside/logo.png", root.path().join("src/logo.png"))?;
-    symlink(
-        "../../outside/clean.ts",
-        root.path().join("src/node_modules/link.ts"),
-    )?;
+    if !make_symlink(
+        Path::new("../outside/clean.ts"),
+        &root.path().join("src/link.ts"),
+    )? || !make_symlink(
+        Path::new("../outside/logo.png"),
+        &root.path().join("src/logo.png"),
+    )? {
+        return Ok(());
+    }
+    if !make_symlink(
+        Path::new("../../outside/clean.ts"),
+        &root.path().join("src/node_modules/link.ts"),
+    )? {
+        return Ok(());
+    }
     let result = run_scan(root.path(), "src", None, None, ScanMode::Strict)?;
     assert_eq!(count_of(&result.counts, "src/comment.ts", "no-comments"), 1);
     assert_eq!(
@@ -593,7 +626,12 @@ fn describe_violations_handles_empty_selected_and_strict_modes() -> Result<(), B
         "outside/target.ts",
         "// link comment\nexport const target = 1;\n",
     )?;
-    symlink("../outside/target.ts", root.path().join("src/link.ts"))?;
+    if !make_symlink(
+        Path::new("../outside/target.ts"),
+        &root.path().join("src/link.ts"),
+    )? {
+        return Ok(());
+    }
     let files = strings(&[
         "src/comment.ts",
         "src/clean.ts",
@@ -655,7 +693,7 @@ fn binary_runs_without_node_or_ast_grep_and_without_repo_tool_files() -> Result<
     let output = run_binary(root.path(), clean_path.as_os_str())?;
     let (status, stdout, stderr) = output_parts(&output)?;
     assert_eq!(status, 1);
-    assert!(stdout.contains("STRICT") || stdout.is_empty());
+    assert_eq!(stdout, "");
     assert!(stderr.contains("src/absolute.ts:1: absolute-specifier"));
     write_file(
         root.path(),

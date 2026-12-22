@@ -1,6 +1,7 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 use ast_grep_core::AstGrep;
 use ast_grep_core::tree_sitter::StrDoc;
@@ -69,6 +70,30 @@ pub struct Analysis {
     diagnostics: Vec<String>,
     parse_errors: Vec<ParseErrorRecord>,
     suppression_files: Vec<String>,
+}
+
+pub(super) type Cache = Mutex<Option<CacheEntry>>;
+
+pub(super) struct CacheEntry {
+    context: PackContext,
+    analysis: Arc<Analysis>,
+}
+
+fn analyze_cached(ctx: &PackContext, cache: &Cache) -> Result<Arc<Analysis>, CoreError> {
+    if let Ok(guard) = cache.lock()
+        && let Some(entry) = guard.as_ref()
+        && entry.context == *ctx
+    {
+        return Ok(Arc::clone(&entry.analysis));
+    }
+    let analysis = Arc::new(analyze(ctx)?);
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some(CacheEntry {
+            context: ctx.clone(),
+            analysis: Arc::clone(&analysis),
+        });
+    }
+    Ok(analysis)
 }
 
 struct Accumulator {
@@ -940,24 +965,24 @@ fn ensure_no_parse_errors(analysis: &Analysis) -> Result<(), CoreError> {
     )))
 }
 
-pub fn prepare(ctx: &PackContext) -> Result<(), CoreError> {
+pub fn prepare(ctx: &PackContext, cache: &Cache) -> Result<(), CoreError> {
     read_manifest(&ctx.root)?;
     if ctx.mode == ScanMode::Adoption {
-        let analysis = analyze(ctx)?;
+        let analysis = analyze_cached(ctx, cache)?;
         ensure_no_parse_errors(&analysis)?;
     }
     Ok(())
 }
 
-pub fn scan(ctx: &PackContext) -> Result<ScanResult, CoreError> {
-    let analysis = analyze(ctx)?;
+pub fn scan(ctx: &PackContext, cache: &Cache) -> Result<ScanResult, CoreError> {
+    let analysis = analyze_cached(ctx, cache)?;
     if ctx.mode == ScanMode::Adoption {
         ensure_no_parse_errors(&analysis)?;
         return Ok(ScanResult {
-            counts: analysis.counts,
-            diagnostics: analysis.diagnostics,
+            counts: analysis.counts.clone(),
+            diagnostics: analysis.diagnostics.clone(),
             status: None,
-            unchecked_files: analysis.links,
+            unchecked_files: analysis.links.clone(),
         });
     }
     let mut counts = analysis.counts.clone();
@@ -979,12 +1004,12 @@ pub fn scan(ctx: &PackContext) -> Result<ScanResult, CoreError> {
     if parse_records.is_empty() {
         return Ok(ScanResult {
             counts,
-            diagnostics: analysis.diagnostics,
+            diagnostics: analysis.diagnostics.clone(),
             status: None,
-            unchecked_files: analysis.links,
+            unchecked_files: analysis.links.clone(),
         });
     }
-    let mut records = analysis.records;
+    let mut records = analysis.records.clone();
     records.extend(parse_records);
     records.sort_by(compare_records);
     let diagnostics = records.iter().map(format_record).collect();
@@ -992,16 +1017,16 @@ pub fn scan(ctx: &PackContext) -> Result<ScanResult, CoreError> {
         counts,
         diagnostics,
         status: None,
-        unchecked_files: analysis.links,
+        unchecked_files: analysis.links.clone(),
     })
 }
 
-pub fn check_suppressions(ctx: &PackContext) -> Result<Vec<String>, CoreError> {
-    let analysis = analyze(ctx)?;
+pub fn check_suppressions(ctx: &PackContext, cache: &Cache) -> Result<Vec<String>, CoreError> {
+    let analysis = analyze_cached(ctx, cache)?;
     if ctx.mode == ScanMode::Adoption {
         ensure_no_parse_errors(&analysis)?;
     }
-    Ok(analysis.suppression_files)
+    Ok(analysis.suppression_files.clone())
 }
 
 fn diagnostic_for_record(record: &MatchRecord) -> AstDiagnostic {
@@ -1035,6 +1060,7 @@ fn diagnostic_for_parse_error(record: &ParseErrorRecord) -> AstDiagnostic {
 pub fn describe(
     ctx: &PackContext,
     files: Option<&[String]>,
+    cache: &Cache,
 ) -> Result<Vec<AstDiagnostic>, CoreError> {
     if let Some(selected) = files {
         if selected.is_empty() {
@@ -1044,7 +1070,7 @@ pub fn describe(
             return Ok(Vec::new());
         }
     }
-    let analysis = analyze(ctx)?;
+    let analysis = analyze_cached(ctx, cache)?;
     let Some(selected) = files else {
         let mut diagnostics: Vec<AstDiagnostic> =
             analysis.records.iter().map(diagnostic_for_record).collect();

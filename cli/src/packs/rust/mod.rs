@@ -3,11 +3,25 @@ mod boundary;
 mod lexer;
 mod manifest;
 
+use std::sync::Mutex;
+
 use crate::core::error::{CoreError, Outcome};
 use crate::core::output::AstDiagnostic;
 use crate::packs::{Pack as PackTrait, PackContext, ScanResult};
 
-pub struct Pack;
+#[derive(Default)]
+pub struct Pack {
+    cache: analysis::Cache,
+}
+
+impl Pack {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            cache: Mutex::new(None),
+        }
+    }
+}
 
 fn outcome<T>(result: Result<T, CoreError>) -> Outcome<T> {
     match result {
@@ -40,15 +54,15 @@ impl PackTrait for Pack {
     }
 
     fn prepare(&self, ctx: &PackContext) -> Outcome<()> {
-        outcome(analysis::prepare(ctx))
+        outcome(analysis::prepare(ctx, &self.cache))
     }
 
     fn scan(&self, ctx: &PackContext) -> Outcome<ScanResult> {
-        outcome(analysis::scan(ctx))
+        outcome(analysis::scan(ctx, &self.cache))
     }
 
     fn check_suppressions(&self, ctx: &PackContext) -> Outcome<Vec<String>> {
-        outcome(analysis::check_suppressions(ctx))
+        outcome(analysis::check_suppressions(ctx, &self.cache))
     }
 
     fn describe_violations(
@@ -56,6 +70,6 @@ impl PackTrait for Pack {
         ctx: &PackContext,
         files: Option<&[String]>,
     ) -> Outcome<Vec<AstDiagnostic>> {
-        outcome(analysis::describe(ctx, files))
+        outcome(analysis::describe(ctx, files, &self.cache))
     }
 }

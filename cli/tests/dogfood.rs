@@ -122,7 +122,7 @@ fn cli_rust_sources_pass_rust_pack_hygiene_without_feature_boundaries() -> Resul
         paths: None,
         mode: ScanMode::Strict,
     };
-    let result = outcome_value(RustPack.scan(&ctx))?;
+    let result = outcome_value(RustPack::new().scan(&ctx))?;
     for (file, rules) in &result.counts {
         for (rule, count) in rules {
             if HYGIENE_RULE_IDS.contains(&rule.as_str()) {
@@ -130,7 +130,7 @@ fn cli_rust_sources_pass_rust_pack_hygiene_without_feature_boundaries() -> Resul
             }
         }
     }
-    let suppressed = outcome_value(RustPack.check_suppressions(&ctx))?;
+    let suppressed = outcome_value(RustPack::new().check_suppressions(&ctx))?;
     assert!(
         suppressed.is_empty(),
         "suppression violations: {suppressed:?}"

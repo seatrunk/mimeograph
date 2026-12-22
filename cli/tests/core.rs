@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fs;
-use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -122,6 +121,32 @@ impl Repo {
     }
 }
 
+#[cfg(unix)]
+fn make_symlink(target: &Path, link: &Path) -> Result<bool, Box<dyn Error>> {
+    std::os::unix::fs::symlink(target, link)?;
+    Ok(true)
+}
+
+#[cfg(windows)]
+fn make_symlink(target: &Path, link: &Path) -> Result<bool, Box<dyn Error>> {
+    let base = link.parent().unwrap_or(Path::new(""));
+    let resolved = if target.is_absolute() {
+        target.to_path_buf()
+    } else {
+        base.join(target)
+    };
+    let result = if resolved.is_dir() {
+        std::os::windows::fs::symlink_dir(target, link)
+    } else {
+        std::os::windows::fs::symlink_file(target, link)
+    };
+    match result {
+        Ok(()) => Ok(true),
+        Err(error) if error.raw_os_error() == Some(1314) => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
 fn run_binary(cwd: &Path, args: &[&str]) -> Result<Output, Box<dyn Error>> {
     Ok(Command::new(env!("CARGO_BIN_EXE_mimeograph"))
         .args(args)
@@ -157,6 +182,7 @@ struct FakePack {
     status: i32,
     failure_stage: Option<FailureStage>,
     failure_message: String,
+    describe_failure: Option<String>,
 }
 
 fn base_fake_pack(counts: Counts) -> FakePack {
@@ -171,6 +197,7 @@ fn base_fake_pack(counts: Counts) -> FakePack {
         status: 0,
         failure_stage: None,
         failure_message: String::new(),
+        describe_failure: None,
     }
 }
 
@@ -233,6 +260,9 @@ impl Pack for FakePack {
         _ctx: &PackContext,
         files: Option<&[String]>,
     ) -> Outcome<Vec<AstDiagnostic>> {
+        if let Some(message) = &self.describe_failure {
+            return Outcome::Failure(CoreError::new(message.clone()));
+        }
         let selected = match files {
             None => self.ast.clone(),
             Some(allowed) => self
@@ -301,7 +331,7 @@ fn cli_version_help_and_usage_errors() -> Result<(), Box<dyn Error>> {
         let output = run_binary(dir.path(), &[flag])?;
         let (status, stdout, stderr) = output_parts(&output)?;
         assert_eq!(status, 0);
-        assert_eq!(stdout, "mimeograph 0.1.0\n");
+        assert_eq!(stdout, "mimeograph 0.2.0\n");
         assert_eq!(stderr, "");
     }
     for flag in ["--help", "-h"] {
@@ -468,7 +498,9 @@ fn config_rejects_invalid_source_root_values() -> Result<(), Box<dyn Error>> {
     let dir = tempfile::tempdir()?;
     fs::create_dir_all(dir.path().join("src"))?;
     fs::write(dir.path().join("file.txt"), "x\n")?;
-    symlink("src", dir.path().join("link"))?;
+    if !make_symlink(Path::new("src"), &dir.path().join("link"))? {
+        return Ok(());
+    }
     let nul_root = format!("src{}x", char::from(0u8));
     let cases = [
         (json!(1), "must be a single relative POSIX directory"),
@@ -731,7 +763,12 @@ fn git_lists_paths_and_files_with_filters() -> Result<(), Box<dyn Error>> {
         ("lib/s.fake", "s\n"),
     ])?;
     fs::create_dir_all(repo.path().join("src/shared"))?;
-    symlink("../../lib", repo.path().join("src/shared/node_modules"))?;
+    if !make_symlink(
+        Path::new("../../lib"),
+        &repo.path().join("src/shared/node_modules"),
+    )? {
+        return Ok(());
+    }
     repo.git(&["add", "-f", "src/shared/node_modules"])?;
     repo.commit("base")?;
     let paths = value_or_error(git::list_paths(repo.path(), "src"))?
@@ -1208,6 +1245,99 @@ fn core_adoption_scan_limits_problem_files_to_fifty() -> Result<(), Box<dyn Erro
     assert!(stderr.contains("src/f49.fake:1: fake-alpha: boundary"));
     assert!(!stderr.contains("src/f50.fake:1: fake-alpha: boundary"));
     assert!(stderr.contains("50 error(s) found in code."));
+    Ok(())
+}
+
+#[test]
+fn config_accepts_integral_float_numbers_and_rejects_other_numbers() -> Result<(), Box<dyn Error>> {
+    let dir = tempfile::tempdir()?;
+    fs::create_dir_all(dir.path().join("src"))?;
+    let accepted = [
+        r#"{"version":1.0,"sourceRoot":"src","packs":["typescript"]}"#,
+        r#"{"version":1e0,"sourceRoot":"src","packs":["typescript"]}"#,
+    ];
+    for text in accepted {
+        fs::write(dir.path().join("mimeograph.json"), text)?;
+        let config = value_or_error(read_config(dir.path(), available_pack_ids()))?;
+        assert_eq!(config.source_root, "src");
+        assert_eq!(config.packs, vec!["typescript".to_owned()]);
+    }
+    let rejected = [
+        r#"{"version":1.5,"sourceRoot":"src","packs":["typescript"]}"#,
+        r#"{"version":-1.0,"sourceRoot":"src","packs":["typescript"]}"#,
+        r#"{"version":1e30,"sourceRoot":"src","packs":["typescript"]}"#,
+        r#"{"version":"1","sourceRoot":"src","packs":["typescript"]}"#,
+        r#"{"version":true,"sourceRoot":"src","packs":["typescript"]}"#,
+        r#"{"version":null,"sourceRoot":"src","packs":["typescript"]}"#,
+    ];
+    for text in rejected {
+        fs::write(dir.path().join("mimeograph.json"), text)?;
+        let message = failure_message(read_config(dir.path(), available_pack_ids()))?;
+        assert_eq!(
+            message,
+            "mimeograph.json: unsupported \"version\", expected 1"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn baseline_accepts_integral_float_numbers_and_rejects_other_numbers() -> Result<(), Box<dyn Error>>
+{
+    let accepted = concat!(
+        "{\n",
+        "  \"version\": 1.0,\n",
+        "  \"violations\": {\n",
+        "    \"src/a.ts\": {\n",
+        "      \"no-comments\": 2.0\n",
+        "    }\n",
+        "  }\n",
+        "}\n"
+    );
+    let parsed = value_or_error(parse_baseline(accepted))?;
+    assert_eq!(parsed, counts_from(&[("src/a.ts", &[("no-comments", 2)])]));
+    let rejected = [
+        r#"{"version":1.5,"violations":{}}"#,
+        r#"{"version":-1.0,"violations":{}}"#,
+        r#"{"version":1e30,"violations":{}}"#,
+        r#"{"version":"1","violations":{}}"#,
+        r#"{"version":1,"violations":{"a.ts":{"r":1.5}}}"#,
+        r#"{"version":1,"violations":{"a.ts":{"r":-1.0}}}"#,
+        r#"{"version":1,"violations":{"a.ts":{"r":1e30}}}"#,
+        r#"{"version":1,"violations":{"a.ts":{"r":"1.0"}}}"#,
+        r#"{"version":1,"violations":{"a.ts":{"r":0.0}}}"#,
+        r#"{"version":NaN,"violations":{}}"#,
+        r#"{"version":1,"violations":{"a.ts":{"r":Infinity}}}"#,
+    ];
+    for text in rejected {
+        let message = failure_message(parse_baseline(text))?;
+        assert!(
+            message.starts_with("adoption/baseline.json"),
+            "{message}: {text}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn core_adoption_scan_skips_describe_when_problem_files_are_empty() -> Result<(), Box<dyn Error>> {
+    let repo = Repo::new(&[
+        (
+            "adoption/baseline.json",
+            "{\n  \"version\": 1,\n  \"violations\": {}\n}\n",
+        ),
+        ("src/a.fake", "alpha\n"),
+    ])?;
+    let config = core_config("src");
+    let env = BTreeMap::new();
+    let mut pack = base_fake_pack(Counts::new());
+    pack.describe_failure = Some("describe must not be called for empty problem files".to_owned());
+    let packs: [Box<dyn Pack>; 1] = [Box::new(pack)];
+    let (status, stdout, stderr) = run_core_command("scan", repo.path(), &env, &config, &packs)?;
+    assert_eq!(status, 0);
+    assert_eq!(stderr, "");
+    assert!(stdout.ends_with("adoption: ok\n"));
+    assert!(stdout.contains("baseline 0 violation(s) in 0 file(s)"));
     Ok(())
 }
 

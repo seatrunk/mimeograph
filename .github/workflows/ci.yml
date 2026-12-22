@@ -218,11 +218,17 @@ jobs:
       - name: Check release binary
         run: |
           version="$(./cli/target/release/mimeograph --version)"
-          if [ "$version" != "mimeograph 0.1.0" ]; then
+          if [ "$version" != "mimeograph 0.2.0" ]; then
             echo "unexpected version output: $version" >&2
             exit 1
           fi
           ./cli/target/release/mimeograph --help >/dev/null
+      - name: Upload binary artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mimeograph-linux-x86_64
+          path: cli/target/release/mimeograph
+          if-no-files-found: error
       - name: Scan under 2 seconds
         run: |
           start="$(date +%s%N)"

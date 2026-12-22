@@ -2,7 +2,6 @@ use std::error::Error;
 use std::ffi::OsString;
 use std::fs;
 use std::io::ErrorKind;
-use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -265,6 +264,40 @@ const RUST_PARSE_FILES: [(&str, &str); 4] = [
     ("src/broken.rs", "fn broken() {\n"),
 ];
 
+#[cfg(unix)]
+fn create_symlink(target: &Path, link: &Path) -> Result<bool, Box<dyn Error>> {
+    std::os::unix::fs::symlink(target, link)?;
+    Ok(true)
+}
+
+#[cfg(windows)]
+fn create_symlink(target: &Path, link: &Path) -> Result<bool, Box<dyn Error>> {
+    let base = link.parent().unwrap_or(Path::new(""));
+    let resolved = if target.is_absolute() {
+        target.to_path_buf()
+    } else {
+        base.join(target)
+    };
+    let result = if resolved.is_dir() {
+        std::os::windows::fs::symlink_dir(target, link)
+    } else {
+        std::os::windows::fs::symlink_file(target, link)
+    };
+    match result {
+        Ok(()) => Ok(true),
+        Err(error) if error.raw_os_error() == Some(1314) => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn null_device() -> &'static str {
+    if cfg!(windows) {
+        "NUL"
+    } else {
+        "/dev/null"
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct CliOutcome {
     status: i32,
@@ -284,7 +317,7 @@ struct Repo {
 }
 
 impl Repo {
-    fn new(files: &[(&str, &str)], links: &[(&str, &str)]) -> Result<Self, Box<dyn Error>> {
+    fn new(files: &[(&str, &str)], links: &[(&str, &str)]) -> Result<Option<Self>, Box<dyn Error>> {
         let repository = repository_root()?;
         let dir = tempfile::tempdir()?;
         let repo = Self { dir };
@@ -293,19 +326,24 @@ impl Repo {
             repository.join("sgconfig.yml"),
             repo.path().join("sgconfig.yml"),
         )?;
-        symlink(repository.join("tools"), repo.path().join("tools"))?;
-        symlink(
-            repository.join("node_modules"),
-            repo.path().join("node_modules"),
-        )?;
+        if !create_symlink(&repository.join("tools"), &repo.path().join("tools"))?
+            || !create_symlink(
+                &repository.join("node_modules"),
+                &repo.path().join("node_modules"),
+            )?
+        {
+            return Ok(None);
+        }
         repo.write_files(&[(".gitignore", "node_modules\n")])?;
         repo.write_files(files)?;
         for &(path, target) in links {
-            repo.link(path, target)?;
+            if !repo.link(path, target)? {
+                return Ok(None);
+            }
         }
         repo.git(&["init", "-q", "-b", "main"])?;
         repo.commit("base")?;
-        Ok(repo)
+        Ok(Some(repo))
     }
 
     fn path(&self) -> &Path {
@@ -328,13 +366,12 @@ impl Repo {
         Ok(())
     }
 
-    fn link(&self, path: &str, target: &str) -> Result<(), Box<dyn Error>> {
+    fn link(&self, path: &str, target: &str) -> Result<bool, Box<dyn Error>> {
         let link_path = self.path().join(path);
         if let Some(parent) = link_path.parent() {
             fs::create_dir_all(parent)?;
         }
-        symlink(target, link_path)?;
-        Ok(())
+        create_symlink(Path::new(target), &link_path)
     }
 
     fn remove_file(&self, path: &str) -> Result<(), Box<dyn Error>> {
@@ -356,8 +393,8 @@ impl Repo {
             .env("GIT_CONFIG_COUNT", "1")
             .env("GIT_CONFIG_KEY_0", "commit.gpgsign")
             .env("GIT_CONFIG_VALUE_0", "false")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .env("GIT_CONFIG_GLOBAL", null_device())
+            .env("GIT_CONFIG_SYSTEM", null_device())
             .output()?;
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
@@ -423,11 +460,15 @@ struct Pair {
 }
 
 impl Pair {
-    fn new(files: &[(&str, &str)], links: &[(&str, &str)]) -> Result<Self, Box<dyn Error>> {
-        let node = Repo::new(files, links)?;
-        let rust = Repo::new(files, links)?;
-        let env = cli_env(&repository_root()?);
-        Ok(Self { node, rust, env })
+    fn new(files: &[(&str, &str)], links: &[(&str, &str)]) -> Result<Option<Self>, Box<dyn Error>> {
+        let Some(node) = Repo::new(files, links)? else {
+            return Ok(None);
+        };
+        let Some(rust) = Repo::new(files, links)? else {
+            return Ok(None);
+        };
+        let env = cli_env(&repository_root()?)?;
+        Ok(Some(Self { node, rust, env }))
     }
 
     fn write_file(&self, path: &str, content: &str) -> Result<(), Box<dyn Error>> {
@@ -556,7 +597,7 @@ fn copy_tree(source: &Path, target: &Path) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn cli_env(repository: &Path) -> Vec<(OsString, OsString)> {
+fn cli_env(repository: &Path) -> Result<Vec<(OsString, OsString)>, Box<dyn Error>> {
     let mut entries = Vec::new();
     for (key, value) in std::env::vars_os() {
         let text = key.to_string_lossy();
@@ -572,19 +613,19 @@ fn cli_env(repository: &Path) -> Vec<(OsString, OsString)> {
         entries.push((key, value));
     }
     let original = std::env::var_os("PATH").unwrap_or_default();
-    let bin = repository.join("node_modules/.bin");
-    let path = format!("{}:{}", bin.display(), original.to_string_lossy());
-    entries.push((OsString::from("PATH"), OsString::from(path)));
+    let mut paths = vec![repository.join("node_modules/.bin")];
+    paths.extend(std::env::split_paths(&original));
+    entries.push((OsString::from("PATH"), std::env::join_paths(paths)?));
     entries.push((OsString::from("NO_COLOR"), OsString::from("1")));
     entries.push((
         OsString::from("GIT_CONFIG_GLOBAL"),
-        OsString::from("/dev/null"),
+        OsString::from(null_device()),
     ));
     entries.push((
         OsString::from("GIT_CONFIG_SYSTEM"),
-        OsString::from("/dev/null"),
+        OsString::from(null_device()),
     ));
-    entries
+    Ok(entries)
 }
 
 fn outcome_from_output(output: std::process::Output) -> Result<CliOutcome, Box<dyn Error>> {
@@ -743,7 +784,9 @@ fn check_pack_lifecycle(
     files: &[(&str, &str)],
     expected_rules: &[&str],
 ) -> Result<(), Box<dyn Error>> {
-    let pair = Pair::new(files, &[])?;
+    let Some(pair) = Pair::new(files, &[])? else {
+        return Ok(());
+    };
     let (strict_node, _) = pair.run_parity(
         &format!("{label} strict scan"),
         &["scan"],
@@ -788,7 +831,9 @@ fn check_symlink_case(
     expected_baseline: &str,
 ) -> Result<(), Box<dyn Error>> {
     let links = [(link_path, link_target)];
-    let pair = Pair::new(files, &links)?;
+    let Some(pair) = Pair::new(files, &links)? else {
+        return Ok(());
+    };
     let (strict_node, strict_rust) = pair.run_parity(
         &format!("{label} strict scan"),
         &["scan"],
@@ -803,6 +848,23 @@ fn check_symlink_case(
             "{label}: symlink target suppression leaked"
         );
     }
+    assert_eq!(strict_rust.stdout, "", "{label}: stdout leaked diagnostics");
+    assert_eq!(
+        strict_rust.stderr.lines().count(),
+        1,
+        "{label}: stderr: {}",
+        strict_rust.stderr
+    );
+    assert!(
+        strict_rust.stderr.starts_with(&format!("{link_path}:")),
+        "{label}: stderr: {}",
+        strict_rust.stderr
+    );
+    assert!(
+        strict_rust.stderr.contains(&format!(" {rule_id}: ")),
+        "{label}: stderr: {}",
+        strict_rust.stderr
+    );
     let (init_node, _) =
         pair.run_parity(&format!("{label} init"), &["init"], ParityMode::Standard)?;
     assert_eq!(init_node.status, 0, "{label}: init status");
@@ -825,7 +887,9 @@ fn check_suppression_case(
     files: &[(&str, &str)],
     expected_paths: &[&str],
 ) -> Result<(), Box<dyn Error>> {
-    let pair = Pair::new(files, &[])?;
+    let Some(pair) = Pair::new(files, &[])? else {
+        return Ok(());
+    };
     for command in ["scan", "init"] {
         let (node, rust) = pair.run_parity(
             &format!("{label} {command}"),
@@ -918,7 +982,9 @@ fn rust_pack_parity() -> Result<(), Box<dyn Error>> {
 
 #[test]
 fn four_pack_custom_source_root_parity() -> Result<(), Box<dyn Error>> {
-    let pair = Pair::new(&ALL_PACK_FILES, &[])?;
+    let Some(pair) = Pair::new(&ALL_PACK_FILES, &[])? else {
+        return Ok(());
+    };
     let (strict_node, _) =
         pair.run_parity("all packs strict scan", &["scan"], ParityMode::Strict)?;
     assert_status(&strict_node, 1, "all packs strict scan");
@@ -1020,7 +1086,9 @@ fn suppression_markers_parity() -> Result<(), Box<dyn Error>> {
 
 #[test]
 fn growth_strict_new_stale_parity() -> Result<(), Box<dyn Error>> {
-    let pair = Pair::new(&LEGACY_TS_FILES, &[])?;
+    let Some(pair) = Pair::new(&LEGACY_TS_FILES, &[])? else {
+        return Ok(());
+    };
     let (init_node, _) = pair.run_parity("states init", &["init"], ParityMode::Standard)?;
     assert_status(&init_node, 0, "states init");
     let original_baseline = pair.baseline_text()?;
@@ -1091,7 +1159,9 @@ fn usage_and_config_and_baseline_errors_parity() -> Result<(), Box<dyn Error>> {
         ("mimeograph.json", TS_CONFIG),
         ("src/clean.ts", "export const clean = 1;\n"),
     ];
-    let pair = Pair::new(&clean, &[])?;
+    let Some(pair) = Pair::new(&clean, &[])? else {
+        return Ok(());
+    };
     let arg_sets: [&[&str]; 2] = [&[], &["nope"]];
     for args in arg_sets {
         let (node, rust) = pair.run_parity("usage", args, ParityMode::Usage)?;
@@ -1105,7 +1175,9 @@ fn usage_and_config_and_baseline_errors_parity() -> Result<(), Box<dyn Error>> {
         ),
         ("src/clean.ts", "export const clean = 1;\n"),
     ];
-    let pair = Pair::new(&invalid_config, &[])?;
+    let Some(pair) = Pair::new(&invalid_config, &[])? else {
+        return Ok(());
+    };
     for command in ["scan", "init", "update"] {
         let (node, _) = pair.run_parity(
             &format!("invalid config {command}"),
@@ -1124,7 +1196,9 @@ fn usage_and_config_and_baseline_errors_parity() -> Result<(), Box<dyn Error>> {
         ("src/clean.ts", "export const clean = 1;\n"),
         ("adoption/baseline.json", "{"),
     ];
-    let pair = Pair::new(&corrupt, &[])?;
+    let Some(pair) = Pair::new(&corrupt, &[])? else {
+        return Ok(());
+    };
     let (node, _) = pair.run_parity("invalid baseline", &["scan"], ParityMode::Standard)?;
     assert_eq!(node.status, 2);
     assert_contains(
@@ -1137,7 +1211,9 @@ fn usage_and_config_and_baseline_errors_parity() -> Result<(), Box<dyn Error>> {
 
 #[test]
 fn init_and_update_baseline_guards_parity() -> Result<(), Box<dyn Error>> {
-    let pair = Pair::new(&LEGACY_TS_FILES, &[])?;
+    let Some(pair) = Pair::new(&LEGACY_TS_FILES, &[])? else {
+        return Ok(());
+    };
     let (first, first_rust) = pair.run_parity("init first", &["init"], ParityMode::Standard)?;
     assert_status(&first, 0, "init first");
     assert_status(&first_rust, 0, "init first rust");
@@ -1151,7 +1227,9 @@ fn init_and_update_baseline_guards_parity() -> Result<(), Box<dyn Error>> {
     assert_contains(&second.stdout, existing, "init existing");
     assert_contains(&second_rust.stdout, existing, "init existing rust");
     assert_eq!(pair.baseline_text()?, baseline);
-    let missing = Pair::new(&LEGACY_TS_FILES, &[])?;
+    let Some(missing) = Pair::new(&LEGACY_TS_FILES, &[])? else {
+        return Ok(());
+    };
     let (node, rust) = missing.run_parity("update missing", &["update"], ParityMode::Standard)?;
     assert_status(&node, 1, "update missing");
     assert_status(&rust, 1, "update missing rust");
@@ -1171,7 +1249,9 @@ fn init_and_update_baseline_guards_parity() -> Result<(), Box<dyn Error>> {
 
 #[test]
 fn rust_parse_error_adoption_and_strict_parity() -> Result<(), Box<dyn Error>> {
-    let pair = Pair::new(&RUST_PARSE_FILES, &[])?;
+    let Some(pair) = Pair::new(&RUST_PARSE_FILES, &[])? else {
+        return Ok(());
+    };
     for command in ["init", "update"] {
         let (node, _) = pair.run_parity(
             &format!("parse {command}"),
@@ -1233,14 +1313,33 @@ fn check_rust_script_symlink_case(
     rule_id: &str,
     expected_baseline: &str,
 ) -> Result<(), Box<dyn Error>> {
-    let repo = Repo::new(files, &[(link_path, "../assets/target.txt")])?;
-    let env = cli_env(&repository_root()?);
+    let Some(repo) = Repo::new(files, &[(link_path, "../assets/target.txt")])? else {
+        return Ok(());
+    };
+    let env = cli_env(&repository_root()?)?;
     let strict = repo.run_rust(&["scan"], &env)?;
     assert_status(&strict, 1, label);
     assert!(
         !strict.stdout.contains("suppression is prohibited")
             && !strict.stderr.contains("suppression is prohibited"),
         "{label}: symlink target suppression leaked"
+    );
+    assert_eq!(strict.stdout, "", "{label}: stdout leaked diagnostics");
+    assert_eq!(
+        strict.stderr.lines().count(),
+        1,
+        "{label}: stderr: {}",
+        strict.stderr
+    );
+    assert!(
+        strict.stderr.starts_with(&format!("{link_path}:")),
+        "{label}: stderr: {}",
+        strict.stderr
+    );
+    assert!(
+        strict.stderr.contains(&format!(" {rule_id}: ")),
+        "{label}: stderr: {}",
+        strict.stderr
     );
     let init = repo.run_rust(&["init"], &env)?;
     assert_status(&init, 0, label);

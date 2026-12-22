@@ -11,6 +11,7 @@ invalid:
   - "x = f()  # type: ignore\n"
   - "x = 1\ny = 2\n# comment on line 3\n"
   - "# pyright: strict\n"
+  - "# ty: ignore\n"
   - "# fmt: off\n"
   - "# pragma: no cover\n"
   - "# ast-grep-ignore\n"

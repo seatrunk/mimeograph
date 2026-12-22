@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::sync::LazyLock;
 
 use regex::Regex;
 
@@ -118,13 +119,45 @@ struct FeatureMembership {
     root: bool,
 }
 
-fn regex_error(error: &regex::Error) -> CoreError {
-    CoreError::new(format!("invalid regex: {error}"))
+static MOD_TEXT_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r"(?s)^\s*(?:pub\s*(?:\([^)]*\)\s*)?)?mod\s+(?:r#)?[A-Za-z_][A-Za-z0-9_]*").ok()
+});
+static USE_TEXT_RE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"(?s)^\s*(?:pub\s*(?:\([^)]*\)\s*)?)?use\s+").ok());
+static ITEM_TEXT_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
+        r#"(?s)^\s*(?:pub\s*(?:\([^)]*\)\s*)?)?(?:(?:default|const|async|unsafe|extern)\b\s*(?:"[^"]*"\s*)?)*(?:fn|struct|enum|union|trait|type|const|static)\b"#,
+    )
+    .ok()
+});
+static MOD_NAME_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
+        r"(?s)^\s*(?:pub\s*(?:\([^)]*\)\s*)?)?mod\s+(?:r#)?([A-Za-z_][A-Za-z0-9_]*)",
+    )
+    .ok()
+});
+static MOD_VISIBILITY_RE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"(?s)^\s*pub\s*(?:\([^)]*\)\s*)?mod\b").ok());
+static MOD_INLINE_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
+        r"(?s)^\s*(?:pub\s*(?:\([^)]*\)\s*)?)?mod\s+(?:r#)?[A-Za-z_][A-Za-z0-9_]*\s*\{",
+    )
+    .ok()
+});
+static VISIBILITY_PAREN_RE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"(?s)^pub\s*\(\s*([^)]*?)\s*\)\s*").ok());
+static VISIBILITY_RE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"(?s)^pub\s+").ok());
+
+fn compiled_regex(expression: &LazyLock<Option<Regex>>) -> Result<&Regex, CoreError> {
+    match expression.as_ref() {
+        Some(regex) => Ok(regex),
+        None => Err(CoreError::new("invalid static regex")),
+    }
 }
 
-fn matches_pattern(pattern: &str, text: &str) -> Result<bool, CoreError> {
-    let expression = Regex::new(pattern).map_err(|error| regex_error(&error))?;
-    Ok(expression.is_match(text))
+fn matches_pattern(expression: &LazyLock<Option<Regex>>, text: &str) -> Result<bool, CoreError> {
+    Ok(compiled_regex(expression)?.is_match(text))
 }
 
 fn parse_path_segments(text: &str) -> Vec<String> {
@@ -568,21 +601,15 @@ fn is_shared_file(source_root: &str, file: &str) -> bool {
 }
 
 fn is_mod_text(text: &str) -> Result<bool, CoreError> {
-    matches_pattern(
-        r"(?s)^\s*(?:pub\s*(?:\([^)]*\)\s*)?)?mod\s+(?:r#)?[A-Za-z_][A-Za-z0-9_]*",
-        text,
-    )
+    matches_pattern(&MOD_TEXT_RE, text)
 }
 
 fn is_use_text(text: &str) -> Result<bool, CoreError> {
-    matches_pattern(r"(?s)^\s*(?:pub\s*(?:\([^)]*\)\s*)?)?use\s+", text)
+    matches_pattern(&USE_TEXT_RE, text)
 }
 
 fn is_item_text(text: &str) -> Result<bool, CoreError> {
-    matches_pattern(
-        r#"(?s)^\s*(?:pub\s*(?:\([^)]*\)\s*)?)?(?:(?:default|const|async|unsafe|extern)\b\s*(?:"[^"]*"\s*)?)*(?:fn|struct|enum|union|trait|type|const|static)\b"#,
-        text,
-    )
+    matches_pattern(&ITEM_TEXT_RE, text)
 }
 
 fn classify_entries(entries: &[SyntaxEntry]) -> Result<BTreeMap<String, FileSyntax>, CoreError> {
@@ -605,22 +632,18 @@ fn classify_entries(entries: &[SyntaxEntry]) -> Result<BTreeMap<String, FileSynt
 }
 
 fn parse_mod_name(text: &str) -> Result<Option<String>, CoreError> {
-    let pattern = r"(?s)^\s*(?:pub\s*(?:\([^)]*\)\s*)?)?mod\s+(?:r#)?([A-Za-z_][A-Za-z0-9_]*)";
-    let expression = Regex::new(pattern).map_err(|error| regex_error(&error))?;
+    let expression = compiled_regex(&MOD_NAME_RE)?;
     Ok(expression
         .captures(text)
         .and_then(|captures| captures.get(1).map(|value| value.as_str().to_owned())))
 }
 
 fn mod_has_visibility(text: &str) -> Result<bool, CoreError> {
-    matches_pattern(r"(?s)^\s*pub\s*(?:\([^)]*\)\s*)?mod\b", text)
+    matches_pattern(&MOD_VISIBILITY_RE, text)
 }
 
 fn mod_is_inline(text: &str) -> Result<bool, CoreError> {
-    matches_pattern(
-        r"(?s)^\s*(?:pub\s*(?:\([^)]*\)\s*)?)?mod\s+(?:r#)?[A-Za-z_][A-Za-z0-9_]*\s*\{",
-        text,
-    )
+    matches_pattern(&MOD_INLINE_RE, text)
 }
 
 fn is_attribute_gap(text: &str) -> bool {
@@ -664,8 +687,7 @@ fn has_cfg_test_before(mod_entry: &SyntaxEntry, attributes: &[SyntaxEntry], cont
 fn parse_item_declaration(text: &str) -> Result<Option<ItemDeclaration>, CoreError> {
     let mut rest = text.trim_start();
     let mut exported = false;
-    let visibility_paren =
-        Regex::new(r"(?s)^pub\s*\(\s*([^)]*?)\s*\)\s*").map_err(|error| regex_error(&error))?;
+    let visibility_paren = compiled_regex(&VISIBILITY_PAREN_RE)?;
     if let Some(captures) = visibility_paren.captures(rest) {
         let end = captures.get(0).map_or(0, |matched| matched.end());
         exported = captures
@@ -673,7 +695,7 @@ fn parse_item_declaration(text: &str) -> Result<Option<ItemDeclaration>, CoreErr
             .is_some_and(|value| value.as_str().trim() == "crate");
         rest = &rest[end..];
     } else {
-        let visibility = Regex::new(r"(?s)^pub\s+").map_err(|error| regex_error(&error))?;
+        let visibility = compiled_regex(&VISIBILITY_RE)?;
         if let Some(matched) = visibility.find(rest) {
             exported = true;
             rest = &rest[matched.end()..];

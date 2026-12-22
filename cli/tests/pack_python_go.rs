@@ -1,6 +1,5 @@
 use std::error::Error;
 use std::fs;
-use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -68,13 +67,38 @@ fn write_file(root: &Path, path: &str, content: &str) -> Result<(), Box<dyn Erro
     Ok(())
 }
 
-fn make_symlink(root: &Path, link: &str, target: &str) -> Result<(), Box<dyn Error>> {
+#[cfg(unix)]
+fn create_symlink(target: &Path, link: &Path) -> Result<bool, Box<dyn Error>> {
+    std::os::unix::fs::symlink(target, link)?;
+    Ok(true)
+}
+
+#[cfg(windows)]
+fn create_symlink(target: &Path, link: &Path) -> Result<bool, Box<dyn Error>> {
+    let base = link.parent().unwrap_or(Path::new(""));
+    let resolved = if target.is_absolute() {
+        target.to_path_buf()
+    } else {
+        base.join(target)
+    };
+    let result = if resolved.is_dir() {
+        std::os::windows::fs::symlink_dir(target, link)
+    } else {
+        std::os::windows::fs::symlink_file(target, link)
+    };
+    match result {
+        Ok(()) => Ok(true),
+        Err(error) if error.raw_os_error() == Some(1314) => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn make_symlink(root: &Path, link: &str, target: &str) -> Result<bool, Box<dyn Error>> {
     let link_path = root.join(link);
     if let Some(parent) = link_path.parent() {
         fs::create_dir_all(parent)?;
     }
-    symlink(target, link_path)?;
-    Ok(())
+    create_symlink(Path::new(target), &link_path)
 }
 
 fn count_for(result: &ScanResult, file: &str, rule: &str) -> u64 {
@@ -125,7 +149,9 @@ fn python_pack_reports_all_nine_rules() -> Result<(), Box<dyn Error>> {
         "from pkg.features import value\n",
     )?;
     write_file(root, "src/real.py", "value = 1\n")?;
-    make_symlink(root, "src/link.py", "real.py")?;
+    if !make_symlink(root, "src/link.py", "real.py")? {
+        return Ok(());
+    }
     let ctx = context(root, "src", None, None, ScanMode::Strict);
     let result = outcome_value(PackTrait::scan(&PythonPack, &ctx))?;
     let rules = [
@@ -158,12 +184,8 @@ fn python_pack_reports_all_nine_rules() -> Result<(), Box<dyn Error>> {
         vec!["src/link.py".to_owned()],
         "symlinks must be reported as unchecked"
     );
-    assert!(
-        result
-            .diagnostics
-            .iter()
-            .any(|line| line.starts_with("src/link.py: py-symlink-in-src:"))
-    );
+    let link_diagnostic = "src/link.py: py-symlink-in-src: symbolic links are not allowed inside src/. Move the real file into src/ and import it with a normal path.";
+    assert_eq!(result.diagnostics, vec![link_diagnostic.to_owned()]);
     Ok(())
 }
 
@@ -284,6 +306,46 @@ fn python_pack_detects_suppressions_only_in_comments() -> Result<(), Box<dyn Err
 }
 
 #[test]
+fn python_pack_detects_ty_suppressions_in_py_and_pyi() -> Result<(), Box<dyn Error>> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    write_file(root, "src/bare.py", "# ty: ignore\n")?;
+    write_file(
+        root,
+        "src/with_code.py",
+        "value = 1  # ty: ignore[invalid-assignment]\n",
+    )?;
+    write_file(root, "src/bare.pyi", "# ty: ignore\n")?;
+    write_file(
+        root,
+        "src/with_code.pyi",
+        "value: int = 1  # ty: ignore[invalid-assignment]\n",
+    )?;
+    write_file(root, "src/plain_string.py", "text = \"ty: ignore\"\n")?;
+    write_file(root, "src/plain_string.pyi", "text: str = \"ty: ignore\"\n")?;
+    write_file(root, "src/comment_string.py", "text = \"# ty: ignore\"\n")?;
+    let ctx = context(root, "src", None, None, ScanMode::Strict);
+    let found = outcome_value(PackTrait::check_suppressions(&PythonPack, &ctx))?;
+    assert_eq!(
+        found,
+        vec![
+            "src/bare.py".to_owned(),
+            "src/bare.pyi".to_owned(),
+            "src/with_code.py".to_owned(),
+            "src/with_code.pyi".to_owned(),
+        ]
+    );
+    let result = outcome_value(PackTrait::scan(&PythonPack, &ctx))?;
+    for file in ["src/bare.py", "src/bare.pyi", "src/with_code.py", "src/with_code.pyi"] {
+        assert!(count_for(&result, file, "py-no-comments") > 0, "{file}");
+    }
+    for file in ["src/plain_string.py", "src/plain_string.pyi", "src/comment_string.py"] {
+        assert_eq!(count_for(&result, file, "py-no-comments"), 0, "{file}");
+    }
+    Ok(())
+}
+
+#[test]
 fn python_pack_describes_violations_with_file_filters() -> Result<(), Box<dyn Error>> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
@@ -350,7 +412,9 @@ fn go_pack_reports_all_seven_rules() -> Result<(), Box<dyn Error>> {
         "package app\n\nimport \"./local\"\n",
     )?;
     write_file(root, "internal/real.go", "package app\n\nfunc gamma() {}\n")?;
-    make_symlink(root, "internal/link.go", "real.go")?;
+    if !make_symlink(root, "internal/link.go", "real.go")? {
+        return Ok(());
+    }
     let ctx = context(root, "internal", None, None, ScanMode::Strict);
     let result = outcome_value(PackTrait::scan(&GoPack, &ctx))?;
     let rules = [
@@ -370,12 +434,8 @@ fn go_pack_reports_all_seven_rules() -> Result<(), Box<dyn Error>> {
         );
     }
     assert_eq!(result.unchecked_files, vec!["internal/link.go".to_owned()]);
-    assert!(
-        result
-            .diagnostics
-            .iter()
-            .any(|line| line.starts_with("internal/link.go: go-symlink-in-src:"))
-    );
+    let link_diagnostic = "internal/link.go: go-symlink-in-src: symbolic links are not allowed inside internal/. Move the real file into internal/ and import it with a normal path.";
+    assert_eq!(result.diagnostics, vec![link_diagnostic.to_owned()]);
     Ok(())
 }
 
@@ -641,19 +701,26 @@ fn find_git() -> Result<PathBuf, Box<dyn Error>> {
     let path_env =
         std::env::var_os("PATH").ok_or_else(|| std::io::Error::other("PATH is not set"))?;
     for dir in std::env::split_paths(&path_env) {
-        let candidate = dir.join("git");
-        if candidate.is_file() {
-            return Ok(candidate);
+        for name in ["git", "git.exe"] {
+            let candidate = dir.join(name);
+            if candidate.is_file() {
+                return Ok(candidate);
+            }
         }
     }
     Err(Box::new(std::io::Error::other("git is not available")))
 }
 
-fn isolated_path() -> Result<TempDir, Box<dyn Error>> {
+fn isolated_path() -> Result<Option<TempDir>, Box<dyn Error>> {
     let bin_dir = tempfile::tempdir()?;
     let git = find_git()?;
-    symlink(git, bin_dir.path().join("git"))?;
-    Ok(bin_dir)
+    let name = git
+        .file_name()
+        .ok_or_else(|| std::io::Error::other("git path has no file name"))?;
+    if !create_symlink(&git, &bin_dir.path().join(name))? {
+        return Ok(None);
+    }
+    Ok(Some(bin_dir))
 }
 
 fn init_repository(repo: &Path) -> Result<(), Box<dyn Error>> {
@@ -685,7 +752,9 @@ fn python_pack_skips_listed_symlinks_in_scan_and_suppressions() -> Result<(), Bo
     let dir = tempfile::tempdir()?;
     let root = dir.path();
     write_file(root, "src/real.py", "# noqa\n")?;
-    make_symlink(root, "src/link.py", "real.py")?;
+    if !make_symlink(root, "src/link.py", "real.py")? {
+        return Ok(());
+    }
     let listed = vec!["src/real.py".to_owned(), "src/link.py".to_owned()];
     let ctx = context(root, "src", Some(listed), None, ScanMode::Strict);
     let result = outcome_value(PackTrait::scan(&PythonPack, &ctx))?;
@@ -693,12 +762,8 @@ fn python_pack_skips_listed_symlinks_in_scan_and_suppressions() -> Result<(), Bo
     assert_eq!(count_for(&result, "src/link.py", "py-symlink-in-src"), 1);
     assert!(count_for(&result, "src/real.py", "py-no-comments") > 0);
     assert_eq!(result.unchecked_files, vec!["src/link.py".to_owned()]);
-    assert!(
-        result
-            .diagnostics
-            .iter()
-            .any(|line| line.starts_with("src/link.py: py-symlink-in-src:"))
-    );
+    let link_diagnostic = "src/link.py: py-symlink-in-src: symbolic links are not allowed inside src/. Move the real file into src/ and import it with a normal path.";
+    assert_eq!(result.diagnostics, vec![link_diagnostic.to_owned()]);
     assert!(
         result
             .diagnostics
@@ -712,7 +777,9 @@ fn python_pack_skips_listed_symlinks_in_scan_and_suppressions() -> Result<(), Bo
 
 #[test]
 fn python_binary_scan_is_self_contained() -> Result<(), Box<dyn Error>> {
-    let bin_dir = isolated_path()?;
+    let Some(bin_dir) = isolated_path()? else {
+        return Ok(());
+    };
     let repo = tempfile::tempdir()?;
     init_repository(repo.path())?;
     write_file(
@@ -748,7 +815,9 @@ fn go_pack_skips_listed_symlinks_in_scan_and_suppressions() -> Result<(), Box<dy
         "internal/real.go",
         "package app\n\n// nolint\nfunc alpha() {}\n",
     )?;
-    make_symlink(root, "internal/link.go", "real.go")?;
+    if !make_symlink(root, "internal/link.go", "real.go")? {
+        return Ok(());
+    }
     let listed = vec!["internal/real.go".to_owned(), "internal/link.go".to_owned()];
     let ctx = context(root, "internal", Some(listed), None, ScanMode::Strict);
     let result = outcome_value(PackTrait::scan(&GoPack, &ctx))?;
@@ -759,12 +828,8 @@ fn go_pack_skips_listed_symlinks_in_scan_and_suppressions() -> Result<(), Box<dy
     );
     assert!(count_for(&result, "internal/real.go", "go-no-comments") > 0);
     assert_eq!(result.unchecked_files, vec!["internal/link.go".to_owned()]);
-    assert!(
-        result
-            .diagnostics
-            .iter()
-            .any(|line| line.starts_with("internal/link.go: go-symlink-in-src:"))
-    );
+    let link_diagnostic = "internal/link.go: go-symlink-in-src: symbolic links are not allowed inside internal/. Move the real file into internal/ and import it with a normal path.";
+    assert_eq!(result.diagnostics, vec![link_diagnostic.to_owned()]);
     assert!(
         result
             .diagnostics
@@ -778,7 +843,9 @@ fn go_pack_skips_listed_symlinks_in_scan_and_suppressions() -> Result<(), Box<dy
 
 #[test]
 fn go_binary_scan_is_self_contained() -> Result<(), Box<dyn Error>> {
-    let bin_dir = isolated_path()?;
+    let Some(bin_dir) = isolated_path()? else {
+        return Ok(());
+    };
     let repo = tempfile::tempdir()?;
     init_repository(repo.path())?;
     write_file(
