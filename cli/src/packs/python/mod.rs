@@ -326,7 +326,7 @@ fn has_suppression(source: &str) -> Result<bool, CoreError> {
         let text = node.text();
         if SUPPRESSION_MARKERS
             .iter()
-            .any(|marker| has_suppression_marker(text, *marker))
+            .any(|marker| has_suppression_marker(&text, *marker))
         {
             return Ok(true);
         }
