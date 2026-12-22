@@ -92,7 +92,7 @@ jobs:
           mkdir -p "$stage"
           cp "cli/target/release/${{ matrix.bin }}" "$stage/"
           cp LICENSE "$stage/"
-          tar -C "$stage" -czf "$RUNNER_TEMP/mimeograph-$VERSION-${{ matrix.target }}.tar.gz" "${{ matrix.bin }}" LICENSE
+          tar -czf "$RUNNER_TEMP/mimeograph-$VERSION-${{ matrix.target }}.tar.gz" -C "$stage" "${{ matrix.bin }}" LICENSE
       - name: Package archive (zip)
         if: matrix.ext == 'zip'
         shell: pwsh
