@@ -28,7 +28,7 @@ For adoption repositories, run `mimeograph scan`; when a cleaned file makes a ba
 
 Every pull request must pass these required checks: `cli-rust`, `check`, `python-template`, `go-template`, `rust-template`, `typescript-template` and `prova de vermelho`.
 
-The `prova de vermelho` workflow verifies that newly added or modified tests fail against the base branch. A test must prove what its title says and fail without the change. If a change cannot include a red test, exempt it by adding the `sem-vermelho` label and this line to the PR body:
+The `prova de vermelho` workflow only runs when a pull request changes production paths (`tools/`, `rules/` or `src/`). It then checks newly added or modified tests under `tests/**/*.test.ts` whose lines changed, verifying that they fail against the base branch; Rust tests and rule tests are not measured. A measured test must prove what its title says and fail without the change. If a change cannot include a red test, exempt it by adding the `sem-vermelho` label and this line to the PR body:
 
 ```text
 Sem vermelho: <reason>

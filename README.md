@@ -214,7 +214,7 @@ Releases after `0.2.0` also publish GitHub build provenance attestations for eac
 gh attestation verify mimeograph-<version>-x86_64-unknown-linux-gnu.tar.gz --repo seatrunk/mimeograph
 ```
 
-Replace the archive name with any of the five published files you downloaded. Releases up to and including `0.2.0` do not have attestations, so `gh attestation verify` applies only to releases after `0.2.0`.
+Replace the archive name with any of the six published files you downloaded. Releases up to and including `0.2.0` do not have attestations, so `gh attestation verify` applies only to releases after `0.2.0`.
 
 ---
 

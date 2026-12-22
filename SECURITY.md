@@ -16,9 +16,9 @@ Do not open a public issue for suspected vulnerabilities. Include a description 
 
 Mimeograph is a local CLI with no network access. Security-relevant areas include:
 
-- **Untrusted code and configuration:** safe reading of untrusted source code, `mimeograph.json` and `adoption/baseline.json`, including path validation, symlink handling, resource limits, and rejection of malformed input without panics or path traversal.
+- **Untrusted code and configuration:** safe reading of untrusted source code, `mimeograph.json` and `adoption/baseline.json`, including path validation, symlink handling, and rejection of malformed input without panics or path traversal.
 - **Baseline integrity:** the one-way ratchet in `adoption/baseline.json`, including that counts cannot grow or be migrated silently, and that malformed or tampered baseline files fail closed.
-- **Release integrity:** deterministic release archives, `SHA256SUMS.txt`, build provenance attestations, pinned GitHub Actions, and version validation between the release tag, `package.json` and `cli/Cargo.toml`.
+- **Release integrity:** deterministic source archive, `SHA256SUMS.txt`, build provenance attestations, pinned GitHub Actions, and version validation between the release tag, `package.json` and `cli/Cargo.toml`.
 
 Behavior explicitly listed in [docs/limits.md](./docs/limits.md) is a known limit, not a vulnerability.
 
