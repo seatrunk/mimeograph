@@ -345,6 +345,49 @@ describe("release packaging", { timeout: 60_000 }, () => {
     });
   });
 
+  test("pack script requires a single version in the [package] table", () => {
+    withTempDir((dir) => {
+      const cases: readonly (readonly [string, string])[] = [
+        [
+          "missing",
+          '[package]\nname = "mimeograph"\n\n[dependencies]\nversion = "0.2.0"\n',
+        ],
+        [
+          "duplicate",
+          '[package]\nname = "mimeograph"\nversion = "0.2.0"\nversion = "0.2.0"\n',
+        ],
+      ];
+      for (const [name, cargo] of cases) {
+        const caseDir = join(dir, name);
+        const toolDir = join(caseDir, "tools/release");
+        mkdirSync(toolDir, { recursive: true });
+        writeFileSync(
+          join(toolDir, "pack.mts"),
+          readFileSync(join(root, "tools/release/pack.mts"), "utf8"),
+        );
+        writeFileSync(join(caseDir, "package.json"), '{"version":"0.2.0"}\n');
+        mkdirSync(join(caseDir, "cli"), { recursive: true });
+        writeFileSync(join(caseDir, "cli/Cargo.toml"), cargo);
+        const outDir = join(caseDir, "out");
+        const result = run(
+          "node",
+          [
+            "--disable-warning=ExperimentalWarning",
+            join(toolDir, "pack.mts"),
+            "--version",
+            "0.2.0",
+            "--out",
+            outDir,
+          ],
+          { cwd: caseDir, env: pnpmEnv },
+        );
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain("single string version in [package]");
+        expect(existsSync(outDir)).toBe(false);
+      }
+    });
+  });
+
   test("pack script rejects blank output, version and binaries-dir arguments without writing files", () => {
     withTempDir((dir) => {
       const blankOutCases: readonly (readonly string[])[] = [
@@ -654,7 +697,11 @@ describe("release packaging", { timeout: 60_000 }, () => {
     expect(verify).not.toContain("contents: write");
     expect(verify).toContain("needs: build-binaries");
     expect(publish).toMatch(/if:.*startsWith\(github\.ref,.*refs\/tags\/v/);
+    expect(publish).toContain("github.event_name == 'push'");
     expect(publish).toContain("needs: [build-binaries, verify]");
+    for (const job of [build, verify, publish]) {
+      expect(job).toContain('if [ "$GITHUB_REF_NAME" != "v$VERSION" ]');
+    }
     expect((workflow.match(/contents: write/g) ?? []).length).toBe(1);
     expect(publish).toMatch(/permissions:\n      contents: write/);
     const targets: readonly (readonly [string, string, string, string])[] = [
@@ -673,7 +720,9 @@ describe("release packaging", { timeout: 60_000 }, () => {
     expect(build).toContain("rustc --version");
     expect(build).toContain("1.99.1");
     expect(build).toContain("cargo build --release --locked");
-    expect(build).toContain("--version");
+    expect(build).toContain("./cli/target/release/${{ matrix.bin }} --version");
+    expect(build).toContain("mimeograph $VERSION");
+    expect(build).toContain("unexpected version output");
     expect(build).toContain("tar -czf");
     expect(build).toContain("Compress-Archive");
     expect(build).toContain("shell: bash");
@@ -709,7 +758,14 @@ describe("release packaging", { timeout: 60_000 }, () => {
     expect(verify).toContain("--binaries-dir");
     expect(verify).toContain("sha256sum -c SHA256SUMS.txt");
     expect(verify).toContain("release-notes.md");
+    expect(verify).toContain("CHANGELOG.md");
     expect(verify).toContain("tools/release/notes.mts");
+    const checkAt = verify.indexOf("pnpm check");
+    const packAt = verify.indexOf("pnpm release:pack");
+    const checksumAt = verify.indexOf("sha256sum -c SHA256SUMS.txt");
+    expect(checkAt).toBeGreaterThan(-1);
+    expect(packAt).toBeGreaterThan(checkAt);
+    expect(checksumAt).toBeGreaterThan(packAt);
     expect(verify).toContain("name: release-bundle");
     expect(verify).toContain("if-no-files-found: error");
     expect(publish).toContain("release-bundle");
