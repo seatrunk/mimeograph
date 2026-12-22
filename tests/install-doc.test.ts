@@ -1291,7 +1291,7 @@ describe("INSTALL.md path B Rust", { timeout: 60_000 }, () => {
 });
 
 describe("INSTALL.md path E", { timeout: 60_000 }, () => {
-  test("documents prerequisites, assembly markers and local package naming", () => {
+  test("documents native prerequisites, assembly markers and toolchain gate", () => {
     const step1 = section("Step 1.", "##");
     expect(step1).toContain("**E. New Rust project**");
     const eLines = step1
@@ -1309,43 +1309,78 @@ describe("INSTALL.md path E", { timeout: 60_000 }, () => {
     expect(step2).toContain("rustfmt");
     expect(step2).toContain("clippy");
     const body = section("Path E.", "##");
-    expect(body).toContain("Node 24");
-    expect(body).toContain("pnpm");
+    expect(body).toContain("mimeograph --version");
+    expect(body).toContain("mimeograph.json");
+    expect(body).toContain("python3");
     expect(body).toContain("rustup");
+    expect(body).toContain("1.99.1");
     expect(body).toContain("templates/rust/");
-    expect(body).toContain("tools/adoption/");
-    expect(body).toContain("rules/rust/");
-    expect(body).toContain("rules/rust/sgconfig.yml");
     expect(body).toContain("Cargo.toml");
+    expect(body).toContain("does not need Node");
+    expect(body).toContain("does not copy `tools/adoption/`");
+    expect(body).toContain("`rules/rust/`");
+    expect(body).toContain("`sgconfig.yml`");
     expect(body).toContain("overwrite");
     expect(body).toContain("May I touch CI?");
     expect(body).toContain("May I push?");
     expect(body).toContain("ask the human");
+    expect(body).not.toContain("Node 24");
+    expect(body).not.toContain("pnpm check");
+    expect(body).not.toContain("pnpm install");
+    const e1At = body.indexOf("### Step E1.");
+    const e2At = body.indexOf("### Step E2.");
+    const e3At = body.indexOf("### Step E3.");
+    const e4At = body.indexOf("### Step E4.");
+    expect(e1At).toBeGreaterThanOrEqual(0);
+    expect(e1At).toBeLessThan(e2At);
+    expect(e2At).toBeLessThan(e3At);
+    expect(e3At).toBeLessThan(e4At);
+    const e1 = section("Step E1.");
+    const e1Blocks = shBlocks(e1);
+    const tools = e1Blocks[0] ?? "";
+    expect(tools).toContain("git --version");
+    expect(tools).toContain("mimeograph --version");
+    expect(tools).toContain("rustup --version");
+    expect(tools).toContain("rustc --version");
+    expect(tools).toContain("cargo fmt --version");
+    expect(tools).toContain("cargo clippy --version");
+    expect(tools).not.toContain("node");
+    expect(tools).not.toContain("pnpm");
+    expect(tools).not.toContain("package.json");
+    expect(e1).toContain("$TARGET/Cargo.toml");
+    expect(e1).toContain("$TARGET/mimeograph.json");
     const e2 = section("Step E2.");
     const copy = blockAfter(e2, "This copies only");
     expect(copy).toContain(
-      'git -C "$TARGET" archive FETCH_HEAD templates/rust tools/adoption rules/rust | tar -x -C "$STAGE"',
+      'git -C "$TARGET" archive FETCH_HEAD templates/rust | tar -x -C "$STAGE"',
     );
     expect(copy).toContain('cp -R "$STAGE/templates/rust/." "$TARGET/"');
-    expect(copy).toContain(
-      'cp -R "$STAGE/tools/adoption" "$TARGET/tools/adoption"',
-    );
-    expect(copy).toContain('cp -R "$STAGE/rules/rust" "$TARGET/rules/rust"');
     expect(copy).toContain('git init -b main "$TARGET"');
-    expect(copy).toContain("pkg.name = process.argv[2]");
     expect(copy).toContain("already has commits");
-    expect(copy).toContain("rules/rust/sgconfig.yml");
+    expect(copy).toContain("mimeograph.json");
     expect(copy).toContain("Cargo.toml");
     expect(copy).toContain("not empty");
+    expect(copy).not.toContain("node");
+    expect(copy).not.toContain("pnpm");
+    expect(copy).not.toContain("package.json");
+    expect(copy).not.toContain("tools/adoption");
+    expect(copy).not.toContain("rules/rust");
+    expect(copy).not.toContain("sgconfig.yml");
     expect(e2).toContain('name = "app"');
     expect(e2).toContain("Cargo.lock");
     expect(e2).toContain("src/main.rs");
     expect(e2).toContain("tests/app.rs");
     expect(e2).toContain("cargo generate-lockfile");
     const check = blockAfter(e2, "Check:");
-    expect(check).toContain("rules/rust/sgconfig.yml");
-    expect(check).toContain("tools/adoption/packs/rust/index.mts");
+    expect(check).toContain('test -f "$TARGET/Cargo.toml"');
+    expect(check).toContain('test -f "$TARGET/mimeograph.json"');
+    expect(check).toContain('test ! -e "$TARGET/package.json"');
+    expect(check).toContain('test ! -e "$TARGET/pnpm-workspace.yaml"');
     expect(check).toContain('test ! -e "$TARGET/sgconfig.yml"');
+    expect(check).toContain('test ! -e "$TARGET/templates"');
+    expect(check).toContain('test ! -e "$TARGET/rules"');
+    expect(check).toContain('test ! -e "$TARGET/tools"');
+    expect(check).toContain('git -C "$TARGET" diff --cached --name-only');
     const e3 = section("Step E3.");
     const blocks = shBlocks(e3);
     expect(blocks).toHaveLength(3);
@@ -1353,29 +1388,34 @@ describe("INSTALL.md path E", { timeout: 60_000 }, () => {
     expect(blocks[0]).toContain("1.99.1");
     const metadata = "cargo metadata --offline --locked --format-version 1";
     expect(blocks[1]).toContain(metadata);
-    expect(blocks[1]).toContain('pkg.name !== "app"');
-    expect(blocks[1]).toContain('pkg.edition !== "2024"');
-    expect(blocks[1]).toContain('pkg.rust_version !== "1.99.1"');
-    expect(blocks[1]).toContain("pkg.dependencies.length !== 0");
-    expect(blocks[2]).toContain("pnpm install");
-    expect(blocks[2]).toContain("pnpm check");
+    expect(blocks[1]).toContain("python3 -c");
+    expect(blocks[1]).toContain('pkg["name"] != "app"');
+    expect(blocks[1]).toContain('pkg["edition"] != "2024"');
+    expect(blocks[1]).toContain('pkg["rust_version"] != "1.99.1"');
+    expect(blocks[1]).toContain('len(pkg["dependencies"]) != 0');
+    expect(blocks[1]).not.toContain("node");
+    const gate =
+      "cargo fmt --all -- --check && cargo clippy --all-targets --all-features --locked -- -D warnings && mimeograph scan && cargo test --all-targets --locked";
+    expect(blocks[2]).toContain(gate);
+    expect(blocks[2]).not.toContain("pnpm");
     const order = blocks.join("\n");
     const versionAt = order.indexOf("rustc --version");
     const metadataAt = order.indexOf(metadata);
-    const installAt = order.indexOf("pnpm install");
-    const checkAt = order.indexOf("pnpm check");
+    const gateAt = order.indexOf(gate);
     expect(versionAt).toBeGreaterThanOrEqual(0);
     expect(metadataAt).toBeGreaterThanOrEqual(0);
+    expect(gateAt).toBeGreaterThanOrEqual(0);
     expect(versionAt).toBeLessThan(metadataAt);
-    expect(metadataAt).toBeLessThan(installAt);
-    expect(installAt).toBeLessThan(checkAt);
+    expect(metadataAt).toBeLessThan(gateAt);
     const e4 = section("Step E4.");
     expect(e4).toContain("Mimeograph Rust project installed in <TARGET>.");
     expect(e4).toContain("src/features/example_a");
     expect(e4).toContain("tests/app.rs");
+    expect(e4).toContain("native gate: green (exit 0)");
+    expect(e4).not.toContain("pnpm");
   });
 
-  test("E2 assembles the Rust project locally, renames only package.json and passes Node/AST probes", () => {
+  test("E2 assembles the native Rust project locally and passes mimeograph scan", () => {
     const parent = mkdtempSync(join(tmpdir(), "install-doc-path-e-"));
     const target = join(parent, "demo-app");
     const local = localGitEnv();
@@ -1387,13 +1427,6 @@ describe("INSTALL.md path E", { timeout: 60_000 }, () => {
       );
       expect(result.status).toBe(0);
       expect(result.out).toContain("copy-ok");
-      const pkg = JSON.parse(
-        readFileSync(join(target, "package.json"), "utf8"),
-      ) as PackageManifest;
-      expect(pkg.name).toBe("demo-app");
-      expect(pkg.scripts?.["ast:test"]).toBe(
-        "ast-grep test -c rules/rust/sgconfig.yml",
-      );
       expect(readFileSync(join(target, "Cargo.toml"), "utf8")).toContain(
         'name = "app"',
       );
@@ -1406,45 +1439,44 @@ describe("INSTALL.md path E", { timeout: 60_000 }, () => {
       expect(readFileSync(join(target, "tests/app.rs"), "utf8")).toContain(
         "app::run()",
       );
-      expect(existsSync(join(target, "rules/rust/sgconfig.yml"))).toBe(true);
-      expect(
-        existsSync(join(target, "tools/adoption/packs/rust/index.mts")),
-      ).toBe(true);
-      expect(existsSync(join(target, "sgconfig.yml"))).toBe(false);
-      expect(existsSync(join(target, "templates"))).toBe(false);
-      expect(existsSync(join(target, "rules/core"))).toBe(false);
+      const manifest = JSON.parse(
+        readFileSync(join(target, "mimeograph.json"), "utf8"),
+      ) as { packs?: string[] };
+      expect(manifest.packs).toEqual(["rust"]);
+      for (const path of [
+        "package.json",
+        "pnpm-workspace.yaml",
+        "sgconfig.yml",
+        "rules",
+        "tools",
+        "templates",
+      ]) {
+        expect(existsSync(join(target, path))).toBe(false);
+      }
       const check = runBlock(
         blockAfter(section("Step E2."), "Check:"),
         target,
         local.env,
       );
       expect(check.status).toBe(0);
-      expect(check.out).toBe("ok\ndemo-app\n");
-      linkNodeModules(target);
-      const env = { ...process.env, ...scriptEnv() };
-      const nodeProbe = spawnSync(
-        "node",
-        [
-          "-p",
-          "JSON.parse(require('node:fs').readFileSync('mimeograph.json', 'utf8')).packs.join(',')",
-        ],
-        { cwd: target, encoding: "utf8", env },
+      expect(check.out).toBe("ok\n");
+      const scan = spawnSync(
+        process.env.MIMEOGRAPH_BIN ?? "mimeograph",
+        ["scan"],
+        {
+          cwd: target,
+          encoding: "utf8",
+          env: { ...process.env, NO_COLOR: "1" },
+        },
       );
-      expect(nodeProbe.status).toBe(0);
-      expect(nodeProbe.stdout.trim()).toBe("rust");
-      const astTest = spawnSync(
-        join(root, "node_modules/.bin/ast-grep"),
-        ["test", "-c", "rules/rust/sgconfig.yml"],
-        { cwd: target, encoding: "utf8", env },
-      );
-      expect(astTest.status).toBe(0);
+      expect(scan.status).toBe(0);
     } finally {
       local.cleanup();
       rmSync(parent, { recursive: true, force: true });
     }
   });
 
-  test("E2 refuses existing markers and a target with commits", () => {
+  test("E2 refuses existing markers and a target with commits without modifying files", () => {
     const parent = mkdtempSync(join(tmpdir(), "install-doc-path-e-refuse-"));
     const copyBlock = blockAfter(section("Step E2."), "This copies only");
     try {
@@ -1458,23 +1490,28 @@ describe("INSTALL.md path E", { timeout: 60_000 }, () => {
       expect(readFileSync(join(withCargo, "Cargo.toml"), "utf8")).toBe(
         "[package]\n",
       );
-      expect(existsSync(join(withCargo, "package.json"))).toBe(false);
-      const withRules = join(parent, "rules");
-      mkdirSync(join(withRules, "rules/rust"), { recursive: true });
+      expect(existsSync(join(withCargo, "mimeograph.json"))).toBe(false);
+      const withMarkers = join(parent, "markers");
+      mkdirSync(withMarkers, { recursive: true });
       writeFileSync(
-        join(withRules, "rules/rust/sgconfig.yml"),
-        "ruleDirs: []\n",
+        join(withMarkers, "mimeograph.json"),
+        '{"version":1,"packs":["rust"]}\n',
       );
-      const rulesResult = runBlock(copyBlock, withRules);
-      expect(rulesResult.status).not.toBe(0);
-      expect(rulesResult.err).toContain("rules/rust/sgconfig.yml");
-      expect(existsSync(join(withRules, "package.json"))).toBe(false);
+      const markersResult = runBlock(copyBlock, withMarkers);
+      expect(markersResult.status).not.toBe(0);
+      expect(markersResult.err).toContain("mimeograph.json");
+      expect(markersResult.err).toContain("refused");
+      expect(readFileSync(join(withMarkers, "mimeograph.json"), "utf8")).toBe(
+        '{"version":1,"packs":["rust"]}\n',
+      );
+      expect(existsSync(join(withMarkers, "Cargo.toml"))).toBe(false);
       const committed = repoWith({ "README.md": "base\n" });
       try {
         const commitResult = runBlock(copyBlock, committed);
         expect(commitResult.status).not.toBe(0);
         expect(commitResult.err).toContain("already has commits");
-        expect(existsSync(join(committed, "package.json"))).toBe(false);
+        expect(existsSync(join(committed, "Cargo.toml"))).toBe(false);
+        expect(existsSync(join(committed, "mimeograph.json"))).toBe(false);
         expect(readFileSync(join(committed, "README.md"), "utf8")).toBe(
           "base\n",
         );

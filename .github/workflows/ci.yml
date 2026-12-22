@@ -45,7 +45,6 @@ jobs:
         env:
           GIT_CONFIG_GLOBAL: /dev/null
           GIT_CONFIG_SYSTEM: /dev/null
-          MIMEOGRAPH_BIN: ${{ runner.temp }}/mimeograph-bin/mimeograph
           NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
   python-template:
     needs: cli-rust
