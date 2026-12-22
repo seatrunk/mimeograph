@@ -1,6 +1,5 @@
 import { spawnSync } from "node:child_process";
 import {
-  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -12,18 +11,9 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, describe, expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-
-interface PackageManifest {
-  name?: string;
-  private?: boolean;
-  packageManager?: string;
-  scripts?: Record<string, string>;
-  devDependencies?: Record<string, string>;
-  dependencies?: Record<string, string>;
-}
 
 function section(title: string, hashes = "###"): string {
   const text = readFileSync(join(root, "INSTALL.md"), "utf8");
@@ -52,6 +42,10 @@ function blockAfter(body: string, marker: string): string {
     throw new Error(`no sh block after ${marker}`);
   }
   return block;
+}
+
+function mimeographBin(): string {
+  return process.env.MIMEOGRAPH_BIN ?? "mimeograph";
 }
 
 function plainDir(files: Record<string, string>): string {
@@ -93,6 +87,48 @@ function repoWith(files: Record<string, string>, commit = true): string {
   return dir;
 }
 
+function scriptEnv(extra: Record<string, string> = {}): Record<string, string> {
+  const configured = process.env.MIMEOGRAPH_BIN;
+  const binaryDir =
+    configured !== undefined && configured !== ""
+      ? dirname(configured)
+      : undefined;
+  const nodeBin = join(root, "node_modules", ".bin");
+  const basePath = `${nodeBin}:${process.env.PATH ?? ""}`;
+  return {
+    PATH: binaryDir === undefined ? basePath : `${binaryDir}:${basePath}`,
+    NO_COLOR: "1",
+    ADOPTION_BASE: "",
+    GITHUB_BASE_REF: "",
+    ...extra,
+  };
+}
+
+function toolPath(name: string): string {
+  if (name === "node") {
+    return process.execPath;
+  }
+  const result = spawnSync("sh", ["-c", `command -v ${name}`], {
+    encoding: "utf8",
+  });
+  const found = result.stdout.trim();
+  if (result.status !== 0 || found === "") {
+    throw new Error(`tool not found: ${name}`);
+  }
+  return found;
+}
+
+function pathWith(tools: string[]): { bin: string; cleanup: () => void } {
+  const bin = mkdtempSync(join(tmpdir(), "install-doc-path-"));
+  for (const name of new Set(["sh", "cat", ...tools])) {
+    symlinkSync(toolPath(name), join(bin, name));
+  }
+  return {
+    bin,
+    cleanup: () => rmSync(bin, { recursive: true, force: true }),
+  };
+}
+
 function runBlock(
   block: string,
   target: string,
@@ -105,6 +141,7 @@ function runBlock(
       ...process.env,
       TARGET: target,
       NAME: "demo-app",
+      ...scriptEnv(),
       ...extraEnv,
     },
   });
@@ -112,18 +149,6 @@ function runBlock(
     status: result.status ?? -1,
     out: result.stdout,
     err: result.stderr,
-  };
-}
-
-function scriptEnv(extra: Record<string, string> = {}): Record<string, string> {
-  return {
-    PATH: `${join(root, "node_modules", ".bin")}:${process.env.PATH ?? ""}`,
-    NO_COLOR: "1",
-    ADOPTION_BASE: "",
-    GITHUB_BASE_REF: "",
-    npm_config_manage_package_manager_versions: "false",
-    npm_config_update_notifier: "false",
-    ...extra,
   };
 }
 
@@ -153,95 +178,225 @@ function firstJson(body: string): Record<string, unknown> {
   return parsed as Record<string, unknown>;
 }
 
-function b3bPackage(): PackageManifest {
-  return firstJson(section("Step B3b.")) as unknown as PackageManifest;
-}
-
-function writeJson(path: string, value: unknown): void {
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, JSON.stringify(value, null, 2) + "\n");
-}
-
-function copyRustCage(dir: string): void {
-  cpSync(join(root, "sgconfig.yml"), join(dir, "sgconfig.yml"));
-  cpSync(join(root, "rules"), join(dir, "rules"), { recursive: true });
-  cpSync(join(root, "tools/adoption"), join(dir, "tools/adoption"), {
-    recursive: true,
-  });
-}
-
-function linkNodeModules(dir: string): void {
-  symlinkSync(join(root, "node_modules"), join(dir, "node_modules"));
-}
-
-function runPnpmScript(
-  dir: string,
-  script: string,
-): { status: number; out: string; err: string } {
-  const result = spawnSync("pnpm", ["--silent", script], {
+function runScan(dir: string): { status: number; text: string } {
+  const result = spawnSync(mimeographBin(), ["scan"], {
     cwd: dir,
     encoding: "utf8",
-    env: { ...process.env, ...scriptEnv() },
+    env: {
+      ...process.env,
+      NO_COLOR: "1",
+      ADOPTION_BASE: "",
+      GITHUB_BASE_REF: "",
+    },
   });
   return {
     status: result.status ?? -1,
-    out: result.stdout,
-    err: result.stderr,
+    text: `${result.stdout}${result.stderr}`,
   };
 }
 
-function rustPackage(astTest: string): PackageManifest {
-  const pkg = b3bPackage();
-  return {
-    ...pkg,
-    scripts: {
-      ...pkg.scripts,
-      "ast:test": astTest,
-    },
-  };
-}
+describe("INSTALL.md release downloads and routing", () => {
+  test("verifies the four prebuilt binaries, source archive and SHA256SUMS.txt", () => {
+    const body = section("Verifying release downloads", "##");
+    for (const name of [
+      "mimeograph-<version>-x86_64-unknown-linux-gnu.tar.gz",
+      "mimeograph-<version>-aarch64-unknown-linux-gnu.tar.gz",
+      "mimeograph-<version>-aarch64-apple-darwin.tar.gz",
+      "mimeograph-<version>-x86_64-pc-windows-msvc.zip",
+      "mimeograph-<version>-source.tar.gz",
+      "SHA256SUMS.txt",
+    ]) {
+      expect(body).toContain(name);
+    }
+    expect(body).toContain("sha256sum -c SHA256SUMS.txt");
+    expect(body).toContain("mimeograph --version");
+    expect(body).not.toContain("adoption.tar.gz");
+  });
 
-let rustBaseDir: string | undefined;
+  test("routes Node and pnpm only to Path A and TypeScript Path B", () => {
+    const step1 = section("Step 1.", "##");
+    expect(step1).toContain("**A. New TypeScript project**");
+    expect(step1).toContain("**C. New Python project**");
+    expect(step1).toContain("it does not need Node or `pnpm`");
+    const step2 = section("Step 2.", "##");
+    expect(step2).toContain("git --version");
+    expect(step2).toContain("mimeograph --version");
+    expect(step2).toContain(
+      "Path A, and Path B when the target repository is a TypeScript project",
+    );
+    expect(step2).toContain(
+      "Paths C (Python), D (Go), E (Rust) and Path B in a Python, Go or Rust repository do not need Node or `pnpm`",
+    );
+    const cStart = step2.indexOf("Path C also requires");
+    const dStart = step2.indexOf("Path D also requires");
+    const eStart = step2.indexOf("Path E also requires");
+    expect(cStart).toBeGreaterThanOrEqual(0);
+    expect(dStart).toBeGreaterThan(cStart);
+    expect(eStart).toBeGreaterThan(dStart);
+    const cText = step2.slice(cStart, dStart);
+    const dText = step2.slice(dStart, eStart);
+    const eText = step2.slice(eStart);
+    expect(cText).not.toMatch(/\bnode\b|\bpnpm\b/i);
+    expect(dText).not.toMatch(/\bnode\b|\bpnpm\b/i);
+    expect(eText).not.toMatch(/\bnode\b|\bpnpm\b/i);
+    expect(cText).toContain("uv --version");
+    expect(dText).toContain("go version");
+    expect(eText).toContain("python3 --version");
+    expect(eText).toContain("rustc --version");
+  });
 
-afterAll(() => {
-  if (rustBaseDir !== undefined) {
-    rmSync(rustBaseDir, { recursive: true, force: true });
-  }
+  test("has no legacy adoption tooling references", () => {
+    const text = readFileSync(join(root, "INSTALL.md"), "utf8");
+    for (const term of [
+      "@ast-grep/cli",
+      "sgconfig",
+      "ast:test",
+      "ast-grep test",
+      "tools/adoption",
+      "CI_RUNS_ON",
+    ]) {
+      expect(text, term).not.toContain(term);
+    }
+  });
 });
 
-function rustBaseRepo(): string {
-  if (rustBaseDir === undefined) {
-    rustBaseDir = repoWith({
-      "Cargo.toml":
-        '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2024"\nrust-version = "1.99.1"\n',
-      ".gitignore": "node_modules/\ntarget/\n",
-      "mimeograph.json": '{"version":1,"sourceRoot":"src","packs":["rust"]}\n',
-      "package.json": JSON.stringify(b3bPackage(), null, 2) + "\n",
-      "src/lib.rs": "pub fn answer() -> u8 { 42 }\n",
-    });
-  }
-  return rustBaseDir;
-}
+describe("INSTALL.md Path A", () => {
+  test("documents native steps and strips repository tooling without copying the cage", () => {
+    const text = readFileSync(join(root, "INSTALL.md"), "utf8");
+    const step3 = section("Step 3.", "##");
+    expect(step3).toContain("$TARGET/package.json");
+    expect(step3).not.toContain("sgconfig");
+    const step4Check = blockAfter(section("Step 4.", "##"), "Check:");
+    expect(step4Check).toContain('test -f "$TARGET/package.json"');
+    expect(step4Check).toContain('test -f "$TARGET/AGENTS.md"');
+    expect(step4Check).toContain('test -d "$TARGET/src"');
+    const step5 = section("Step 5.", "##");
+    const strip = blockAfter(step5, "The chain below");
+    expect(strip).toContain("rm -rf cli templates rules tools");
+    expect(strip).toContain("tests/docs-consistency.test.ts");
+    expect(strip).not.toContain("tools/adoption");
+    expect(strip).not.toContain("sgconfig");
+    const step5Check = blockAfter(step5, "Check:");
+    expect(step5Check).toContain("test ! -e rules");
+    expect(step5Check).toContain("test ! -e tools");
+    expect(step5Check).toContain("test ! -e cli");
+    const step6 = section("Step 6.", "##");
+    expect(step6).toContain('grep -q \'"name": "mimeograph"\'');
+    const step7 = section("Step 7.", "##");
+    expect(step7).toContain("pnpm install --frozen-lockfile");
+    expect(step7).toContain("does not install Mimeograph itself");
+    const step8 = section("Step 8.", "##");
+    expect(step8).toContain("pnpm check");
+    expect(step8).toContain("`pnpm ast` runs `mimeograph scan`");
+    expect(text).not.toContain("tools/adoption");
+  });
 
-function copyBaseRepo(): string {
-  const dir = mkdtempSync(join(tmpdir(), "install-doc-copy-"));
-  cpSync(rustBaseRepo(), dir, { recursive: true });
-  return dir;
-}
+  test("step 5 refuses a committed target and strips repository tooling from a fresh template", () => {
+    const templateFiles: Record<string, string> = {
+      "package.json": '{ "name": "mimeograph", "private": true }\n',
+      "AGENTS.md": "# AGENTS.md (Mimeograph)\n",
+      "README.md": "# Mimeograph\n",
+      "INSTALL.md": "# INSTALL.md\n",
+      LICENSE: "MIT\n",
+      "docs/assets/logo-mark.svg": "<svg/>\n",
+      "docs/assets/logo-wordmark.svg": "<svg/>\n",
+      "docs/assets/orchestration-stack.svg": "<svg/>\n",
+      "docs/assets/gate-pipeline.svg": "<svg/>\n",
+      "docs/assets/adoption-ratchet.svg": "<svg/>\n",
+      "docs/adoption.md": "# Adoption\n",
+      "docs/limits.md": "# Limits\n",
+      "docs/features/README.md": "# Feature Map\n",
+      ".github/CODEOWNERS": "* @mar-galho\n",
+      ".github/workflows/ci.yml": "name: ci\n",
+      "cli/Cargo.toml": "[package]\n",
+      "rules/core/no-comments.yml": "id: no-comments\n",
+      "tools/seed.mts": "export {};\n",
+      "sgconfig.yml": "ruleDirs: []\n",
+      "templates/rust/Cargo.toml": "[package]\n",
+      "tests/gate.test.ts": "export {};\n",
+      "tests/adoption-unit.test.ts": "export {};\n",
+      "tests/docs-consistency.test.ts": "export {};\n",
+    };
+    const step5 = (): string =>
+      blockAfter(section("Step 5.", "##"), "The chain below");
+    const committed = repoWith(templateFiles);
+    try {
+      const result = runBlock(step5(), committed);
+      expect(result.status).not.toBe(0);
+      expect(result.out).not.toContain("step5-ok");
+      expect(result.err).toContain("already has commits");
+      expect(existsSync(join(committed, "INSTALL.md"))).toBe(true);
+      expect(existsSync(join(committed, "cli/Cargo.toml"))).toBe(true);
+      expect(existsSync(join(committed, "rules/core/no-comments.yml"))).toBe(
+        true,
+      );
+    } finally {
+      rmSync(committed, { recursive: true, force: true });
+    }
+    const fresh = repoWith(templateFiles, false);
+    try {
+      const result = runBlock(step5(), fresh);
+      expect(result.status).toBe(0);
+      expect(result.out).toBe("step5-ok\n");
+      for (const path of [
+        "INSTALL.md",
+        "docs/assets",
+        ".github/CODEOWNERS",
+        "cli",
+        "templates",
+        "rules",
+        "tools",
+        "sgconfig.yml",
+        "tests/docs-consistency.test.ts",
+        "tests/adoption-unit.test.ts",
+      ]) {
+        expect(existsSync(join(fresh, path)), path).toBe(false);
+      }
+      for (const path of [
+        "README.md",
+        "AGENTS.md",
+        "LICENSE",
+        "docs/adoption.md",
+        "docs/features/README.md",
+        ".github/workflows/ci.yml",
+        "tests/gate.test.ts",
+      ]) {
+        expect(existsSync(join(fresh, path)), path).toBe(true);
+      }
+    } finally {
+      rmSync(fresh, { recursive: true, force: true });
+    }
+  });
 
-function rustAdoptionRepo(files: Record<string, string>): string {
-  const dir = copyBaseRepo();
-  for (const [path, content] of Object.entries(files)) {
-    mkdirSync(join(dir, path, ".."), { recursive: true });
-    writeFileSync(join(dir, path), content);
-  }
-  copyRustCage(dir);
-  linkNodeModules(dir);
-  return dir;
-}
+  test("step 6 guard refuses a committed target and passes on a fresh copy", () => {
+    const files: Record<string, string> = {
+      "package.json": '{ "name": "mimeograph" }\n',
+      "AGENTS.md": "# AGENTS.md (Mimeograph)\n",
+    };
+    const step6 = (): string =>
+      blockAfter(section("Step 6.", "##"), "Run the guard first:");
+    const committed = repoWith(files);
+    try {
+      const result = runBlock(step6(), committed);
+      expect(result.status).not.toBe(0);
+      expect(result.out).not.toContain("guard-ok");
+      expect(result.err).toContain("already has commits");
+    } finally {
+      rmSync(committed, { recursive: true, force: true });
+    }
+    const fresh = repoWith(files, false);
+    try {
+      const result = runBlock(step6(), fresh);
+      expect(result.status).toBe(0);
+      expect(result.out).toBe("guard-ok\n");
+    } finally {
+      rmSync(fresh, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("INSTALL.md path B", () => {
-  test("B1 prints only b1-done on a clean repository", () => {
+  test("B1 prints only b1-done on a clean TypeScript repository", () => {
     const dir = repoWith({
       "package.json": "{}\n",
       "src/index.ts": "export {};\n",
@@ -279,7 +434,7 @@ describe("INSTALL.md path B", () => {
     expect(body).toContain(
       "If the human moves the code into `src/` and commits, run step B1 again; do not move files for them.",
     );
-    expect(body).not.toContain("whether to use path A instead");
+    expect(body).toContain("do not move files and continue to B3");
     const dir = repoWith({ "package.json": "{}\n" });
     try {
       const result = runBlock(
@@ -304,6 +459,81 @@ describe("INSTALL.md path B", () => {
       );
       expect(result.status).toBe(0);
       expect(result.out).toBe("no-src-root\nb1-done\n");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("B1 detects Python, Go and Rust repositories without package.json", () => {
+    const python = repoWith({
+      "pyproject.toml": '[project]\nname = "app"\n',
+      "src/app.py": "x = 1\n",
+    });
+    const go = repoWith({
+      "go.mod": "module demo\n\ngo 1.27\n",
+      "src/main.go": "package main\n",
+    });
+    const rust = repoWith({
+      "Cargo.toml": '[package]\nname = "app"\n',
+      "src/lib.rs": "pub fn probe() -> u8 { 42 }\n",
+    });
+    try {
+      const pythonResult = runBlock(
+        blockAfter(section("Step B1."), "Ask the human"),
+        python,
+      );
+      expect(pythonResult.out).toBe("no-package-json\npython-repo\nb1-done\n");
+      const goResult = runBlock(
+        blockAfter(section("Step B1."), "Ask the human"),
+        go,
+      );
+      expect(goResult.out).toBe("no-package-json\ngo-repo\nb1-done\n");
+      const rustResult = runBlock(
+        blockAfter(section("Step B1."), "Ask the human"),
+        rust,
+      );
+      expect(rustResult.out).toBe("no-package-json\nrust-repo\nb1-done\n");
+    } finally {
+      rmSync(python, { recursive: true, force: true });
+      rmSync(go, { recursive: true, force: true });
+      rmSync(rust, { recursive: true, force: true });
+    }
+  });
+
+  test("B1 ignores tracked Python, Go and Rust files inside excluded directories", () => {
+    const dir = repoWith({
+      "package.json": "{}\n",
+      "src/index.ts": "export {};\n",
+      "node_modules/lib/tool.py": "x = 1\n",
+      "node_modules/pkg/x.go": "package pkg\n",
+      "node_modules/lib/tool.rs": "pub fn tool() {}\n",
+      ".venv/lib/tool.py": "x = 1\n",
+      "target/debug/generated.rs": "pub fn generated() {}\n",
+    });
+    try {
+      const result = runBlock(
+        blockAfter(section("Step B1."), "Ask the human"),
+        dir,
+      );
+      expect(result.status).toBe(0);
+      expect(result.out).toBe("b1-done\n");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("B1 flags a repository with only a tracked .pyi file", () => {
+    const dir = repoWith({
+      "package.json": "{}\n",
+      "src/index.ts": "export {};\n",
+      "src/pkg/__init__.pyi": "x: int\n",
+    });
+    try {
+      const result = runBlock(
+        blockAfter(section("Step B1."), "Ask the human"),
+        dir,
+      );
+      expect(result.out).toBe("python-repo\nb1-done\n");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -336,863 +566,182 @@ describe("INSTALL.md path B", () => {
     }
   });
 
-  test("B3a documents the optional mimeograph.json step", () => {
-    const body = section("Step B3a.");
+  test("B3 documents native mimeograph.json without creating package.json", () => {
+    const body = section("Step B3.");
     expect(body).toContain("mimeograph.json");
     expect(body).toContain("Em que pasta fica o código-fonte?");
     expect(body).toContain('"version": 1');
     expect(body).toContain('"sourceRoot"');
     expect(body).toContain('"packs"');
     expect(body).toContain("lib");
-  });
-
-  const copyCage = (dir: string): void => {
-    for (const entry of ["sgconfig.yml", "rules"]) {
-      cpSync(join(root, entry), join(dir, entry), { recursive: true });
-    }
-    cpSync(join(root, "tools/adoption"), join(dir, "tools/adoption"), {
-      recursive: true,
-    });
-  };
-
-  test("the B3 check exits 0 when only the cage paths are new", () => {
-    const dir = repoWith({
-      "package.json": "{}\n",
-      "tools/seed.ts": "export {};\n",
-    });
-    try {
-      copyCage(dir);
-      const result = runBlock(blockAfter(section("Step B3."), "Check:"), dir);
-      expect(result.status).toBe(0);
-      expect(result.out).toBe("ok\nonly-new-paths\n");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  test("the B3 check fails when something else changed", () => {
-    const dir = repoWith({ "package.json": "{}\n" });
-    try {
-      copyCage(dir);
-      writeFileSync(join(dir, "stray.txt"), "x\n");
-      const result = runBlock(blockAfter(section("Step B3."), "Check:"), dir);
-      expect(result.status).not.toBe(0);
-      expect(result.out).toBe("ok\n");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  test("the B4 skip rule names @ast-grep/cli and the check script", () => {
-    const body = section("Step B4.");
-    const skip = body
-      .split("\n")
-      .find((line) => line.startsWith("**Skip if**"));
-    expect(skip).toContain("`@ast-grep/cli`");
-    expect(skip).toContain("pnpm ast && pnpm ast:test");
-    expect(skip).not.toContain("`ast-grep`");
-  });
-
-  test("B5, B6 and B7 carry the base branch forward", () => {
-    expect(section("Step B5.")).toContain("remember the branch");
-    expect(section("Step B6.")).toContain("ADOPTION_BASE=<branch>");
-    expect(section("Step B7.")).toContain("ADOPTION_BASE=<branch> pnpm check");
-  });
-
-  test("B1 directs no-src-root to B3a without moving files", () => {
-    const body = section("Step B1.");
-    expect(body).toContain("do not move files and continue to B3a");
-    expect(body).not.toContain("continue with the optional step B3a");
-  });
-});
-
-describe("INSTALL.md path B Python", () => {
-  test("B1 continues for a Python repository without package.json", () => {
-    const body = section("Step B1.");
-    expect(body).toContain("no-package-json");
-    expect(body).toContain("Python repository");
-    expect(body.toLowerCase()).toContain("step b3b");
-  });
-
-  test("B3a makes mimeograph.json mandatory with the python pack", () => {
-    const body = section("Step B3a.");
-    expect(body).toContain("mandatory");
     expect(body).toContain('"packs": ["python"]');
-    expect(body).toContain("must not skip");
-    expect(body).toContain("no-package-json");
-  });
-
-  test("B3b creates the minimal package.json after asking", () => {
-    const body = section("Step B3b.");
-    expect(body).toContain(
-      '"Posso criar um package.json só para a gaiola (Node 24, sem mudar o projeto Python)?"',
-    );
-    const match = /```json\n([\s\S]*?)```/.exec(body);
-    expect(match).not.toBeNull();
-    const pkg = JSON.parse(match?.[1] ?? "{}") as {
-      private?: boolean;
-      packageManager?: string;
-      scripts?: Record<string, string>;
-      devDependencies?: Record<string, string>;
-    };
-    expect(pkg.private).toBe(true);
-    expect(pkg.packageManager).toBe("pnpm@12.23.0");
-    expect(pkg.devDependencies?.["@ast-grep/cli"]).toMatch(/^\^?0\.51/);
-    expect(pkg.scripts?.ast).toContain("tools/adoption/cli.mts scan");
-    expect(pkg.scripts?.["adoption:init"]).toContain(
-      "tools/adoption/cli.mts init",
-    );
-    expect(pkg.scripts?.["adoption:update"]).toContain(
-      "tools/adoption/cli.mts update",
-    );
-  });
-
-  test("B4 allows the @ast-grep/cli build", () => {
-    const body = section("Step B4.");
-    expect(body).toContain("allowBuilds:");
-    expect(body).toContain('"@ast-grep/cli": true');
-    expect(body).toContain("pnpm install");
-  });
-
-  test("B4 asks for .gitignore before installing on a Python or Go repository", () => {
-    const b4 = section("Step B4.");
-    expect(b4).toContain(
-      "ask the human whether you may create `$TARGET/.gitignore` or add `node_modules/` to the existing one",
-    );
-    expect(b4).toContain(
-      "`.gitignore` (if created or edited on a Python, Go or Rust repository)",
-    );
-    const b7 = section("Step B7.");
-    expect(b7).toContain(".gitignore (if created or edited)");
-  });
-
-  test("B3a requires the python pack even when package.json exists", () => {
-    const b3a = section("Step B3a.");
-    expect(b3a).toContain(
-      "even when the code lives in `src/` and `package.json` already exists",
-    );
-    expect(b3a).toContain('"packs": ["typescript", "python"]');
-    const b6 = section("Step B6.");
-    expect(b6).toContain(
-      "any Python repository, with or without `package.json`",
-    );
-  });
-
-  test("B6 uses a Python probe when the python pack is selected", () => {
-    const body = section("Step B6.");
-    expect(body).toContain("mimeograph-probe.py");
-    expect(body).toContain("STRICT mimeograph-probe.py: py-no-comments x1");
-  });
-
-  test("B1 does not flag a TypeScript repository with Python files in node_modules", () => {
-    const dir = repoWith({
-      "package.json": "{}\n",
-      "src/index.ts": "export {};\n",
-      ".gitignore": "node_modules/\n",
-    });
-    try {
-      mkdirSync(join(dir, "node_modules/flatted"), { recursive: true });
-      writeFileSync(join(dir, "node_modules/flatted/__init__.py"), "x = 1\n");
-      const result = runBlock(
-        blockAfter(section("Step B1."), "Ask the human"),
-        dir,
-      );
-      expect(result.status).toBe(0);
-      expect(result.out).not.toContain("python-repo");
-      expect(result.out).toBe("b1-done\n");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  test("B1 flags a repository with tracked Python files", () => {
-    const dir = repoWith({
-      "package.json": "{}\n",
-      "src/index.ts": "export {};\n",
-      "src/tool.py": "x = 1\n",
-    });
-    try {
-      const result = runBlock(
-        blockAfter(section("Step B1."), "Ask the human"),
-        dir,
-      );
-      expect(result.status).toBe(0);
-      expect(result.out).toBe("python-repo\nb1-done\n");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  test("B1 ignores tracked Python files inside node_modules and .venv at any level", () => {
-    const dir = repoWith({
-      "package.json": "{}\n",
-      "src/index.ts": "export {};\n",
-      "node_modules/lib/tool.py": "x = 1\n",
-      ".venv/lib/tool.py": "x = 1\n",
-      "packages/app/node_modules/lib/tool.py": "x = 1\n",
-      "nested/.venv/lib/tool.py": "x = 1\n",
-    });
-    try {
-      const result = runBlock(
-        blockAfter(section("Step B1."), "Ask the human"),
-        dir,
-      );
-      expect(result.status).toBe(0);
-      expect(result.out).not.toContain("python-repo");
-      expect(result.out).toBe("b1-done\n");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  test("B1 flags a repository with only a tracked .pyi file and no root pyproject.toml", () => {
-    const dir = repoWith({
-      "package.json": "{}\n",
-      "src/index.ts": "export {};\n",
-      "src/pkg/__init__.pyi": "x: int\n",
-    });
-    try {
-      const result = runBlock(
-        blockAfter(section("Step B1."), "Ask the human"),
-        dir,
-      );
-      expect(result.status).toBe(0);
-      expect(result.out).toBe("python-repo\nb1-done\n");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-});
-
-describe("INSTALL.md path B Go", () => {
-  test("B1 allows a Go repository without package.json and flags go-repo", () => {
-    const dir = repoWith({
-      "go.mod": "module demo\n\ngo 1.27\n",
-      "cmd/app/main.go": "package main\n\nfunc main() {}\n",
-    });
-    try {
-      const result = runBlock(
-        blockAfter(section("Step B1."), "Ask the human"),
-        dir,
-      );
-      expect(result.status).toBe(0);
-      expect(result.out).toContain("no-package-json");
-      expect(result.out).toContain("go-repo");
-      expect(result.out).toContain("b1-done");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  test("B1 ignores tracked Go files inside node_modules", () => {
-    const dir = repoWith({
-      "package.json": "{}\n",
-      "src/index.ts": "export {};\n",
-      "node_modules/pkg/x.go": "package pkg\n",
-    });
-    try {
-      const result = runBlock(
-        blockAfter(section("Step B1."), "Ask the human"),
-        dir,
-      );
-      expect(result.status).toBe(0);
-      expect(result.out).not.toContain("go-repo");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  test("B3a makes mimeograph.json mandatory with the go pack", () => {
-    const body = section("Step B3a.");
-    expect(body).toContain("go-repo");
-    expect(body).toContain("mandatory");
     expect(body).toContain('"packs": ["go"]');
+    expect(body).toContain('"packs": ["rust"]');
+    expect(body).toContain("must not skip");
+    expect(body).toContain("go-repo");
     expect(body).toContain("features/");
     expect(body).toContain("shared/");
     expect(body).toContain("cmd/");
     expect(body).toContain("limits only the boundary and symlink checks");
     expect(body).toContain("remain subject to the ratchet");
     expect(body).toContain("go.mod");
-  });
-
-  test("B3b asks the Go question and writes the minimal package.json", () => {
-    const body = section("Step B3b.");
     expect(body).toContain(
-      '"Posso criar um package.json só para a gaiola (Node 24, sem mudar o projeto Go)?"',
-    );
-    const match = /```json\n([\s\S]*?)```/.exec(body);
-    expect(match).not.toBeNull();
-    const pkg = JSON.parse(match?.[1] ?? "{}") as {
-      private?: boolean;
-      packageManager?: string;
-      scripts?: Record<string, string>;
-      devDependencies?: Record<string, string>;
-    };
-    expect(pkg.private).toBe(true);
-    expect(pkg.packageManager).toBe("pnpm@12.23.0");
-    expect(pkg.devDependencies?.["@ast-grep/cli"]).toMatch(/^\^?0\.51/);
-    expect(pkg.scripts?.ast).toContain("tools/adoption/cli.mts scan");
-    expect(pkg.scripts?.["adoption:init"]).toContain(
-      "tools/adoption/cli.mts init",
-    );
-    expect(pkg.scripts?.["adoption:update"]).toContain(
-      "tools/adoption/cli.mts update",
-    );
-  });
-
-  test("B4 asks for .gitignore before installing on a Go repository", () => {
-    const b4 = section("Step B4.");
-    expect(b4).toContain("On a Python or Go repository");
-    expect(b4).toContain(
-      "ask the human whether you may create `$TARGET/.gitignore` or add `node_modules/` to the existing one",
-    );
-    expect(b4).toContain(
-      "`.gitignore` (if created or edited on a Python, Go or Rust repository)",
-    );
-  });
-
-  test("B5 warns that suppressions make adoption:init refuse", () => {
-    const b5 = section("Step B5.");
-    expect(b5).toContain("ast-grep-ignore");
-    expect(b5).toContain("refuses");
-    expect(b5).toContain("suppressions are never recorded in the baseline");
-    const pathB = section("Path B. Existing repository", "##");
-    expect(pathB).toContain("Never add a suppression comment");
-  });
-
-  test("B6 uses a Go probe when the go pack is selected", () => {
-    const body = section("Step B6.");
-    expect(body).toContain("mimeograph-probe.go");
-    expect(body).toContain("STRICT mimeograph-probe.go: go-no-comments x1");
-    expect(body).toContain("mimeograph-probe.py");
-    expect(body).toContain("mimeograph-probe.ts");
-  });
-});
-
-describe("INSTALL.md path C", () => {
-  test("documents prerequisites and assembly with the cage", () => {
-    const body = section("Path C.", "##");
-    expect(body).toContain("Node 24");
-    expect(body).toContain("pnpm");
-    expect(body).toContain("uv");
-    expect(body).toContain("templates/python/");
-    expect(body).toContain("tools/adoption/");
-    expect(body).toContain("rules/python/");
-  });
-
-  test("asks before overwriting, touching CI or pushing", () => {
-    const body = section("Path C.", "##");
-    expect(body).toContain("overwrite");
-    expect(body).toContain("May I touch CI?");
-    expect(body).toContain("May I push?");
-    expect(body).toContain("ask the human");
-  });
-
-  test("does not duplicate rules, pack or core inside templates/python", () => {
-    expect(existsSync(join(root, "templates/python/rules"))).toBe(false);
-    expect(existsSync(join(root, "templates/python/tools"))).toBe(false);
-  });
-
-  test("path C allows step 3 and resumes at step C2", () => {
-    const step1 = section("Step 1.", "##");
-    const cLines = step1
-      .split("\n")
-      .filter((line) => line.includes("If the answer is **C**"));
-    expect(cLines.join("\n")).toContain("Do not use steps 4 to 9");
-    expect(cLines.join("\n")).not.toContain("Do not use steps 3 to 9");
-    const c1 = section("Step C1.");
-    expect(c1).toContain("run only step 3");
-    expect(c1).toContain("continue at step C2");
-  });
-
-  test("C2 writes NAME into package.json and renames no Python paths", () => {
-    const c2 = section("Step C2.");
-    expect(c2).toContain("pkg.name = process.argv[2]");
-    expect(c2).toContain(
-      "Do not rename `pyproject.toml`, `uv.lock` or `src/app`",
-    );
-    const c4 = section("Step C4.");
-    expect(c4).not.toContain("renamed");
-  });
-
-  test("C1 accepts a previous run after a failed C3", () => {
-    const c1 = section("Step C1.");
-    expect(c1).toContain("previous run");
-    expect(c1).toContain("with `not-empty` plus the project name");
-    expect(c1).toContain("then step C3");
-  });
-});
-
-describe("INSTALL.md path D", () => {
-  test("documents prerequisites and assembly with the cage", () => {
-    const body = section("Path D.", "##");
-    expect(body).toContain("Node 24");
-    expect(body).toContain("pnpm");
-    expect(body).toContain("Go 1.27");
-    expect(body).toContain("templates/go/");
-    expect(body).toContain("tools/adoption/");
-    expect(body).toContain("rules/go/");
-  });
-
-  test("asks before overwriting, touching CI or pushing", () => {
-    const body = section("Path D.", "##");
-    expect(body).toContain("overwrite");
-    expect(body).toContain("May I touch CI?");
-    expect(body).toContain("May I push?");
-    expect(body).toContain("ask the human");
-  });
-
-  test("does not duplicate rules, pack or core inside templates/go", () => {
-    expect(existsSync(join(root, "templates/go/rules"))).toBe(false);
-    expect(existsSync(join(root, "templates/go/tools"))).toBe(false);
-  });
-
-  test("path D allows step 3 and resumes at step D2", () => {
-    const step1 = section("Step 1.", "##");
-    expect(step1).toContain("**D. New Go project**");
-    const dLines = step1
-      .split("\n")
-      .filter((line) => line.includes("If the answer is **D**"));
-    expect(dLines.join("\n")).toContain("go version");
-    expect(dLines.join("\n")).toContain("Path D");
-    expect(dLines.join("\n")).toContain("Do not use steps 4 to 9");
-    const d1 = section("Step D1.");
-    expect(d1).toContain("run only step 3");
-    expect(d1).toContain("continue at step D2");
-  });
-
-  test("step 2 checks Go 1.27 for path D", () => {
-    const body = section("Step 2.", "##");
-    expect(body).toContain("When the answer to step 1 was **D**");
-    expect(body).toContain("go version");
-    expect(body).toContain("Go 1.27");
-  });
-
-  test("D2 copies the Go template, pack and core and refuses a non-empty target", () => {
-    const body = section("Step D2.");
-    expect(body).toContain("templates/go/");
-    expect(body).toContain("tools/adoption/");
-    expect(body).toContain("rules/go/");
-    const block = blockAfter(body, "This copies only");
-    expect(block).toContain(
-      'git -C "$TARGET" archive FETCH_HEAD templates/go tools/adoption rules/go | tar -x -C "$STAGE"',
-    );
-    expect(block).toContain('cp -R "$STAGE/templates/go/." "$TARGET/"');
-    expect(block).toContain(
-      'cp -R "$STAGE/tools/adoption" "$TARGET/tools/adoption"',
-    );
-    expect(block).toContain('cp -R "$STAGE/rules/go" "$TARGET/rules/go"');
-    expect(block).toContain('git init -b main "$TARGET"');
-    const check = blockAfter(body, "Check:");
-    expect(check).toContain("rules/go/go-no-comments.yml");
-    expect(check).toContain("packs/go/index.mts");
-    expect(check).toContain('test ! -e "$TARGET/rules/core"');
-    const dir = repoWith({ "go.mod": "module demo\n" });
-    try {
-      const result = runBlock(block, dir);
-      expect(result.status).not.toBe(0);
-      expect(result.err).toContain("not empty");
-      expect(existsSync(join(dir, "go.mod"))).toBe(true);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  test("D3 installs dependencies and runs the gate", () => {
-    const body = section("Step D3.");
-    expect(body).toContain("go mod download");
-    expect(body).toContain("pnpm install");
-    expect(body).toContain("pnpm check");
-    expect(body).toContain("go test -race");
-  });
-
-  test("D4 reports the Go project", () => {
-    const body = section("Step D4.");
-    expect(body).toContain("Mimeograph Go project installed in <TARGET>.");
-    expect(body).toContain("internal/features/examplea");
-  });
-});
-
-describe("adoption documentation", () => {
-  test("docs/adoption.md has Configuration and Language packs", () => {
-    const text = readFileSync(join(root, "docs/adoption.md"), "utf8");
-    expect(text).toContain("\n## Configuration\n");
-    expect(text).toContain("\n## Language packs\n");
-    expect(text).toContain("sourceRoot");
-    expect(text).toContain("ruleIds()");
-    expect(text).toContain("extensions");
-  });
-
-  test("INSTALL.md and README.md mention mimeograph.json and packs", () => {
-    const install = readFileSync(join(root, "INSTALL.md"), "utf8");
-    expect(install).toContain("mimeograph.json");
-    const readme = readFileSync(join(root, "README.md"), "utf8");
-    expect(readme).toContain("tools/adoption/packs/");
-  });
-});
-
-describe("INSTALL.md steps 5 and 6 refuse a target that has commits", () => {
-  const templateFiles: Record<string, string> = {
-    "sgconfig.yml": "ruleDirs: []\n",
-    "package.json": '{ "name": "mimeograph" }\n',
-    "AGENTS.md": "# AGENTS.md (Mimeograph)\n",
-    "README.md": "# Mimeograph\n",
-    "INSTALL.md": "# INSTALL.md\n",
-    "docs/assets/logo-mark.svg": "<svg/>\n",
-    "docs/assets/logo-wordmark.svg": "<svg/>\n",
-    "docs/assets/orchestration-stack.svg": "<svg/>\n",
-    "docs/assets/gate-pipeline.svg": "<svg/>\n",
-    "docs/assets/adoption-ratchet.svg": "<svg/>\n",
-    ".github/CODEOWNERS": "* @mar-galho\n",
-    ".github/workflows/ci.yml": "name: ci\n",
-  };
-  const templateKept = [
-    "INSTALL.md",
-    "README.md",
-    "docs/assets/logo-mark.svg",
-    "docs/assets/logo-wordmark.svg",
-    "docs/assets/orchestration-stack.svg",
-    "docs/assets/gate-pipeline.svg",
-    "docs/assets/adoption-ratchet.svg",
-    ".github/CODEOWNERS",
-  ];
-  const step5 = (): string =>
-    blockAfter(section("Step 5.", "##"), "The chain below");
-  const step6 = (): string =>
-    blockAfter(section("Step 6.", "##"), "Run the guard first:");
-
-  test("step 5 refuses a target with a commit and deletes nothing", () => {
-    const dir = repoWith(templateFiles);
-    try {
-      const result = runBlock(step5(), dir);
-      expect(result.status).not.toBe(0);
-      expect(result.out).not.toContain("step5-ok");
-      expect(result.err).toContain("already has commits");
-      for (const path of templateKept) {
-        expect(existsSync(join(dir, path))).toBe(true);
-      }
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  test("step 5 still runs on a target with no commit", () => {
-    const dir = repoWith(templateFiles, false);
-    try {
-      const result = runBlock(step5(), dir);
-      expect(result.status).toBe(0);
-      expect(result.out).toBe("step5-ok\n");
-      expect(existsSync(join(dir, "INSTALL.md"))).toBe(false);
-      expect(existsSync(join(dir, "docs/assets"))).toBe(false);
-      expect(existsSync(join(dir, ".github/CODEOWNERS"))).toBe(false);
-      expect(existsSync(join(dir, ".github/workflows/ci.yml"))).toBe(true);
-      expect(existsSync(join(dir, "README.md"))).toBe(true);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  test("step 6 refuses a target with a commit", () => {
-    const dir = repoWith(templateFiles);
-    try {
-      const result = runBlock(step6(), dir);
-      expect(result.status).not.toBe(0);
-      expect(result.out).not.toContain("guard-ok");
-      expect(result.err).toContain("already has commits");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  test("step 6 guard still passes on a target with no commit", () => {
-    const dir = repoWith(templateFiles, false);
-    try {
-      const result = runBlock(step6(), dir);
-      expect(result.status).toBe(0);
-      expect(result.out).toBe("guard-ok\n");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-});
-
-describe("INSTALL.md path B Rust", { timeout: 60_000 }, () => {
-  test("documents Rust detection, mandatory rust pack, probe and scope", () => {
-    const b1 = section("Step B1.");
-    expect(b1).toContain("Cargo.toml");
-    expect(b1).toContain("rust-repo");
-    expect(b1).toContain("no-package-json");
-    const b3 = section("Step B3.");
-    expect(b3).toContain("rules/rust/sgconfig.yml");
-    expect(b3).toContain("tools/adoption/");
-    const b3a = section("Step B3a.");
-    expect(b3a).toContain('"packs": ["rust"]');
-    expect(b3a).toContain('"packs": ["typescript", "rust"]');
-    expect(b3a).toContain(
       "even when the code lives in `src/` and `package.json` already exists",
     );
-    expect(b3a).toContain("sourceRoot");
-    expect(b3a).toContain("node_modules/");
-    expect(b3a).toContain("target/");
-    expect(b3a).toContain("git ls-files -co --exclude-standard");
-    const b3b = section("Step B3b.");
-    expect(b3b).toContain(
-      '"Posso criar um package.json só para a gaiola (Node 24, sem mudar o projeto Rust)?"',
-    );
-    const b4 = section("Step B4.");
-    expect(b4).toContain("0.51.3");
-    expect(b4).toContain("divergence:");
-    expect(b4).toContain("authorization");
-    expect(b4).toContain(
-      '"ast:test": "ast-grep test -c rules/rust/sgconfig.yml"',
-    );
-    expect(b4).toContain(
-      '"ast:test": "ast-grep test && ast-grep test -c rules/rust/sgconfig.yml"',
-    );
-    expect(b4).toContain("node_modules/");
-    expect(b4).toContain("target/");
-    expect(b4).toContain("allowBuilds:");
-    const b5 = section("Step B5.");
-    expect(b5).toContain("ast-grep-ignore");
-    expect(b5).toContain("#[allow(...)]");
-    expect(b5).toContain("#[expect(...)]");
-    expect(b5).toContain("writes no baseline");
-    expect(b5).toContain("inherited");
-    expect(b5).toContain("ask for authorization");
-    const b6 = section("Step B6.");
-    expect(b6).toContain("mimeograph-probe.rs");
-    expect(b6).toContain("STRICT mimeograph-probe.rs: rs-no-comments x1");
-    expect(b6).toContain("with or without `package.json`");
-    expect(b6).toContain("git check-ignore");
-    expect(b6).toContain("target/");
+    expect(body).toContain('"packs": ["typescript", "python"]');
+    expect(body).toContain('"packs": ["typescript", "rust"]');
+    expect(body).toContain("node_modules/");
+    expect(body).toContain("target/");
+    expect(body).toContain("git ls-files -co --exclude-standard");
+    expect(body).not.toContain("B3b");
+    const json = firstJson(body);
+    expect(json.version).toBe(1);
+    expect(json.sourceRoot).toBe("lib");
+    expect(json.packs).toEqual(["typescript"]);
   });
 
-  test("B1 detects pure and mixed Rust repositories and a dirty tree", () => {
-    const block = blockAfter(section("Step B1."), "Ask the human");
-    const pure = repoWith({
-      "Cargo.toml":
-        '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2024"\n',
-      "src/lib.rs": "pub fn probe() -> u8 { 42 }\n",
-      ".gitignore": "target/\n",
-    });
+  test("B3 Check block runs with node, with python3 only and with neither", () => {
+    const block = blockAfter(section("Step B3."), "Check:");
+    const missing = plainDir({});
+    const missingPath = pathWith([]);
     try {
-      const clean = runBlock(block, pure);
-      expect(clean.status).toBe(0);
-      expect(clean.out).toBe("no-package-json\nrust-repo\nb1-done\n");
-      writeFileSync(join(pure, "stray.txt"), "x\n");
-      const dirty = runBlock(block, pure);
-      expect(dirty.status).toBe(0);
-      expect(dirty.out).toBe(
-        "dirty-tree\nno-package-json\nrust-repo\nb1-done\n",
-      );
-    } finally {
-      rmSync(pure, { recursive: true, force: true });
-    }
-    const mixed = repoWith({
-      "package.json": "{}\n",
-      "Cargo.toml": '[package]\nname = "app"\nversion = "0.1.0"\n',
-      "src/index.ts": "export const x = 1;\n",
-      "src/lib.rs": "pub fn probe() -> u8 { 42 }\n",
-    });
-    try {
-      const result = runBlock(block, mixed);
+      const result = runBlock(block, missing, { PATH: missingPath.bin });
       expect(result.status).toBe(0);
-      expect(result.out).toBe("rust-repo\nb1-done\n");
+      expect(result.out).toBe("defaults\n");
     } finally {
-      rmSync(mixed, { recursive: true, force: true });
+      missingPath.cleanup();
+      rmSync(missing, { recursive: true, force: true });
     }
-  });
-
-  test("B1 ignores tracked Rust files inside node_modules and root target", () => {
-    const dir = repoWith({
-      "package.json": "{}\n",
-      "src/index.ts": "export {};\n",
-      "node_modules/lib/tool.rs": "pub fn tool() {}\n",
-      "target/debug/generated.rs": "pub fn generated() {}\n",
-    });
+    const json = '{"version":1,"sourceRoot":"src","packs":["python"]}\n';
+    const dir = plainDir({ "mimeograph.json": json });
     try {
-      const result = runBlock(
-        blockAfter(section("Step B1."), "Ask the human"),
-        dir,
-      );
-      expect(result.status).toBe(0);
-      expect(result.out).toBe("b1-done\n");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  test("B3 copies the complete rules tree and tooling from the local repository", () => {
-    const dir = copyBaseRepo();
-    const copyBlock = shBlocks(section("Step B3."))[0];
-    if (copyBlock === undefined) {
-      throw new Error("B3 has no copy block");
-    }
-    const local = localGitEnv();
-    try {
-      const copy = runBlock(copyBlock, dir, local.env);
-      expect(copy.status).toBe(0);
-      expect(existsSync(join(dir, "sgconfig.yml"))).toBe(true);
-      expect(existsSync(join(dir, "rules/rust/sgconfig.yml"))).toBe(true);
-      expect(existsSync(join(dir, "rules/rust/rs-no-comments.yml"))).toBe(true);
-      expect(existsSync(join(dir, "rules/core/no-comments.yml"))).toBe(true);
-      expect(existsSync(join(dir, "tools/adoption/packs/rust/index.mts"))).toBe(
-        true,
-      );
-      const check = runBlock(blockAfter(section("Step B3."), "Check:"), dir);
-      expect(check.status).toBe(0);
-      expect(check.out).toBe("ok\nonly-new-paths\n");
-    } finally {
-      local.cleanup();
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  test("B3a and B3b JSON materialize pure and mixed Rust targets and pnpm ast:test passes", () => {
-    const b3a = firstJson(section("Step B3a."));
-    const cargo =
-      '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2024"\nrust-version = "1.99.1"\n';
-    const cases: Array<{
-      name: string;
-      files: Record<string, string>;
-      packs: string[];
-      astTest: string;
-    }> = [
-      {
-        name: "pure",
-        files: {},
-        packs: ["rust"],
-        astTest: "ast-grep test -c rules/rust/sgconfig.yml",
-      },
-      {
-        name: "mixed",
-        files: { "src/index.ts": "export const x = 1;\n" },
-        packs: ["typescript", "rust"],
-        astTest: "ast-grep test && ast-grep test -c rules/rust/sgconfig.yml",
-      },
-    ];
-    for (const item of cases) {
-      const dir = plainDir({
-        "Cargo.toml": cargo,
-        "src/lib.rs": "pub fn probe() -> u8 { 42 }\n",
-        ".gitignore": "node_modules/\ntarget/\n",
-        ...item.files,
-      });
-      try {
-        copyRustCage(dir);
-        linkNodeModules(dir);
-        writeJson(join(dir, "mimeograph.json"), {
-          ...b3a,
-          sourceRoot: "src",
-          packs: item.packs,
-        });
-        writeJson(join(dir, "package.json"), rustPackage(item.astTest));
-        if (item.name === "pure") {
-          const check = runBlock(
-            blockAfter(section("Step B3b."), "Check:"),
-            dir,
-          );
-          expect(check.status).toBe(0);
-          expect(check.out).toBe(
-            "true\npnpm@12.23.0\n0.51.3\ntrue\ntrue\ntrue\n",
-          );
+      for (const tool of ["node", "python3"]) {
+        const isolated = pathWith([tool]);
+        try {
+          const result = runBlock(block, dir, { PATH: isolated.bin });
+          expect(result.status).toBe(0);
+          expect(result.out).toBe("1\nsrc\npython\n");
+        } finally {
+          isolated.cleanup();
         }
-        const astTest = runPnpmScript(dir, "ast:test");
-        if (astTest.status !== 0) {
-          throw new Error(
-            `pnpm ast:test failed for ${item.name}: ${astTest.out}${astTest.err}`,
-          );
-        }
-        expect(astTest.status).toBe(0);
-        expect(astTest.out).not.toContain("FAIL");
-      } finally {
-        rmSync(dir, { recursive: true, force: true });
       }
+      const bare = pathWith([]);
+      try {
+        const result = runBlock(block, dir, { PATH: bare.bin });
+        expect(result.status).toBe(0);
+        expect(result.out).toBe(json);
+      } finally {
+        bare.cleanup();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  test("B4 keeps @ast-grep/cli at 0.51.3 and reports a divergent existing version", () => {
-    const guard = shBlocks(section("Step B4.")).find((block) =>
-      block.includes("ast-grep-version-ok"),
+  test("B4 adds mimeograph scripts only to an existing package.json", () => {
+    const body = section("Step B4.");
+    expect(body).toContain(
+      "Do not create or edit `package.json` in a Python, Go or Rust repository",
     );
-    if (guard === undefined) {
-      throw new Error("B4 has no version guard block");
-    }
-    const declared = plainDir({
-      "src/lib.rs": "pub fn probe() -> u8 { 42 }\n",
-    });
-    writeJson(join(declared, "package.json"), {
-      name: "demo",
-      devDependencies: { "@ast-grep/cli": "0.50.0" },
-    });
-    writeJson(join(declared, "mimeograph.json"), {
-      version: 1,
-      sourceRoot: "src",
-      packs: ["rust"],
-    });
-    try {
-      const before = readFileSync(join(declared, "package.json"), "utf8");
-      const result = runBlock(guard, declared);
-      expect(result.status).not.toBe(0);
-      expect(result.err).toContain("divergence:");
-      expect(result.err).toContain("0.50.0");
-      expect(result.err).toContain("0.51.3");
-      expect(result.err).toContain("ask authorization");
-      expect(readFileSync(join(declared, "package.json"), "utf8")).toBe(before);
-    } finally {
-      rmSync(declared, { recursive: true, force: true });
-    }
-    const resolved = plainDir({
-      "src/lib.rs": "pub fn probe() -> u8 { 42 }\n",
-    });
-    writeJson(join(resolved, "package.json"), {
-      name: "demo",
-      devDependencies: { "@ast-grep/cli": "0.51.3" },
-    });
-    writeJson(join(resolved, "mimeograph.json"), {
-      version: 1,
-      sourceRoot: "src",
-      packs: ["rust"],
+    expect(body).toContain("No dependency is added");
+    expect(body).toContain('"ast": "mimeograph scan"');
+    expect(body).toContain('"adoption:init": "mimeograph init"');
+    expect(body).toContain('"adoption:update": "mimeograph update"');
+    expect(body).toContain('"check": "pnpm ast"');
+    expect(body).not.toContain("@ast-grep/cli");
+    expect(body).not.toContain("allowBuilds");
+    expect(body).not.toContain("pnpm add");
+    expect(body).not.toContain("pnpm install");
+    expect(body).not.toContain("ast-grep test");
+    expect(body).toContain("no-package-json");
+    const nonTs = repoWith({
+      "pyproject.toml": '[project]\nname = "app"\n',
+      "src/app.py": "x = 1\n",
     });
     try {
-      mkdirSync(join(resolved, "node_modules/@ast-grep/cli"), {
-        recursive: true,
-      });
-      writeJson(join(resolved, "node_modules/@ast-grep/cli/package.json"), {
-        name: "@ast-grep/cli",
-        version: "0.50.0",
-      });
-      const result = runBlock(guard, resolved);
-      expect(result.status).not.toBe(0);
-      expect(result.err).toContain("divergence:");
-      expect(result.err).toContain("0.50.0");
+      const check = runBlock(blockAfter(body, "Check:"), nonTs);
+      expect(check.status).toBe(0);
+      expect(check.out).toBe("no-package-json\n");
     } finally {
-      rmSync(resolved, { recursive: true, force: true });
+      rmSync(nonTs, { recursive: true, force: true });
     }
-    const accepted = plainDir({
-      "src/lib.rs": "pub fn probe() -> u8 { 42 }\n",
-    });
-    writeJson(join(accepted, "package.json"), {
-      name: "demo",
-      devDependencies: { "@ast-grep/cli": "0.51.3" },
-    });
-    writeJson(join(accepted, "mimeograph.json"), {
-      version: 1,
-      sourceRoot: "src",
-      packs: ["rust"],
+    const ts = repoWith({
+      "package.json": JSON.stringify(
+        {
+          name: "demo",
+          scripts: {
+            ast: "mimeograph scan",
+            "adoption:init": "mimeograph init",
+            "adoption:update": "mimeograph update",
+            check: "pnpm ast",
+          },
+        },
+        null,
+        2,
+      ),
+      "src/index.ts": "export {};\n",
     });
     try {
-      const result = runBlock(guard, accepted);
-      expect(result.status).toBe(0);
-      expect(result.out).toContain("ast-grep-version-ok 0.51.3");
+      const check = runBlock(blockAfter(body, "Check:"), ts);
+      expect(check.status).toBe(0);
+      expect(check.out).toBe(
+        "ast = mimeograph scan\nadoption:init = mimeograph init\nadoption:update = mimeograph update\ncheck = pnpm ast\n",
+      );
     } finally {
-      rmSync(accepted, { recursive: true, force: true });
+      rmSync(ts, { recursive: true, force: true });
     }
+  });
+
+  test("B4 skip rule and Path B text carry the native commands", () => {
+    const b4 = section("Step B4.");
+    const skip = b4.split("\n").find((line) => line.startsWith("**Skip if**"));
+    expect(skip).toContain("no `$TARGET/package.json`");
+    expect(skip).toContain("`pnpm ast`");
+    expect(skip).not.toContain("@ast-grep/cli");
+    const pathB = section("Path B. Existing repository", "##");
+    expect(pathB).toContain("mimeograph scan");
+    expect(pathB).toContain("mimeograph init");
+    expect(pathB).toContain("mimeograph update");
+    expect(pathB).toContain("# ty: ignore");
+    expect(pathB).not.toContain("tools/adoption");
+    expect(pathB).not.toContain("sgconfig");
+    expect(pathB).not.toContain("@ast-grep/cli");
+  });
+
+  test("B5, B6 and B7 carry the base branch forward with mimeograph", () => {
+    const b5 = section("Step B5.");
+    expect(b5).toContain("remember the branch");
+    expect(b5).toContain('cd "$TARGET" && mimeograph init');
+    expect(b5).toContain("ast-grep-ignore");
+    expect(b5).toContain("# ty: ignore");
+    expect(b5).toContain("refuses");
+    expect(b5).toContain("suppressions are never recorded in the baseline");
+    expect(b5).toContain("mimeograph scan");
+    expect(b5).not.toContain("pnpm ast");
+    const b6 = section("Step B6.");
+    expect(b6).toContain("ADOPTION_BASE=<branch>");
+    expect(b6).toContain("mimeograph-probe.py");
+    expect(b6).toContain("mimeograph-probe.go");
+    expect(b6).toContain("mimeograph-probe.rs");
+    expect(b6).toContain("mimeograph-probe.ts");
+    expect(b6).toContain("STRICT mimeograph-probe.rs: rs-no-comments x1");
+    expect(b6).toContain("git check-ignore");
+    expect(b6).not.toContain("pnpm ast");
+    const b7 = section("Step B7.");
+    expect(b7).toContain("ADOPTION_BASE=<branch> pnpm check");
+    expect(b7).toContain("do not create a `package.json`");
+    expect(b7).toContain("mimeograph.json");
+    expect(b7).toContain("adoption/baseline.json");
+    expect(b7).not.toContain("tools/adoption");
+    expect(b7).not.toContain("sgconfig");
   });
 
   test("B5 refuses preexisting Rust suppressions without writing a baseline", () => {
     const original = "#[allow(dead_code)]\npub fn allowed() {}\n";
-    const dir = rustAdoptionRepo({
+    const dir = repoWith({
+      "Cargo.toml":
+        '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2024"\nrust-version = "1.99.1"\n',
+      "mimeograph.json": '{"version":1,"sourceRoot":"src","packs":["rust"]}\n',
       "src/allow.rs": original,
       "src/expect.rs": "#[expect(dead_code)]\npub fn expected() {}\n",
     });
@@ -1223,7 +772,7 @@ describe("INSTALL.md path B Rust", { timeout: 60_000 }, () => {
       (block) =>
         block.includes("mimeograph-probe.rs") &&
         block.includes("printf 'pub fn probe()") &&
-        block.includes("pnpm ast; echo"),
+        block.includes("mimeograph scan; echo"),
     );
     const remove = blocks.find((block) =>
       block.includes("rm -f mimeograph-probe.rs"),
@@ -1231,7 +780,10 @@ describe("INSTALL.md path B Rust", { timeout: 60_000 }, () => {
     if (guard === undefined || probe === undefined || remove === undefined) {
       throw new Error("missing Rust probe blocks in B6");
     }
-    const dir = rustAdoptionRepo({
+    const dir = repoWith({
+      "Cargo.toml":
+        '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2024"\nrust-version = "1.99.1"\n',
+      "mimeograph.json": '{"version":1,"sourceRoot":"src","packs":["rust"]}\n',
       "src/lib.rs": "pub fn answer() -> u8 { 42 }\n",
       "adoption/baseline.json": '{"version":1,"violations":{}}\n',
     });
@@ -1274,11 +826,10 @@ describe("INSTALL.md path B Rust", { timeout: 60_000 }, () => {
     } finally {
       rmSync(existing, { recursive: true, force: true });
     }
-    const ignored = copyBaseRepo();
-    writeFileSync(
-      join(ignored, ".gitignore"),
-      "node_modules/\ntarget/\nmimeograph-probe.rs\n",
-    );
+    const ignored = repoWith({
+      ".gitignore": "mimeograph-probe.rs\n",
+      "README.md": "base\n",
+    });
     try {
       const result = runBlock(guard, ignored, scriptEnv());
       expect(result.status).not.toBe(0);
@@ -1290,8 +841,258 @@ describe("INSTALL.md path B Rust", { timeout: 60_000 }, () => {
   });
 });
 
+describe("INSTALL.md path C", () => {
+  test("documents native prerequisites and no Node, pnpm, package.json or cage copy", () => {
+    const body = section("Path C.", "##");
+    expect(body).toContain("does not need Node, `pnpm` or `package.json`");
+    expect(body).toContain("ty 1.5.0");
+    expect(body).toContain("templates/python/");
+    expect(body).toContain("mimeograph");
+    expect(body).toContain("uv");
+    expect(body).toContain("rules/");
+    expect(body).toContain("tools/");
+    expect(body).toContain("overwrite");
+    expect(body).toContain("May I touch CI?");
+    expect(body).toContain("May I push?");
+    expect(body).toContain("ask the human");
+    expect(body).not.toContain("tools/adoption");
+    expect(body).not.toContain("sgconfig");
+    expect(body).not.toContain("Pyright strict");
+    expect(body).not.toContain("pyright --warnings");
+  });
+
+  test("does not duplicate rules, pack or Node files inside templates/python", () => {
+    for (const path of [
+      "rules",
+      "tools",
+      "package.json",
+      "pnpm-workspace.yaml",
+      "sgconfig.yml",
+    ]) {
+      expect(existsSync(join(root, "templates/python", path)), path).toBe(
+        false,
+      );
+    }
+  });
+
+  test("C1 checks native tools and accepts a previous run", () => {
+    const c1 = section("Step C1.");
+    for (const block of shBlocks(c1)) {
+      expect(block).not.toMatch(/\bnode\b|\bpnpm\b|package\.json/);
+    }
+    expect(c1).toContain("uv --version");
+    expect(c1).toContain("previous run");
+    expect(c1).toContain("$TARGET/pyproject.toml");
+    expect(c1).toContain("$TARGET/mimeograph.json");
+    expect(c1).toContain("then step C3");
+  });
+
+  test("C2 copies only templates/python and the native scan passes", () => {
+    const body = section("Step C2.");
+    const copy = blockAfter(body, "This copies only");
+    expect(copy).toContain(
+      'git -C "$TARGET" archive FETCH_HEAD templates/python | tar -x -C "$STAGE"',
+    );
+    expect(copy).toContain('cp -R "$STAGE/templates/python/." "$TARGET/"');
+    expect(copy).toContain('git init -b main "$TARGET"');
+    expect(copy).toContain("already has commits");
+    expect(copy).toContain("mimeograph.json");
+    expect(copy).toContain("pyproject.toml");
+    expect(copy).toContain("not empty");
+    expect(copy).not.toMatch(/\bnode\b|\bpnpm\b|package\.json|sgconfig/);
+    expect(copy).not.toContain("tools");
+    expect(copy).not.toContain("rules");
+    const check = blockAfter(body, "Check:");
+    expect(check).toContain('test -f "$TARGET/pyproject.toml"');
+    expect(check).toContain('test -f "$TARGET/mimeograph.json"');
+    expect(check).toContain('test ! -e "$TARGET/package.json"');
+    expect(check).toContain('test ! -e "$TARGET/pnpm-workspace.yaml"');
+    expect(check).toContain('test ! -e "$TARGET/templates"');
+    expect(check).toContain('test ! -e "$TARGET/rules"');
+    expect(check).toContain('test ! -e "$TARGET/tools"');
+    const parent = mkdtempSync(join(tmpdir(), "install-doc-path-c-"));
+    const target = join(parent, "demo-app");
+    const local = localGitEnv();
+    try {
+      const result = runBlock(copy, target, local.env);
+      expect(result.status).toBe(0);
+      expect(result.out).toContain("copy-ok");
+      expect(existsSync(join(target, "pyproject.toml"))).toBe(true);
+      const manifest = JSON.parse(
+        readFileSync(join(target, "mimeograph.json"), "utf8"),
+      ) as { packs?: string[] };
+      expect(manifest.packs).toEqual(["python"]);
+      for (const path of [
+        "package.json",
+        "pnpm-workspace.yaml",
+        "sgconfig.yml",
+        "rules",
+        "tools",
+        "templates",
+      ]) {
+        expect(existsSync(join(target, path)), path).toBe(false);
+      }
+      const checkResult = runBlock(check, target, local.env);
+      expect(checkResult.status).toBe(0);
+      expect(checkResult.out).toBe("ok\n");
+      expect(runScan(target).status).toBe(0);
+    } finally {
+      local.cleanup();
+      rmSync(parent, { recursive: true, force: true });
+    }
+  });
+
+  test("C3 installs with uv and runs the native ty gate", () => {
+    const body = section("Step C3.");
+    const gate =
+      "uv run ruff check && uv run ruff format --check && mimeograph scan && uv run ty check --error-on-warning && uv run pytest";
+    expect(body).toContain("uv sync --frozen");
+    expect(body).toContain(gate);
+    expect(body).toContain("ty 1.5.0");
+    expect(body).not.toContain("pnpm check");
+    expect(body).not.toContain("pnpm install");
+    for (const block of shBlocks(body)) {
+      expect(block).not.toMatch(/\bnode\b|\bpnpm\b/);
+    }
+    const c4 = section("Step C4.");
+    expect(c4).toContain("Mimeograph Python project installed in <TARGET>.");
+    expect(c4).toContain("native gate: green (exit 0)");
+    expect(c4).not.toContain("pnpm");
+  });
+});
+
+describe("INSTALL.md path D", () => {
+  test("documents native Go prerequisites and no Node, pnpm, package.json or cage copy", () => {
+    const body = section("Path D.", "##");
+    expect(body).toContain("does not need Node, `pnpm` or `package.json`");
+    expect(body).toContain("Go 1.27");
+    expect(body).toContain("templates/go/");
+    expect(body).toContain("mimeograph");
+    expect(body).toContain("rules/");
+    expect(body).toContain("tools/");
+    expect(body).toContain("overwrite");
+    expect(body).toContain("May I touch CI?");
+    expect(body).toContain("May I push?");
+    expect(body).toContain("ask the human");
+    expect(body).not.toContain("tools/adoption");
+    expect(body).not.toContain("sgconfig");
+  });
+
+  test("does not duplicate rules, pack or Node files inside templates/go", () => {
+    for (const path of [
+      "rules",
+      "tools",
+      "package.json",
+      "pnpm-workspace.yaml",
+      "sgconfig.yml",
+    ]) {
+      expect(existsSync(join(root, "templates/go", path)), path).toBe(false);
+    }
+  });
+
+  test("D1 checks native tools and accepts a previous run", () => {
+    const d1 = section("Step D1.");
+    for (const block of shBlocks(d1)) {
+      expect(block).not.toMatch(/\bnode\b|\bpnpm\b|package\.json/);
+    }
+    expect(d1).toContain("go version");
+    expect(d1).toContain("previous run");
+    expect(d1).toContain("$TARGET/go.mod");
+    expect(d1).toContain("$TARGET/mimeograph.json");
+    expect(d1).toContain("then step D3");
+  });
+
+  test("D2 copies only templates/go and the native scan passes", () => {
+    const body = section("Step D2.");
+    const copy = blockAfter(body, "This copies only");
+    expect(copy).toContain(
+      'git -C "$TARGET" archive FETCH_HEAD templates/go | tar -x -C "$STAGE"',
+    );
+    expect(copy).toContain('cp -R "$STAGE/templates/go/." "$TARGET/"');
+    expect(copy).toContain('git init -b main "$TARGET"');
+    expect(copy).toContain("already has commits");
+    expect(copy).toContain("mimeograph.json");
+    expect(copy).toContain("go.mod");
+    expect(copy).toContain("not empty");
+    expect(copy).not.toMatch(/\bnode\b|\bpnpm\b|package\.json|sgconfig/);
+    expect(copy).not.toContain("tools");
+    expect(copy).not.toContain("rules");
+    const check = blockAfter(body, "Check:");
+    expect(check).toContain('test -f "$TARGET/go.mod"');
+    expect(check).toContain('test -f "$TARGET/mimeograph.json"');
+    expect(check).toContain('test ! -e "$TARGET/package.json"');
+    expect(check).toContain('test ! -e "$TARGET/pnpm-workspace.yaml"');
+    expect(check).toContain('test ! -e "$TARGET/templates"');
+    expect(check).toContain('test ! -e "$TARGET/rules"');
+    expect(check).toContain('test ! -e "$TARGET/tools"');
+    const parent = mkdtempSync(join(tmpdir(), "install-doc-path-d-"));
+    const target = join(parent, "demo-app");
+    const local = localGitEnv();
+    try {
+      const result = runBlock(copy, target, local.env);
+      expect(result.status).toBe(0);
+      expect(result.out).toContain("copy-ok");
+      expect(existsSync(join(target, "go.mod"))).toBe(true);
+      const manifest = JSON.parse(
+        readFileSync(join(target, "mimeograph.json"), "utf8"),
+      ) as { packs?: string[] };
+      expect(manifest.packs).toEqual(["go"]);
+      for (const path of [
+        "package.json",
+        "pnpm-workspace.yaml",
+        "sgconfig.yml",
+        "rules",
+        "tools",
+        "templates",
+      ]) {
+        expect(existsSync(join(target, path)), path).toBe(false);
+      }
+      const checkResult = runBlock(check, target, local.env);
+      expect(checkResult.status).toBe(0);
+      expect(checkResult.out).toBe("ok\n");
+      expect(runScan(target).status).toBe(0);
+    } finally {
+      local.cleanup();
+      rmSync(parent, { recursive: true, force: true });
+    }
+  });
+
+  test("D3 installs Go modules and runs the native gate", () => {
+    const body = section("Step D3.");
+    const gate =
+      'test -z "$(gofmt -l .)" && go vet ./... && go tool golangci-lint run && mimeograph scan && go test -race ./...';
+    expect(body).toContain("go mod download");
+    expect(body).toContain(gate);
+    expect(body).not.toContain("pnpm check");
+    expect(body).not.toContain("pnpm install");
+    for (const block of shBlocks(body)) {
+      expect(block).not.toMatch(/\bnode\b|\bpnpm\b/);
+    }
+    const d4 = section("Step D4.");
+    expect(d4).toContain("Mimeograph Go project installed in <TARGET>.");
+    expect(d4).toContain("internal/features/examplea");
+    expect(d4).toContain("native gate: green (exit 0)");
+    expect(d4).not.toContain("pnpm");
+  });
+
+  test("step 1 and step 2 check Go 1.27 for path D", () => {
+    const step1 = section("Step 1.", "##");
+    expect(step1).toContain("**D. New Go project**");
+    const dLines = step1
+      .split("\n")
+      .filter((line) => line.includes("If the answer is **D**"));
+    expect(dLines.join("\n")).toContain("go version");
+    expect(dLines.join("\n")).toContain("Path D");
+    expect(dLines.join("\n")).toContain("Do not use steps 4 to 9");
+    const step2 = section("Step 2.", "##");
+    expect(step2).toContain("When the answer to step 1 was **D**");
+    expect(step2).toContain("go version");
+    expect(step2).toContain("Go 1.27");
+  });
+});
+
 describe("INSTALL.md path E", { timeout: 60_000 }, () => {
-  test("documents native prerequisites, assembly markers and toolchain gate", () => {
+  test("documents native prerequisites, full target check and toolchain gate", () => {
     const step1 = section("Step 1.", "##");
     expect(step1).toContain("**E. New Rust project**");
     const eLines = step1
@@ -1305,10 +1106,12 @@ describe("INSTALL.md path E", { timeout: 60_000 }, () => {
     expect(step2).toContain("When the answer to step 1 was **E**");
     expect(step2).toContain("rustup --version");
     expect(step2).toContain("rustc --version");
+    expect(step2).toContain("python3 --version");
     expect(step2).toContain("1.99.1");
     expect(step2).toContain("rustfmt");
     expect(step2).toContain("clippy");
     const body = section("Path E.", "##");
+    expect(body).toContain("does not need Node, `pnpm` or `package.json`");
     expect(body).toContain("mimeograph");
     expect(body).toContain("mimeograph.json");
     expect(body).toContain("python3");
@@ -1316,10 +1119,8 @@ describe("INSTALL.md path E", { timeout: 60_000 }, () => {
     expect(body).toContain("1.99.1");
     expect(body).toContain("templates/rust/");
     expect(body).toContain("Cargo.toml");
-    expect(body).toContain("does not need Node");
-    expect(body).toContain("does not copy `tools/adoption/`");
-    expect(body).toContain("`rules/rust/`");
-    expect(body).toContain("`sgconfig.yml`");
+    expect(body).toContain("rules/");
+    expect(body).toContain("tools/");
     expect(body).toContain("overwrite");
     expect(body).toContain("May I touch CI?");
     expect(body).toContain("May I push?");
@@ -1327,6 +1128,8 @@ describe("INSTALL.md path E", { timeout: 60_000 }, () => {
     expect(body).not.toContain("Node 24");
     expect(body).not.toContain("pnpm check");
     expect(body).not.toContain("pnpm install");
+    expect(body).not.toContain("tools/adoption");
+    expect(body).not.toContain("sgconfig");
     const doc = readFileSync(join(root, "INSTALL.md"), "utf8");
     const pathEAt = doc.indexOf("## Path E. New Rust project");
     const e1At = doc.indexOf("### Step E1.");
@@ -1343,6 +1146,7 @@ describe("INSTALL.md path E", { timeout: 60_000 }, () => {
     const tools = e1Blocks[0] ?? "";
     expect(tools).toContain("git --version");
     expect(tools).toContain("mimeograph --version");
+    expect(tools).toContain("python3 --version");
     expect(tools).toContain("rustup --version");
     expect(tools).toContain("rustc --version");
     expect(tools).toContain("cargo fmt --version");
@@ -1350,6 +1154,19 @@ describe("INSTALL.md path E", { timeout: 60_000 }, () => {
     expect(tools).not.toContain("node");
     expect(tools).not.toContain("pnpm");
     expect(tools).not.toContain("package.json");
+    const targetCheck = e1Blocks[1] ?? "";
+    for (const marker of [
+      "dotgit-not-a-directory",
+      "dotgit-empty",
+      "ok-git-only",
+      "rev-parse --show-toplevel",
+      "rev-parse --verify -q HEAD",
+    ]) {
+      expect(targetCheck).toContain(marker);
+    }
+    expect(targetCheck).not.toContain("node");
+    expect(targetCheck).not.toContain("pnpm");
+    expect(targetCheck).not.toContain("package.json");
     expect(e1).toContain("$TARGET/Cargo.toml");
     expect(e1).toContain("$TARGET/mimeograph.json");
     const e2 = section("Step E2.");
@@ -1366,9 +1183,9 @@ describe("INSTALL.md path E", { timeout: 60_000 }, () => {
     expect(copy).not.toContain("node");
     expect(copy).not.toContain("pnpm");
     expect(copy).not.toContain("package.json");
-    expect(copy).not.toContain("tools/adoption");
-    expect(copy).not.toContain("rules/rust");
-    expect(copy).not.toContain("sgconfig.yml");
+    expect(copy).not.toContain("tools");
+    expect(copy).not.toContain("rules");
+    expect(copy).not.toContain("sgconfig");
     expect(e2).toContain('name = "app"');
     expect(e2).toContain("Cargo.lock");
     expect(e2).toContain("src/main.rs");
@@ -1379,7 +1196,6 @@ describe("INSTALL.md path E", { timeout: 60_000 }, () => {
     expect(check).toContain('test -f "$TARGET/mimeograph.json"');
     expect(check).toContain('test ! -e "$TARGET/package.json"');
     expect(check).toContain('test ! -e "$TARGET/pnpm-workspace.yaml"');
-    expect(check).toContain('test ! -e "$TARGET/sgconfig.yml"');
     expect(check).toContain('test ! -e "$TARGET/templates"');
     expect(check).toContain('test ! -e "$TARGET/rules"');
     expect(check).toContain('test ! -e "$TARGET/tools"');
@@ -1416,6 +1232,44 @@ describe("INSTALL.md path E", { timeout: 60_000 }, () => {
     expect(e4).toContain("tests/app.rs");
     expect(e4).toContain("native gate: green (exit 0)");
     expect(e4).not.toContain("pnpm");
+  });
+
+  test("E1 target check handles .git robustness branches without Node", () => {
+    const targetCheck = shBlocks(section("Step E1."))[1] ?? "";
+    const parent = mkdtempSync(join(tmpdir(), "install-doc-path-e-e1-"));
+    try {
+      const missing = join(parent, "missing");
+      expect(runBlock(targetCheck, missing).out).toBe("ok-empty\n");
+      const fileDotGit = join(parent, "file-dotgit");
+      mkdirSync(fileDotGit, { recursive: true });
+      writeFileSync(join(fileDotGit, ".git"), "gitdir: elsewhere\n");
+      expect(runBlock(targetCheck, fileDotGit).out).toBe(
+        "dotgit-not-a-directory\n",
+      );
+      const linkDotGit = join(parent, "link-dotgit");
+      mkdirSync(linkDotGit, { recursive: true });
+      symlinkSync(join(parent, "elsewhere"), join(linkDotGit, ".git"));
+      expect(runBlock(targetCheck, linkDotGit).out).toBe(
+        "dotgit-not-a-directory\n",
+      );
+      const emptyDotGit = join(parent, "empty-dotgit");
+      mkdirSync(join(emptyDotGit, ".git"), { recursive: true });
+      expect(runBlock(targetCheck, emptyDotGit).out).toBe("dotgit-empty\n");
+      const gitOnly = repoWith({}, false);
+      try {
+        expect(runBlock(targetCheck, gitOnly).out).toBe("ok-git-only\n");
+      } finally {
+        rmSync(gitOnly, { recursive: true, force: true });
+      }
+      const committed = repoWith({ "README.md": "base\n" });
+      try {
+        expect(runBlock(targetCheck, committed).out).toBe("not-empty\n");
+      } finally {
+        rmSync(committed, { recursive: true, force: true });
+      }
+    } finally {
+      rmSync(parent, { recursive: true, force: true });
+    }
   });
 
   test("E2 assembles the native Rust project locally and passes mimeograph scan", () => {
@@ -1463,16 +1317,7 @@ describe("INSTALL.md path E", { timeout: 60_000 }, () => {
       );
       expect(check.status).toBe(0);
       expect(check.out).toBe("ok\n");
-      const scan = spawnSync(
-        process.env.MIMEOGRAPH_BIN ?? "mimeograph",
-        ["scan"],
-        {
-          cwd: target,
-          encoding: "utf8",
-          env: { ...process.env, NO_COLOR: "1" },
-        },
-      );
-      expect(scan.status).toBe(0);
+      expect(runScan(target).status).toBe(0);
     } finally {
       local.cleanup();
       rmSync(parent, { recursive: true, force: true });
@@ -1524,5 +1369,74 @@ describe("INSTALL.md path E", { timeout: 60_000 }, () => {
     } finally {
       rmSync(parent, { recursive: true, force: true });
     }
+  });
+});
+
+describe("native documentation content", () => {
+  test("README, adoption docs and limits describe the native binary and pack layout", () => {
+    const readme = readFileSync(join(root, "README.md"), "utf8");
+    expect(readme).toContain("cli/src/packs/");
+    expect(readme).toContain("cli/src/core/");
+    expect(readme).toContain("ast-grep-core 0.51.4");
+    expect(readme).toContain("ty 1.5.0");
+    expect(readme).toContain("# ty: ignore");
+    expect(readme).toContain("mimeograph init");
+    expect(readme).toContain("mimeograph update");
+    expect(readme).toContain("mimeograph scan");
+    expect(readme).not.toContain("@ast-grep/cli");
+    expect(readme).not.toContain("sgconfig");
+    expect(readme).not.toContain("tools/adoption");
+    const adoption = readFileSync(join(root, "docs/adoption.md"), "utf8");
+    expect(adoption).toContain("\n## Configuration\n");
+    expect(adoption).toContain("\n## Language packs\n");
+    expect(adoption).toContain("sourceRoot");
+    expect(adoption).toContain("rule_ids");
+    expect(adoption).toContain("extensions");
+    expect(adoption).toContain("cli/src/packs/");
+    expect(adoption).toContain("ast-grep-core 0.51.4");
+    expect(adoption).toContain("# ty: ignore");
+    expect(adoption).toContain("ty:");
+    expect(adoption).not.toContain("@ast-grep/cli");
+    expect(adoption).not.toContain("sgconfig");
+    expect(adoption).not.toContain("tools/adoption");
+    const limits = readFileSync(join(root, "docs/limits.md"), "utf8");
+    expect(limits).toContain("cli/src/packs/python/");
+    expect(limits).toContain("cli/src/packs/go/");
+    expect(limits).toContain("cli/src/packs/rust/");
+    expect(limits).toContain("ast-grep-core 0.51.4");
+    expect(limits).toContain("cli/src/core/git.rs");
+    expect(limits).toContain("ty:");
+    expect(limits).not.toContain("@ast-grep/cli");
+    expect(limits).not.toContain("sgconfig");
+    expect(limits).not.toContain("tools/adoption");
+  });
+
+  test("AGENTS.md documents native commands, suppressions and ty 1.5.0", () => {
+    const agents = readFileSync(join(root, "AGENTS.md"), "utf8");
+    expect(agents).toContain("pnpm check");
+    expect(agents).toContain("mimeograph scan");
+    expect(agents).toContain("mimeograph init");
+    expect(agents).toContain("mimeograph update");
+    expect(agents).toContain("pnpm ast");
+    expect(agents).toContain("pnpm adoption:init");
+    expect(agents).toContain("pnpm adoption:update");
+    expect(agents).toContain("pnpm release:pack");
+    expect(agents).toContain("ast-grep-core 0.51.4");
+    expect(agents).toContain("ty 1.5.0");
+    expect(agents).toContain("# ty:");
+    expect(agents).not.toContain("ast:test");
+    expect(agents).not.toContain("sgconfig");
+    expect(agents).not.toContain("tools/adoption");
+  });
+
+  test("INSTALL.md and README.md mention mimeograph.json and native packs", () => {
+    const install = readFileSync(join(root, "INSTALL.md"), "utf8");
+    expect(install).toContain("mimeograph.json");
+    expect(install).toContain("mimeograph scan");
+    expect(install).toContain("mimeograph init");
+    expect(install).toContain("mimeograph update");
+    const readme = readFileSync(join(root, "README.md"), "utf8");
+    expect(readme).toContain("mimeograph.json");
+    expect(readme).toContain("cli/src/packs/");
   });
 });
