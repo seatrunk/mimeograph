@@ -325,7 +325,7 @@ jobs:
           }
           process.stdout.write(`${block.join("\n").trimEnd()}\n`);
           NODE
-          bash "$RUNNER_TEMP/install-mimeograph.sh"
+          bash -eo pipefail "$RUNNER_TEMP/install-mimeograph.sh"
   cli-rust:
     runs-on: ubuntu-latest
     timeout-minutes: 15

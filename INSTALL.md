@@ -182,7 +182,7 @@ The first prints `ok`; the second prints the resolved `$TARGET`.
 
 ## Step 5. Strip the template-only files
 
-These belong to Mimeograph itself, not to the new project. This step refuses to run when `TARGET` or `NAME` is not set, when `$TARGET` is not the copied template, or when `$TARGET` already has commits, so that nothing is deleted in the wrong folder. The chain below stops at the first link that fails. If it does not print `step5-ok`, do not run anything else in this step, including the `README.md` replacement, and tell the human why.
+These belong to Mimeograph itself, not to the new project. This step refuses to run when `TARGET` or `NAME` is not set, when `$TARGET` is not the copied template, when `$TARGET` lacks `templates/typescript/.github/workflows/ci.yml`, or when `$TARGET` already has commits, so that nothing is deleted in the wrong folder. The chain below stops at the first link that fails. If it does not print `step5-ok`, do not run anything else in this step, including the `README.md` replacement, and tell the human why.
 
 ```sh
 : "${TARGET:?TARGET is not set: do not run this step, ask the human}" "${NAME:?NAME is not set: do not run this step, ask the human}" \
@@ -190,9 +190,9 @@ These belong to Mimeograph itself, not to the new project. This step refuses to 
   && grep -q '"name": "mimeograph"' "$TARGET/package.json" \
   && if git -C "$TARGET" rev-parse --verify -q HEAD >/dev/null 2>&1; then echo "refused: $TARGET already has commits, so nothing was deleted: ask the human" >&2; false; fi \
   && cd "$TARGET" \
+  && cp templates/typescript/.github/workflows/ci.yml .github/workflows/ci.yml \
   && rm -f INSTALL.md docs/assets/logo-mark.svg docs/assets/logo-wordmark.svg docs/assets/orchestration-stack.svg docs/assets/gate-pipeline.svg docs/assets/adoption-ratchet.svg .github/CODEOWNERS \
   && if [ -d docs/assets ]; then rmdir docs/assets; fi \
-  && cp templates/typescript/.github/workflows/ci.yml .github/workflows/ci.yml \
   && rm -f .github/workflows/release.yml CHANGELOG.md CONTRIBUTING.md SECURITY.md .github/PULL_REQUEST_TEMPLATE.md \
   && rm -rf cli templates rules tools \
   && rm -f *.yml \
@@ -201,7 +201,7 @@ These belong to Mimeograph itself, not to the new project. This step refuses to 
   && echo step5-ok
 ```
 
-It must print `step5-ok`. Anything else means it refused and changed nothing: an error message names the missing variable, a `refused: ... already has commits` message means `$TARGET` has commits and the human must choose another directory, and no output at all means `$TARGET/package.json` is missing or is not the Mimeograph root template.
+It must print `step5-ok`. Anything else means it refused and changed nothing: an error message names the missing variable, a `refused: ... already has commits` message means `$TARGET` has commits and the human must choose another directory, a `cp` error naming `templates/typescript/.github/workflows/ci.yml` means that copy does not have the replacement workflow (for example an older tag or branch), and no output at all means `$TARGET/package.json` is missing or is not the Mimeograph root template.
 
 The new project keeps `LICENSE`, `.github/workflows/`, `AGENTS.md`, `docs/features/`, `docs/limits.md`, `docs/adoption.md`, the example features and the cage probes under `tests/`. Step 5 replaces `.github/workflows/ci.yml` with the new project's workflow and removes Mimeograph's `.github/workflows/release.yml`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md` and `.github/PULL_REQUEST_TEMPLATE.md`. The `mimeograph` binary comes from `PATH`; nothing from the Mimeograph implementation (`cli/`, `rules/`, `tools/`, `templates/`) is copied into the new project. `.github/CODEOWNERS` is template-only because it names Mimeograph's maintainer; create your own for the new project. Do not edit `.github/workflows/ci.yml` after step 5 (hard rule 4).
 

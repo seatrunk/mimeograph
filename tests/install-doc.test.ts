@@ -415,6 +415,43 @@ describe("INSTALL.md Path A", () => {
     }
   });
 
+  test("step 5 leaves the template untouched when the replacement workflow is missing", () => {
+    const templateFiles: Record<string, string> = {
+      "package.json": '{ "name": "mimeograph", "private": true }\n',
+      "AGENTS.md": "# AGENTS.md (Mimeograph)\n",
+      "README.md": "# Mimeograph\n",
+      "INSTALL.md": "# INSTALL.md\n",
+      LICENSE: "MIT\n",
+      "docs/assets/logo-mark.svg": "<svg/>\n",
+      "docs/adoption.md": "# Adoption\n",
+      ".github/CODEOWNERS": "* @mar-galho\n",
+      ".github/PULL_REQUEST_TEMPLATE.md": "## Summary\n",
+      ".github/workflows/ci.yml": "name: ci\n",
+      ".github/workflows/release.yml": "name: release\n",
+      "CHANGELOG.md": "# Changelog\n",
+      "cli/Cargo.toml": "[package]\n",
+      "rules/core/no-comments.yml": "id: no-comments\n",
+      "tools/seed.mts": "export {};\n",
+      "templates/rust/Cargo.toml": "[package]\n",
+      "tests/docs-consistency.test.ts": "export {};\n",
+    };
+    const fresh = repoWith(templateFiles, false);
+    try {
+      const result = runBlock(
+        blockAfter(section("Step 5.", "##"), "The chain below"),
+        fresh,
+      );
+      expect(result.status).not.toBe(0);
+      expect(result.out).not.toContain("step5-ok");
+      for (const [path, content] of Object.entries(templateFiles)) {
+        expect(existsSync(join(fresh, path)), path).toBe(true);
+        expect(readFileSync(join(fresh, path), "utf8"), path).toBe(content);
+      }
+    } finally {
+      rmSync(fresh, { recursive: true, force: true });
+    }
+  });
+
   test("step 6 guard refuses a committed target and passes on a fresh copy", () => {
     const files: Record<string, string> = {
       "package.json": '{ "name": "mimeograph" }\n',

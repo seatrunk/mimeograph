@@ -1150,5 +1150,8 @@ describe("release packaging", { timeout: 60_000 }, () => {
     expect(job).toContain("pnpm check");
     expect(job).not.toContain("releases/download/v0.2.0");
     expect(job).not.toContain("rm -rf cli templates rules tools");
+    expect(job).toContain(
+      'bash -eo pipefail "$RUNNER_TEMP/install-mimeograph.sh"',
+    );
   });
 });
