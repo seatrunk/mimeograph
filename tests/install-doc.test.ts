@@ -252,9 +252,9 @@ describe("INSTALL.md Path A", () => {
     expect(strip).not.toContain("tools/adoption");
     expect(strip).not.toContain("sgconfig");
     const step5Check = blockAfter(step5, "Check:");
-    expect(step5Check).toContain('test ! -e rules');
-    expect(step5Check).toContain('test ! -e tools');
-    expect(step5Check).toContain('test ! -e cli');
+    expect(step5Check).toContain("test ! -e rules");
+    expect(step5Check).toContain("test ! -e tools");
+    expect(step5Check).toContain("test ! -e cli");
     const step6 = section("Step 6.", "##");
     expect(step6).toContain('grep -q \'"name": "mimeograph"\'');
     const step7 = section("Step 7.", "##");
@@ -272,7 +272,7 @@ describe("INSTALL.md Path A", () => {
       "AGENTS.md": "# AGENTS.md (Mimeograph)\n",
       "README.md": "# Mimeograph\n",
       "INSTALL.md": "# INSTALL.md\n",
-      "LICENSE": "MIT\n",
+      LICENSE: "MIT\n",
       "docs/assets/logo-mark.svg": "<svg/>\n",
       "docs/assets/logo-wordmark.svg": "<svg/>\n",
       "docs/assets/orchestration-stack.svg": "<svg/>\n",
@@ -631,9 +631,7 @@ describe("INSTALL.md path B", () => {
 
   test("B4 skip rule and Path B text carry the native commands", () => {
     const b4 = section("Step B4.");
-    const skip = b4
-      .split("\n")
-      .find((line) => line.startsWith("**Skip if**"));
+    const skip = b4.split("\n").find((line) => line.startsWith("**Skip if**"));
     expect(skip).toContain("no `$TARGET/package.json`");
     expect(skip).toContain("`pnpm ast`");
     expect(skip).not.toContain("@ast-grep/cli");
@@ -650,7 +648,7 @@ describe("INSTALL.md path B", () => {
   test("B5, B6 and B7 carry the base branch forward with mimeograph", () => {
     const b5 = section("Step B5.");
     expect(b5).toContain("remember the branch");
-    expect(b5).toContain("cd \"$TARGET\" && mimeograph init");
+    expect(b5).toContain('cd "$TARGET" && mimeograph init');
     expect(b5).toContain("ast-grep-ignore");
     expect(b5).toContain("# ty: ignore");
     expect(b5).toContain("refuses");

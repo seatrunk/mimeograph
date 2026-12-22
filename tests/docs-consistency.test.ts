@@ -86,7 +86,8 @@ function readPackRuleIds(packId: string): string[] {
     throw new Error(`${packId} pack has no mod.rs`);
   }
   const source = readFileSync(modPath, "utf8");
-  const fnPattern = /fn rule_ids\(&self\) -> &'static \[&'static str\] \{[\s\S]*?&\[([\s\S]*?)\]\s*\}/;
+  const fnPattern =
+    /fn rule_ids\(&self\) -> &'static \[&'static str\] \{[\s\S]*?&\[([\s\S]*?)\]\s*\}/;
   const fnMatch = fnPattern.exec(source);
   const constMatch = /const RULE_IDS:[^=]*=\s*&\[([\s\S]*?)\];/.exec(source);
   const body = fnMatch?.[1] ?? constMatch?.[1];
@@ -125,13 +126,7 @@ function readPacks(): Record<string, readonly string[]> {
 
 function readYamlRuleIds(): string[] {
   const ids: string[] = [];
-  for (const directory of [
-    "core",
-    "second-error",
-    "python",
-    "go",
-    "rust",
-  ]) {
+  for (const directory of ["core", "second-error", "python", "go", "rust"]) {
     const ruleDir = join(root, "rules", directory);
     for (const name of readdirSync(ruleDir)) {
       if (!name.endsWith(".yml")) {
@@ -328,12 +323,7 @@ describe("documentation consistency", () => {
   test("rule tables match the four packs and existing rule files", () => {
     const file = readDoc("docs/adoption.md");
     const packs = readPacks();
-    expect(Object.keys(packs)).toEqual([
-      "go",
-      "python",
-      "rust",
-      "typescript",
-    ]);
+    expect(Object.keys(packs)).toEqual(["go", "python", "rust", "typescript"]);
     const yamlIds = readYamlRuleIds();
     const declared = new Set(Object.values(packs).flat());
     for (const ruleId of yamlIds) {
