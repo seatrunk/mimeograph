@@ -2,10 +2,6 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
-import goPack from "../tools/adoption/packs/go/index.mts";
-import pythonPack from "../tools/adoption/packs/python/index.mts";
-import rustPack from "../tools/adoption/packs/rust/index.mts";
-import typescriptPack from "../tools/adoption/packs/typescript/index.mts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
@@ -14,18 +10,21 @@ interface DocFile {
   readonly content: string;
 }
 
-interface PackageScripts {
-  readonly root: readonly string[];
-  readonly templates: Readonly<Record<string, readonly string[]>>;
-}
-
 interface RuleDocumentation {
   readonly ruleId: string;
   readonly ruleFile: string;
   readonly line: number;
 }
 
-const removedSymbols = ["CI_RUNS_ON"] as const;
+const removedSymbols = ["CI_RUNS_ON", "tools/adoption/"] as const;
+
+const activeDocs = [
+  "README.md",
+  "INSTALL.md",
+  "AGENTS.md",
+  "docs/adoption.md",
+  "docs/limits.md",
+] as const;
 
 const pnpmNonScriptTokens = new Set([
   "add",
@@ -52,6 +51,8 @@ const pnpmPattern = /\bpnpm\s+([A-Za-z][A-Za-z0-9_-]*(?::[A-Za-z0-9_-]+)*)/g;
 
 const markdownLinkPattern = /\]\(([^)\s]+)(?:\s+["'][^"']*["'])?\)/g;
 
+const allowedRulePrefixes = ["rules/", "cli/src/packs/"] as const;
+
 function readDoc(path: string): DocFile {
   return { path, content: readFileSync(join(root, path), "utf8") };
 }
@@ -64,7 +65,8 @@ function readJsonObject(path: string): Record<string, unknown> {
   return parsed as Record<string, unknown>;
 }
 
-function readScripts(path: string): string[] {
+function readRootScripts(): string[] {
+  const path = join(root, "package.json");
   const manifest = readJsonObject(path);
   const scripts = manifest.scripts;
   if (
@@ -77,16 +79,74 @@ function readScripts(path: string): string[] {
   return Object.keys(scripts);
 }
 
-function readPackageScripts(rootPath: string): PackageScripts {
-  const templatesDir = join(rootPath, "templates");
-  const templates: Record<string, readonly string[]> = {};
-  for (const entry of readdirSync(templatesDir, { withFileTypes: true })) {
-    const manifestPath = join(templatesDir, entry.name, "package.json");
-    if (entry.isDirectory() && existsSync(manifestPath)) {
-      templates[entry.name] = readScripts(manifestPath);
+function readPackRuleIds(packId: string): string[] {
+  const packDir = join(root, "cli/src/packs", packId);
+  const modPath = join(packDir, "mod.rs");
+  if (!existsSync(modPath)) {
+    throw new Error(`${packId} pack has no mod.rs`);
+  }
+  const source = readFileSync(modPath, "utf8");
+  const fnPattern =
+    /fn rule_ids\(&self\) -> &'static \[&'static str\] \{[\s\S]*?&\[([\s\S]*?)\]\s*\}/;
+  const fnMatch = fnPattern.exec(source);
+  const constMatch = /const RULE_IDS:[^=]*=\s*&\[([\s\S]*?)\];/.exec(source);
+  const body = fnMatch?.[1] ?? constMatch?.[1];
+  if (body === undefined) {
+    throw new Error(`${packId} pack does not declare rule ids`);
+  }
+  const ids = [...body.matchAll(/"([^"]+)"/g)].map((match) => match[1] ?? "");
+  if (ids.length === 0) {
+    throw new Error(`${packId} pack declares no rule ids`);
+  }
+  const sources = readdirSync(packDir)
+    .filter((name) => name.endsWith(".rs"))
+    .map((name) => readFileSync(join(packDir, name), "utf8"));
+  for (const ruleId of ids) {
+    if (!sources.some((text) => text.includes(`"${ruleId}"`))) {
+      throw new Error(
+        `${packId} pack declares rule "${ruleId}" without an implementation in cli/src/packs/${packId}/`,
+      );
     }
   }
-  return { root: readScripts(join(rootPath, "package.json")), templates };
+  return ids;
+}
+
+function readPacks(): Record<string, readonly string[]> {
+  const packsDir = join(root, "cli/src/packs");
+  const packIds = readdirSync(packsDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+  const packs: Record<string, readonly string[]> = {};
+  for (const packId of packIds) {
+    packs[packId] = readPackRuleIds(packId);
+  }
+  return packs;
+}
+
+function readYamlRuleIds(): string[] {
+  const ids: string[] = [];
+  for (const directory of [
+    "core",
+    "second-error",
+    "python",
+    "go",
+    "rust",
+  ]) {
+    const ruleDir = join(root, "rules", directory);
+    for (const name of readdirSync(ruleDir)) {
+      if (!name.endsWith(".yml")) {
+        continue;
+      }
+      const text = readFileSync(join(ruleDir, name), "utf8");
+      const match = /^id:\s*(\S+)\s*$/m.exec(text);
+      if (match?.[1] === undefined) {
+        throw new Error(`rules/${directory}/${name} has no id`);
+      }
+      ids.push(match[1]);
+    }
+  }
+  return ids.sort();
 }
 
 function stripBackticks(value: string): string {
@@ -137,6 +197,10 @@ function parseRuleTables(markdown: string): RuleDocumentation[] {
   return entries;
 }
 
+function hasAllowedRulePrefix(ruleFile: string): boolean {
+  return allowedRulePrefixes.some((prefix) => ruleFile.startsWith(prefix));
+}
+
 function checkRuleTables(
   markdownPath: string,
   markdown: string,
@@ -152,11 +216,11 @@ function checkRuleTables(
       );
     }
     documented.add(entry.ruleId);
-    if (
-      (entry.ruleFile.startsWith("rules/") ||
-        entry.ruleFile.startsWith("tools/adoption/packs/")) &&
-      !exists(entry.ruleFile)
-    ) {
+    if (!hasAllowedRulePrefix(entry.ruleFile)) {
+      diagnostics.push(
+        `${markdownPath}:${entry.line}: rule file "${entry.ruleFile}" for rule "${entry.ruleId}" must be under rules/ or cli/src/packs/`,
+      );
+    } else if (!exists(entry.ruleFile)) {
       diagnostics.push(
         `${markdownPath}:${entry.line}: rule file "${entry.ruleFile}" for rule "${entry.ruleId}" does not exist`,
       );
@@ -185,17 +249,12 @@ function checkRuleTables(
   return diagnostics;
 }
 
-function checkPnpmScripts(file: DocFile, scripts: PackageScripts): string[] {
+function checkPnpmScripts(
+  file: DocFile,
+  rootScripts: readonly string[],
+): string[] {
   const diagnostics: string[] = [];
-  const allowed = new Set(scripts.root);
-  const templateEntries = Object.entries(scripts.templates);
-  for (const [template, templateScripts] of templateEntries) {
-    if (file.content.includes(`templates/${template}`)) {
-      for (const script of templateScripts) {
-        allowed.add(script);
-      }
-    }
-  }
+  const allowed = new Set(rootScripts);
   const seen = new Set<string>();
   for (const match of file.content.matchAll(pnpmPattern)) {
     const name = match[1];
@@ -269,12 +328,18 @@ function checkRemovedSymbols(
 describe("documentation consistency", () => {
   test("rule tables match the four packs and existing rule files", () => {
     const file = readDoc("docs/adoption.md");
-    const packs: Record<string, readonly string[]> = {
-      typescript: typescriptPack.ruleIds(),
-      python: pythonPack.ruleIds(),
-      go: goPack.ruleIds(),
-      rust: rustPack.ruleIds(),
-    };
+    const packs = readPacks();
+    expect(Object.keys(packs)).toEqual([
+      "go",
+      "python",
+      "rust",
+      "typescript",
+    ]);
+    const yamlIds = readYamlRuleIds();
+    const declared = new Set(Object.values(packs).flat());
+    for (const ruleId of yamlIds) {
+      expect(declared.has(ruleId), ruleId).toBe(true);
+    }
     const diagnostics = checkRuleTables(
       file.path,
       file.content,
@@ -285,7 +350,7 @@ describe("documentation consistency", () => {
   });
 
   test("README, INSTALL and adoption scripts and links exist", () => {
-    const scripts = readPackageScripts(root);
+    const scripts = readRootScripts();
     const exists = (path: string): boolean => existsSync(join(root, path));
     const docs = ["README.md", "INSTALL.md", "docs/adoption.md"].map(readDoc);
     const diagnostics = docs.flatMap((file) => [
@@ -295,13 +360,8 @@ describe("documentation consistency", () => {
     expect(diagnostics).toEqual([]);
   });
 
-  test("documentation does not mention removed symbols", () => {
-    const docs = [
-      "README.md",
-      "INSTALL.md",
-      "docs/adoption.md",
-      "docs/limits.md",
-    ].map(readDoc);
+  test("active documentation does not mention removed symbols", () => {
+    const docs = activeDocs.map(readDoc);
     const diagnostics = docs.flatMap((file) =>
       checkRemovedSymbols(file, removedSymbols),
     );
@@ -355,6 +415,24 @@ describe("documentation consistency", () => {
     ]);
   });
 
+  test("rule table verifier rejects a legacy or unknown rule file prefix", () => {
+    const table = [
+      "| Rule id | Rule file |",
+      "| --- | --- |",
+      "| `demo-rule` | `tools/adoption/packs/demo/boundary.mts` |",
+      "| `native-rule` | `cli/src/packs/demo/mod.rs` |",
+    ].join("\n");
+    const diagnostics = checkRuleTables(
+      "docs/simulated.md",
+      table,
+      { demo: ["demo-rule", "native-rule"] },
+      () => true,
+    );
+    expect(diagnostics).toEqual([
+      'docs/simulated.md:3: rule file "tools/adoption/packs/demo/boundary.mts" for rule "demo-rule" must be under rules/ or cli/src/packs/',
+    ]);
+  });
+
   test("verifiers report a missing script and a broken link", () => {
     const file: DocFile = {
       path: "docs/simulated.md",
@@ -364,10 +442,7 @@ describe("documentation consistency", () => {
         "Run `pnpm check` and `pnpm ghost-script`.",
       ].join("\n"),
     };
-    const scripts: PackageScripts = {
-      root: ["check"],
-      templates: { python: ["only-in-python"] },
-    };
+    const scripts = ["check"];
     const exists = (path: string): boolean => path === "docs/exists.md";
     expect(checkPnpmScripts(file, scripts)).toEqual([
       'docs/simulated.md: pnpm script "ghost-script" does not exist in package.json',
@@ -377,13 +452,15 @@ describe("documentation consistency", () => {
     ]);
   });
 
-  test("removed-symbol verifier reports CI_RUNS_ON", () => {
+  test("removed-symbol verifier reports CI_RUNS_ON and tools/adoption/", () => {
     const file: DocFile = {
       path: "docs/simulated.md",
-      content: "The removed CI_RUNS_ON variable must not return.\n",
+      content:
+        "The removed CI_RUNS_ON variable must not return.\nDo not mention tools/adoption/ in active docs.\n",
     };
     expect(checkRemovedSymbols(file, removedSymbols)).toEqual([
       'docs/simulated.md:1: removed symbol "CI_RUNS_ON" must not appear',
+      'docs/simulated.md:2: removed symbol "tools/adoption/" must not appear',
     ]);
   });
 });
