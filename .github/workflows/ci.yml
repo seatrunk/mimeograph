@@ -158,7 +158,7 @@ jobs:
           if (
               pkg["name"] != "app"
               or pkg["edition"] != "2024"
-              or pkg.get("rust_version") != "1.99.1"
+              or pkg["rust_version"] != "1.99.1"
           ):
               raise SystemExit("unexpected package metadata")
           if len(pkg["dependencies"]) != 0:
