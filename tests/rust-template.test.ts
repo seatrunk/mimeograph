@@ -154,15 +154,11 @@ interface AstResult {
 function runScan(dir: string): Promise<AstResult> {
   const env = { ...process.env, NO_COLOR: "1" };
   return new Promise((resolve, reject) => {
-    const child = spawn(
-      process.env.MIMEOGRAPH_BIN ?? "mimeograph",
-      ["scan"],
-      {
-        cwd: dir,
-        env,
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
+    const child = spawn(process.env.MIMEOGRAPH_BIN ?? "mimeograph", ["scan"], {
+      cwd: dir,
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
     let stdout = "";
     let stderr = "";
     child.stdout.setEncoding("utf8");

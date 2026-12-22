@@ -254,10 +254,7 @@ describe.concurrent(
       expect(environment).toContain('python-version = "3.13"');
       const src = tomlSection(pyproject, "tool.ty.src");
       expect(src).toContain('include = ["src", "tests"]');
-      const lock = readFileSync(
-        join(root, "templates/python/uv.lock"),
-        "utf8",
-      );
+      const lock = readFileSync(join(root, "templates/python/uv.lock"), "utf8");
       expect(lock).toContain('name = "ty"');
       expect(lock).toContain('version = "1.5.0"');
     });
