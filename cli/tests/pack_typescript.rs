@@ -416,6 +416,7 @@ fn symlink_scope_ignores_outside_links_and_reports_inside_links_without_reading_
         "outside/real.ts",
         "// nope\nexport const real = 1;\n",
     )?;
+    fs::create_dir_all(root.path().join("scripts"))?;
     let _outside_created = make_symlink(
         Path::new("../assets/target.txt"),
         &root.path().join("scripts/link.ts"),
