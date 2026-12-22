@@ -208,26 +208,43 @@ sha256sum -c SHA256SUMS.txt
 
 Every line must print `OK`. If any line fails, do not unpack or run the files.
 
+Releases after `0.2.0` also publish GitHub build provenance attestations for each binary archive, the source archive and `SHA256SUMS.txt`. For those releases, verify a downloaded artifact with:
+
+```sh
+gh attestation verify mimeograph-<version>-x86_64-unknown-linux-gnu.tar.gz --repo seatrunk/mimeograph
+```
+
+Replace the archive name with any of the five published files you downloaded. Releases up to and including `0.2.0` do not have attestations, so `gh attestation verify` applies only to releases after `0.2.0`.
+
 ---
 
 ## CI Workflows
 
-Mimeograph ships with three GitHub Actions workflows running on `ubuntu-latest`. `ci.yml` and `prova-vermelho.yml` cancel concurrent runs on the same ref, while `release.yml` serializes runs per ref (`cancel-in-progress: false`).
+Mimeograph ships with three GitHub Actions workflows. `ci.yml` and `prova-vermelho.yml` cancel concurrent runs on the same ref, while `release.yml` serializes runs per ref (`cancel-in-progress: false`).
 
-- **[.github/workflows/ci.yml](./.github/workflows/ci.yml):** runs on pushes to `main` and pull requests with full git history (`fetch-depth: 0`) across five jobs:
+- **[.github/workflows/ci.yml](./.github/workflows/ci.yml):** runs on pushes to `main` and pull requests with full git history (`fetch-depth: 0`) across six jobs:
   - `cli-rust`: checks Rust `1.99.1`, runs `cargo fmt`, strict `cargo clippy`, `cargo test --all-targets --locked`, builds the release binary, verifies `mimeograph --version`, uploads the Linux binary artifact and times `mimeograph scan`.
   - `check`: downloads the `mimeograph` binary, adds it to `PATH`, installs Node from `.nvmrc` and `pnpm` from `packageManager`, then runs `pnpm check`.
   - `python-template`: archives `templates/python` untouched into a fresh repo and runs `uv sync --frozen` plus the native gate `uv run ruff check && uv run ruff format --check && mimeograph scan && uv run ty check --error-on-warning && uv run pytest` with no Node or `pnpm`.
   - `go-template`: archives `templates/go` untouched into a fresh repo and runs `go mod download` plus the native gate `test -z "$(gofmt -l .)" && go vet ./... && go tool golangci-lint run && mimeograph scan && go test -race ./...` with no Node or `pnpm`.
   - `rust-template`: archives `templates/rust` untouched into a fresh repo, verifies Cargo metadata and Rust `1.99.1`, and runs `cargo fmt --all -- --check && cargo clippy --all-targets --all-features --locked -- -D warnings && mimeograph scan && cargo test --all-targets --locked` with no Node or `pnpm`.
+  - `typescript-template`: assembles the root TypeScript template into a fresh repo, runs Steps 5 and 6 from [INSTALL.md](./INSTALL.md), installs dependencies, runs `pnpm check`, and executes the `Install mimeograph` step extracted from `templates/typescript/.github/workflows/ci.yml` under `bash -eo pipefail`.
 - **[.github/workflows/prova-vermelho.yml](./.github/workflows/prova-vermelho.yml):** runs on pull requests to verify that newly added or modified tests actually fail against the base branch (preventing no-op tests).
-- **[.github/workflows/release.yml](./.github/workflows/release.yml):** runs on `v<major>.<minor>.<patch>` tags and manual dry-run dispatches with read-only workflow permissions, validates the version against `package.json` and `cli/Cargo.toml`, builds the four OS/arch binaries, runs `pnpm check`, packs and verifies `SHA256SUMS.txt`, and publishes the GitHub Release only from a job restricted to `refs/tags/v*` with `contents: write`.
+- **[.github/workflows/release.yml](./.github/workflows/release.yml):** runs on `v<major>.<minor>.<patch>` tags and manual dry-run dispatches with read-only workflow permissions, validates the version against `package.json` and `cli/Cargo.toml`, builds the four OS/arch binaries, runs `pnpm check`, packs and verifies `SHA256SUMS.txt` and extracts release notes from `CHANGELOG.md`. Only the `publish` job, restricted to `refs/tags/v*`, receives `contents: write`, `id-token: write` and `attestations: write`; it verifies the checksums, creates build provenance attestations for the archives and `SHA256SUMS.txt`, and publishes the GitHub Release.
 
 ---
 
 ## Limits
 
 The cage is syntactic and enforces only what it explicitly lists — never semantic correctness or security invariants outside its rules. See [docs/limits.md](./docs/limits.md) for the full, declared list of what each language pack does not catch.
+
+## Contributing
+
+See [CONTRIBUTING.md](./CONTRIBUTING.md) for one-scope pull requests, gate commands, required checks, the red-proof rule and release notes. Contributors are expected to follow [AGENTS.md](./AGENTS.md).
+
+## Security
+
+Report suspected vulnerabilities privately as described in [SECURITY.md](./SECURITY.md). Do not open a public issue for security reports.
 
 ## License
 
