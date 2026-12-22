@@ -280,6 +280,20 @@ describe("INSTALL.md Path A", () => {
     const step5 = section("Step 5.", "##");
     const strip = blockAfter(step5, "The chain below");
     expect(strip).toContain("rm -rf cli templates rules tools");
+    expect(strip).toContain(
+      "cp templates/typescript/.github/workflows/ci.yml .github/workflows/ci.yml",
+    );
+    expect(strip).toContain(".github/workflows/release.yml");
+    expect(strip).toContain("CHANGELOG.md");
+    expect(strip).toContain("CONTRIBUTING.md");
+    expect(strip).toContain("SECURITY.md");
+    expect(strip).toContain(".github/PULL_REQUEST_TEMPLATE.md");
+    const copyCiAt = strip.indexOf(
+      "cp templates/typescript/.github/workflows/ci.yml .github/workflows/ci.yml",
+    );
+    const removeTemplatesAt = strip.indexOf("rm -rf cli templates rules tools");
+    expect(copyCiAt).toBeGreaterThan(-1);
+    expect(removeTemplatesAt).toBeGreaterThan(copyCiAt);
     expect(strip).toContain("tests/docs-consistency.test.ts");
     expect(strip).not.toContain("tools/adoption");
     expect(strip).not.toContain("sgconfig");
@@ -287,6 +301,16 @@ describe("INSTALL.md Path A", () => {
     expect(step5Check).toContain("test ! -e rules");
     expect(step5Check).toContain("test ! -e tools");
     expect(step5Check).toContain("test ! -e cli");
+    expect(step5Check).toContain("test ! -e .github/workflows/release.yml");
+    expect(step5Check).toContain("test ! -e CHANGELOG.md");
+    expect(step5Check).toContain("test ! -e CONTRIBUTING.md");
+    expect(step5Check).toContain("test ! -e SECURITY.md");
+    expect(step5Check).toContain("test ! -e .github/PULL_REQUEST_TEMPLATE.md");
+    expect(step5Check).toContain("test -f .github/workflows/ci.yml");
+    expect(text).not.toContain("ci.yml copied unchanged");
+    expect(text).not.toContain(
+      "copies the template's `.github/workflows/ci.yml` unchanged",
+    );
     const step6 = section("Step 6.", "##");
     expect(step6).toContain('grep -q \'"name": "mimeograph"\'');
     const step7 = section("Step 7.", "##");
@@ -314,12 +338,19 @@ describe("INSTALL.md Path A", () => {
       "docs/limits.md": "# Limits\n",
       "docs/features/README.md": "# Feature Map\n",
       ".github/CODEOWNERS": "* @mar-galho\n",
+      ".github/PULL_REQUEST_TEMPLATE.md": "## Summary\n",
       ".github/workflows/ci.yml": "name: ci\n",
+      ".github/workflows/release.yml": "name: release\n",
+      ".github/workflows/prova-vermelho.yml": "name: prova\n",
+      "CHANGELOG.md": "# Changelog\n",
+      "CONTRIBUTING.md": "# Contributing\n",
+      "SECURITY.md": "# Security\n",
       "cli/Cargo.toml": "[package]\n",
       "rules/core/no-comments.yml": "id: no-comments\n",
       "tools/seed.mts": "export {};\n",
       "sgconfig.yml": "ruleDirs: []\n",
       "templates/rust/Cargo.toml": "[package]\n",
+      "templates/typescript/.github/workflows/ci.yml": "name: project-ci\n",
       "tests/gate.test.ts": "export {};\n",
       "tests/adoption-unit.test.ts": "export {};\n",
       "tests/docs-consistency.test.ts": "export {};\n",
@@ -349,6 +380,11 @@ describe("INSTALL.md Path A", () => {
         "INSTALL.md",
         "docs/assets",
         ".github/CODEOWNERS",
+        ".github/PULL_REQUEST_TEMPLATE.md",
+        ".github/workflows/release.yml",
+        "CHANGELOG.md",
+        "CONTRIBUTING.md",
+        "SECURITY.md",
         "cli",
         "templates",
         "rules",
@@ -366,10 +402,14 @@ describe("INSTALL.md Path A", () => {
         "docs/adoption.md",
         "docs/features/README.md",
         ".github/workflows/ci.yml",
+        ".github/workflows/prova-vermelho.yml",
         "tests/gate.test.ts",
       ]) {
         expect(existsSync(join(fresh, path)), path).toBe(true);
       }
+      expect(
+        readFileSync(join(fresh, ".github/workflows/ci.yml"), "utf8"),
+      ).toBe("name: project-ci\n");
     } finally {
       rmSync(fresh, { recursive: true, force: true });
     }

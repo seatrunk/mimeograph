@@ -185,6 +185,147 @@ jobs:
       - run: |
           cd "$RUST_TEMPLATE_DIR"
           cargo fmt --all -- --check && cargo clippy --all-targets --all-features --locked -- -D warnings && mimeograph scan && cargo test --all-targets --locked
+  typescript-template:
+    needs: cli-rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mimeograph-linux-x86_64
+          path: ${{ runner.temp }}/mimeograph-bin
+      - run: |
+          chmod +x "$RUNNER_TEMP/mimeograph-bin/mimeograph"
+          echo "$RUNNER_TEMP/mimeograph-bin" >> "$GITHUB_PATH"
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+      - name: Assemble the TypeScript template project
+        run: |
+          TARGET="$(mktemp -d)"
+          git init -q -b main "$TARGET"
+          git archive HEAD | tar -x -C "$TARGET"
+          echo "TYPESCRIPT_TEMPLATE_DIR=$TARGET" >> "$GITHUB_ENV"
+      - name: Run Step 5 and Step 6 from INSTALL.md
+        run: |
+          TARGET="$TYPESCRIPT_TEMPLATE_DIR"
+          NAME="demo-app"
+          export TARGET NAME
+          node --input-type=commonjs <<'NODE'
+          const fs = require("node:fs");
+          const { spawnSync } = require("node:child_process");
+
+          const text = fs.readFileSync("INSTALL.md", "utf8");
+          const section = (heading, nextHeading) => {
+            const start = text.indexOf(`\n## ${heading}`);
+            if (start === -1) {
+              throw new Error(`missing section ${heading}`);
+            }
+            const next = text.indexOf(`\n## ${nextHeading}`, start + 1);
+            return text.slice(start, next === -1 ? undefined : next);
+          };
+          const shBlocks = (body) =>
+            [...body.matchAll(/```sh\n([\s\S]*?)```/g)].map((match) => match[1]);
+          const run = (block) => {
+            const result = spawnSync("sh", ["-ec", block], { stdio: "inherit" });
+            if (result.status !== 0) {
+              process.exit(result.status ?? 1);
+            }
+          };
+
+          for (const block of shBlocks(section("Step 5.", "Step 6."))) {
+            run(block);
+          }
+
+          const step6 = section("Step 6.", "Step 7.");
+          const guard = shBlocks(step6).find((block) =>
+            block.includes("guard-ok"),
+          );
+          if (guard === undefined) {
+            throw new Error("Step 6 guard not found");
+          }
+          run(guard);
+
+          const target = process.env.TARGET;
+          const name = process.env.NAME;
+          const packagePath = `${target}/package.json`;
+          const packageText = fs.readFileSync(packagePath, "utf8");
+          const updatedPackage = packageText.replace(
+            '"name": "mimeograph"',
+            `"name": "${name}"`,
+          );
+          if (updatedPackage === packageText) {
+            throw new Error("package.json name was not replaced");
+          }
+          fs.writeFileSync(packagePath, updatedPackage);
+
+          const agentsPath = `${target}/AGENTS.md`;
+          const agentsText = fs.readFileSync(agentsPath, "utf8");
+          const updatedAgents = agentsText.replace(
+            "# AGENTS.md (Mimeograph)",
+            "# AGENTS.md",
+          );
+          if (updatedAgents === agentsText) {
+            throw new Error("AGENTS.md first line was not replaced");
+          }
+          fs.writeFileSync(agentsPath, updatedAgents);
+
+          for (const block of shBlocks(step6).filter((block) =>
+            block.includes("require('./package.json').name"),
+          )) {
+            run(block);
+          }
+          NODE
+      - name: Install dependencies
+        run: |
+          cd "$TYPESCRIPT_TEMPLATE_DIR"
+          pnpm install --frozen-lockfile
+      - name: Check
+        env:
+          MIMEOGRAPH_BIN: ${{ runner.temp }}/mimeograph-bin/mimeograph
+        run: |
+          cd "$TYPESCRIPT_TEMPLATE_DIR"
+          pnpm check
+      - name: Run the template CI download step
+        run: |
+          cmp -s templates/typescript/.github/workflows/ci.yml "$TYPESCRIPT_TEMPLATE_DIR/.github/workflows/ci.yml"
+          WORKFLOW="$TYPESCRIPT_TEMPLATE_DIR/.github/workflows/ci.yml" node --input-type=commonjs <<'NODE' > "$RUNNER_TEMP/install-mimeograph.sh"
+          const fs = require("node:fs");
+
+          const lines = fs.readFileSync(process.env.WORKFLOW, "utf8").split("\n");
+          const stepAt = lines.findIndex(
+            (line) => line.trim() === "- name: Install mimeograph",
+          );
+          if (stepAt === -1) {
+            throw new Error("Install mimeograph step not found");
+          }
+          const runAt = lines.findIndex(
+            (line, index) => index > stepAt && line.trim() === "run: |",
+          );
+          if (runAt === -1) {
+            throw new Error("Install mimeograph run block not found");
+          }
+          const indent = (lines[runAt + 1].match(/^ */) ?? [""])[0].length;
+          if (indent === 0) {
+            throw new Error("Install mimeograph run block is not indented");
+          }
+          const block = [];
+          for (let index = runAt + 1; index < lines.length; index += 1) {
+            const line = lines[index];
+            const leading = (line.match(/^ */) ?? [""])[0].length;
+            if (line.trim() !== "" && leading < indent) {
+              break;
+            }
+            block.push(line.slice(indent));
+          }
+          process.stdout.write(`${block.join("\n").trimEnd()}\n`);
+          NODE
+          bash "$RUNNER_TEMP/install-mimeograph.sh"
   cli-rust:
     runs-on: ubuntu-latest
     timeout-minutes: 15
