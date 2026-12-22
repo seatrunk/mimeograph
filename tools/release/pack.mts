@@ -1,83 +1,103 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const semverPattern = /^\d+\.\d+\.\d+$/;
-const adoptionPaths = [
-  "sgconfig.yml",
-  "rules",
-  "tools/adoption",
-  "INSTALL.md",
-  "docs/adoption.md",
-  "docs/limits.md",
-  "LICENSE",
-];
 
 interface Options {
   readonly version: string;
   readonly out: string;
+  readonly binariesDir?: string;
 }
 
 interface PackageManifest {
   readonly version?: unknown;
 }
 
+interface Artifact {
+  readonly name: string;
+  readonly data: Buffer;
+}
+
 function parseArgs(argv: readonly string[]): Options {
   const args = argv[0] === "--" ? argv.slice(1) : argv;
   let version: string | undefined;
   let out: string | undefined;
+  let binariesDir: string | undefined;
+  const accept = (
+    flag: string,
+    current: string | undefined,
+    value: string,
+    allowBlank: boolean,
+  ): string => {
+    if (current !== undefined) {
+      throw new Error(`duplicate argument: ${flag}`);
+    }
+    if (!allowBlank && value.trim().length === 0) {
+      throw new Error(`missing value for ${flag}`);
+    }
+    return value;
+  };
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index] ?? "";
-    if (arg === "--version" || arg === "--out") {
+    if (arg === "--version" || arg === "--out" || arg === "--binaries-dir") {
       const value = args[index + 1];
       if (value === undefined || value.startsWith("--")) {
         throw new Error(`missing value for ${arg}`);
       }
       index += 1;
       if (arg === "--version") {
-        if (version !== undefined) {
-          throw new Error("duplicate argument: --version");
-        }
-        version = value;
+        version = accept(arg, version, value, true);
+      } else if (arg === "--out") {
+        out = accept(arg, out, value, false);
       } else {
-        if (out !== undefined) {
-          throw new Error("duplicate argument: --out");
-        }
-        if (value.trim().length === 0) {
-          throw new Error("missing value for --out");
-        }
-        out = value;
+        binariesDir = accept(arg, binariesDir, value, false);
       }
       continue;
     }
     if (arg.startsWith("--version=")) {
-      if (version !== undefined) {
-        throw new Error("duplicate argument: --version");
-      }
-      version = arg.slice("--version=".length);
+      version = accept(
+        "--version",
+        version,
+        arg.slice("--version=".length),
+        true,
+      );
       continue;
     }
     if (arg.startsWith("--out=")) {
-      if (out !== undefined) {
-        throw new Error("duplicate argument: --out");
-      }
-      const value = arg.slice("--out=".length);
-      if (value.trim().length === 0) {
-        throw new Error("missing value for --out");
-      }
-      out = value;
+      out = accept("--out", out, arg.slice("--out=".length), false);
+      continue;
+    }
+    if (arg.startsWith("--binaries-dir=")) {
+      binariesDir = accept(
+        "--binaries-dir",
+        binariesDir,
+        arg.slice("--binaries-dir=".length),
+        false,
+      );
       continue;
     }
     throw new Error(`unknown argument: ${arg}`);
   }
   if (version === undefined || out === undefined) {
-    throw new Error("usage: pack.mts --version <X.Y.Z> --out <dir>");
+    throw new Error(
+      "usage: pack.mts --version <X.Y.Z> --out <dir> [--binaries-dir <dir>]",
+    );
   }
-  return { version, out };
+  if (binariesDir === undefined) {
+    return { version, out };
+  }
+  return { version, out, binariesDir };
 }
 
 function readPackageVersion(): string {
@@ -94,12 +114,86 @@ function readPackageVersion(): string {
   return manifest.version;
 }
 
-function runGitArchive(paths: readonly string[]): Buffer {
-  const args = ["archive", "--format=tar", "HEAD"];
-  if (paths.length > 0) {
-    args.push("--", ...paths);
+function readCargoVersion(): string {
+  const content = readFileSync(join(root, "cli/Cargo.toml"), "utf8");
+  let inPackage = false;
+  const versions: string[] = [];
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (line.startsWith("[") && line.endsWith("]")) {
+      inPackage = line === "[package]";
+      continue;
+    }
+    if (!inPackage) {
+      continue;
+    }
+    const match = /^version\s*=\s*"([^"]*)"(?:\s*#.*)?$/.exec(line);
+    if (match !== null) {
+      versions.push(match[1] ?? "");
+    }
   }
-  const result = spawnSync("git", args, {
+  if (versions.length !== 1) {
+    throw new Error(
+      "cli/Cargo.toml must declare a single string version in [package]",
+    );
+  }
+  return versions[0] ?? "";
+}
+
+function readBinariesDir(value: string, version: string): Artifact[] {
+  const dir = resolve(process.cwd(), value);
+  let info: ReturnType<typeof lstatSync>;
+  try {
+    info = lstatSync(dir);
+  } catch (error) {
+    throw new Error(`binaries directory does not exist: ${value}`, {
+      cause: error,
+    });
+  }
+  if (info.isSymbolicLink()) {
+    throw new Error(`binaries directory must not be a symlink: ${value}`);
+  }
+  if (!info.isDirectory()) {
+    throw new Error(`binaries path is not a directory: ${value}`);
+  }
+  const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+    a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+  );
+  if (entries.length === 0) {
+    throw new Error(`binaries directory contains no regular files: ${value}`);
+  }
+  const sourceName = `mimeograph-${version}-source.tar.gz`;
+  const artifacts: Artifact[] = [];
+  for (const entry of entries) {
+    const full = join(dir, entry.name);
+    const entryInfo = lstatSync(full);
+    if (entryInfo.isSymbolicLink()) {
+      throw new Error(
+        `binaries directory must not contain symlinks: ${entry.name}`,
+      );
+    }
+    if (entryInfo.isDirectory()) {
+      throw new Error(
+        `binaries directory must not contain subdirectories: ${entry.name}`,
+      );
+    }
+    if (!entryInfo.isFile()) {
+      throw new Error(
+        `binaries directory must contain only regular files: ${entry.name}`,
+      );
+    }
+    if (entry.name === sourceName || entry.name === "SHA256SUMS.txt") {
+      throw new Error(
+        `binaries directory file collides with release artifact: ${entry.name}`,
+      );
+    }
+    artifacts.push({ name: entry.name, data: readFileSync(full) });
+  }
+  return artifacts;
+}
+
+function runGitArchive(): Buffer {
+  const result = spawnSync("git", ["archive", "--format=tar", "HEAD"], {
     cwd: root,
     encoding: "buffer",
     maxBuffer: 256 * 1024 * 1024,
@@ -124,18 +218,27 @@ function pack(options: Options): void {
       `version "${options.version}" does not match package.json version "${packageVersion}"`,
     );
   }
+  const cargoVersion = readCargoVersion();
+  if (options.version !== cargoVersion) {
+    throw new Error(
+      `version "${options.version}" does not match cli/Cargo.toml version "${cargoVersion}"`,
+    );
+  }
+  const binaries =
+    options.binariesDir === undefined
+      ? []
+      : readBinariesDir(options.binariesDir, options.version);
   const outDir = resolve(process.cwd(), options.out);
   mkdirSync(outDir, { recursive: true });
   const sourceName = `mimeograph-${options.version}-source.tar.gz`;
-  const adoptionName = `mimeograph-${options.version}-adoption.tar.gz`;
-  const sourceData = gzipSync(runGitArchive([]));
-  const adoptionData = gzipSync(runGitArchive(adoptionPaths));
-  writeFileSync(join(outDir, sourceName), sourceData);
-  writeFileSync(join(outDir, adoptionName), adoptionData);
-  const artifacts = [
-    { name: adoptionName, data: adoptionData },
-    { name: sourceName, data: sourceData },
+  const artifacts: Artifact[] = [
+    { name: sourceName, data: gzipSync(runGitArchive()) },
+    ...binaries,
   ];
+  artifacts.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+  for (const artifact of artifacts) {
+    writeFileSync(join(outDir, artifact.name), artifact.data);
+  }
   const lines = artifacts.map((artifact) => {
     const digest = createHash("sha256").update(artifact.data).digest("hex");
     return `${digest}  ${artifact.name}`;

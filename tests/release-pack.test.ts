@@ -2,10 +2,12 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -125,22 +127,6 @@ function hasForbiddenSegment(
   return entries.some((entry) => entry.split("/").includes(segment));
 }
 
-function isAllowedAdoptionEntry(entry: string): boolean {
-  return (
-    entry === "sgconfig.yml" ||
-    entry === "INSTALL.md" ||
-    entry === "LICENSE" ||
-    entry === "docs" ||
-    entry === "docs/adoption.md" ||
-    entry === "docs/limits.md" ||
-    entry === "rules" ||
-    entry.startsWith("rules/") ||
-    entry === "tools" ||
-    entry === "tools/adoption" ||
-    entry.startsWith("tools/adoption/")
-  );
-}
-
 function workflowJob(workflow: string, name: string): string {
   const lines = workflow.split("\n");
   const start = lines.indexOf(`  ${name}:`);
@@ -153,7 +139,7 @@ function workflowJob(workflow: string, name: string): string {
 }
 
 describe("release packaging", { timeout: 60_000 }, () => {
-  test("package.json declares version 0.1.0, stays private and exposes release:pack", () => {
+  test("package.json and cli/Cargo.toml declare 0.2.0, package stays private and exposes release:pack", () => {
     const manifest = JSON.parse(
       readFileSync(join(root, "package.json"), "utf8"),
     ) as {
@@ -161,45 +147,45 @@ describe("release packaging", { timeout: 60_000 }, () => {
       private?: unknown;
       scripts?: Record<string, string>;
     };
-    expect(manifest.version).toBe("0.1.0");
+    expect(manifest.version).toBe("0.2.0");
     expect(manifest.private).toBe(true);
     expect(manifest.scripts?.["release:pack"]).toBe(
       "node --disable-warning=ExperimentalWarning tools/release/pack.mts",
     );
+    const cargo = readFileSync(join(root, "cli/Cargo.toml"), "utf8");
+    expect(cargo).toMatch(
+      /^\[package\][\s\S]*?^version\s*=\s*"0\.2\.0"(?:\s*#.*)?$/m,
+    );
   });
 
-  test("pnpm release:pack builds deterministic archives with valid checksums", () => {
+  test("pnpm release:pack builds a deterministic source archive without binaries", () => {
     withTempDir((dir) => {
       const outOne = join(dir, "one");
       const outTwo = join(dir, "two");
-      const first = runPnpmPack("0.1.0", outOne);
+      const first = runPnpmPack("0.2.0", outOne);
       expect(first.status).toBe(0);
-      const sourceName = "mimeograph-0.1.0-source.tar.gz";
-      const adoptionName = "mimeograph-0.1.0-adoption.tar.gz";
+      const sourceName = "mimeograph-0.2.0-source.tar.gz";
       const sourcePath = join(outOne, sourceName);
-      const adoptionPath = join(outOne, adoptionName);
       const sumsPath = join(outOne, "SHA256SUMS.txt");
       expect(existsSync(sourcePath)).toBe(true);
-      expect(existsSync(adoptionPath)).toBe(true);
       expect(existsSync(sumsPath)).toBe(true);
-      const adoptionHash = sha256(adoptionPath);
+      expect(readdirSync(outOne).sort()).toEqual(
+        ["SHA256SUMS.txt", sourceName].sort(),
+      );
+      expect(readdirSync(outOne)).not.toContain(
+        "mimeograph-0.2.0-adoption.tar.gz",
+      );
       const sourceHash = sha256(sourcePath);
       const sums = readFileSync(sumsPath, "utf8");
-      expect(sums).toBe(
-        `${adoptionHash}  ${adoptionName}\n${sourceHash}  ${sourceName}\n`,
-      );
+      expect(sums).toBe(`${sourceHash}  ${sourceName}\n`);
       const checksum = run("sha256sum", ["-c", "SHA256SUMS.txt"], {
         cwd: outOne,
       });
       expect(checksum.status).toBe(0);
-      expect(checksum.stdout).toContain(`${adoptionName}: OK`);
       expect(checksum.stdout).toContain(`${sourceName}: OK`);
       const sourceEntries = tarEntries(sourcePath, outOne);
-      const adoptionEntries = tarEntries(adoptionPath, outOne);
       expect(hasForbiddenSegment(sourceEntries, ".git")).toBe(false);
       expect(hasForbiddenSegment(sourceEntries, "node_modules")).toBe(false);
-      expect(hasForbiddenSegment(adoptionEntries, ".git")).toBe(false);
-      expect(hasForbiddenSegment(adoptionEntries, "node_modules")).toBe(false);
       const tracked = new Set(trackedFiles());
       for (const entry of sourceEntries) {
         expect(isTrackedOrDirectory(entry, tracked)).toBe(true);
@@ -207,6 +193,7 @@ describe("release packaging", { timeout: 60_000 }, () => {
       for (const expected of [
         "package.json",
         "CHANGELOG.md",
+        "cli/Cargo.toml",
         "templates/rust/Cargo.toml",
         "tools/release/pack.mts",
         "tests/release-pack.test.ts",
@@ -214,21 +201,78 @@ describe("release packaging", { timeout: 60_000 }, () => {
       ]) {
         expect(sourceEntries).toContain(expected);
       }
-      expect(adoptionEntries).toContain("sgconfig.yml");
-      expect(adoptionEntries).toContain("INSTALL.md");
-      expect(adoptionEntries).toContain("docs/adoption.md");
-      expect(adoptionEntries).toContain("docs/limits.md");
-      expect(adoptionEntries).toContain("LICENSE");
-      expect(adoptionEntries).toContain("rules/core/no-comments.yml");
-      expect(adoptionEntries).toContain("tools/adoption/cli.mts");
-      expect(
-        adoptionEntries.filter((entry) => !isAllowedAdoptionEntry(entry)),
-      ).toEqual([]);
-      const second = runPnpmPack("0.1.0", outTwo);
+      const second = runPnpmPack("0.2.0", outTwo);
       expect(second.status).toBe(0);
       expect(readFileSync(join(outTwo, "SHA256SUMS.txt"), "utf8")).toBe(sums);
       expect(sha256(join(outTwo, sourceName))).toBe(sourceHash);
-      expect(sha256(join(outTwo, adoptionName))).toBe(adoptionHash);
+    });
+  });
+
+  test("pack script copies binaries-dir files and writes sorted checksums", () => {
+    withTempDir((dir) => {
+      const binaries = join(dir, "binaries");
+      mkdirSync(binaries);
+      const files: Record<string, string> = {
+        "mimeograph-0.2.0-x86_64-unknown-linux-gnu.tar.gz":
+          "linux-binary-archive",
+        "mimeograph-0.2.0-aarch64-apple-darwin.tar.gz": "macos-binary-archive",
+        "mimeograph-0.2.0-x86_64-pc-windows-msvc.zip": "windows-binary-archive",
+      };
+      for (const [name, content] of Object.entries(files)) {
+        writeFileSync(join(binaries, name), content);
+      }
+      const sourceName = "mimeograph-0.2.0-source.tar.gz";
+      const expectedOrder = [
+        "mimeograph-0.2.0-aarch64-apple-darwin.tar.gz",
+        sourceName,
+        "mimeograph-0.2.0-x86_64-pc-windows-msvc.zip",
+        "mimeograph-0.2.0-x86_64-unknown-linux-gnu.tar.gz",
+      ];
+      const outDir = join(dir, "out");
+      const result = runDirectPack([
+        "--version",
+        "0.2.0",
+        "--out",
+        outDir,
+        "--binaries-dir",
+        binaries,
+      ]);
+      expect(result.status).toBe(0);
+      expect(
+        readdirSync(outDir)
+          .filter((name) => name !== "SHA256SUMS.txt")
+          .sort(),
+      ).toEqual([...expectedOrder].sort());
+      for (const [name, content] of Object.entries(files)) {
+        expect(readFileSync(join(outDir, name), "utf8")).toBe(content);
+      }
+      const lines = expectedOrder.map(
+        (name) => `${sha256(join(outDir, name))}  ${name}`,
+      );
+      const sums = readFileSync(join(outDir, "SHA256SUMS.txt"), "utf8");
+      expect(sums).toBe(`${lines.join("\n")}\n`);
+      const checksum = run("sha256sum", ["-c", "SHA256SUMS.txt"], {
+        cwd: outDir,
+      });
+      expect(checksum.status).toBe(0);
+      for (const name of expectedOrder) {
+        expect(checksum.stdout).toContain(`${name}: OK`);
+      }
+      const outEquals = join(dir, "equals");
+      const second = runDirectPack([
+        "--version",
+        "0.2.0",
+        "--out",
+        outEquals,
+        `--binaries-dir=${binaries}`,
+      ]);
+      expect(second.status).toBe(0);
+      expect(readFileSync(join(outEquals, "SHA256SUMS.txt"), "utf8")).toBe(
+        sums,
+      );
+      expect(sha256(join(outEquals, sourceName))).toBe(
+        sha256(join(outDir, sourceName)),
+      );
     });
   });
 
@@ -237,7 +281,7 @@ describe("release packaging", { timeout: 60_000 }, () => {
       const invalid = runDirectPack(["--version", "0.1", "--out", dir]);
       expect(invalid.status).not.toBe(0);
       expect(invalid.stderr).toContain("invalid version");
-      const prefixed = runDirectPack(["--version", "v0.1.0", "--out", dir]);
+      const prefixed = runDirectPack(["--version", "v0.2.0", "--out", dir]);
       expect(prefixed.status).not.toBe(0);
       expect(prefixed.stderr).toContain("invalid version");
       const mismatch = runDirectPack(["--version", "9.9.9", "--out", dir]);
@@ -246,12 +290,12 @@ describe("release packaging", { timeout: 60_000 }, () => {
       const noVersion = runDirectPack(["--out", dir]);
       expect(noVersion.status).not.toBe(0);
       expect(noVersion.stderr).toContain("usage:");
-      const noOut = runDirectPack(["--version", "0.1.0"]);
+      const noOut = runDirectPack(["--version", "0.2.0"]);
       expect(noOut.status).not.toBe(0);
       expect(noOut.stderr).toContain("usage:");
       const unknown = runDirectPack([
         "--version",
-        "0.1.0",
+        "0.2.0",
         "--out",
         dir,
         "--bogus",
@@ -261,12 +305,45 @@ describe("release packaging", { timeout: 60_000 }, () => {
     });
   });
 
-  test("pack script rejects blank output and version arguments without writing files", () => {
+  test("pack script rejects version divergence from cli/Cargo.toml", () => {
+    withTempDir((dir) => {
+      const toolDir = join(dir, "tools/release");
+      mkdirSync(toolDir, { recursive: true });
+      writeFileSync(
+        join(toolDir, "pack.mts"),
+        readFileSync(join(root, "tools/release/pack.mts"), "utf8"),
+      );
+      writeFileSync(join(dir, "package.json"), '{"version":"0.2.0"}\n');
+      mkdirSync(join(dir, "cli"), { recursive: true });
+      writeFileSync(
+        join(dir, "cli/Cargo.toml"),
+        '[package]\nname = "mimeograph"\nversion = "0.1.0"\n',
+      );
+      const outDir = join(dir, "out");
+      const result = run(
+        "node",
+        [
+          "--disable-warning=ExperimentalWarning",
+          join(toolDir, "pack.mts"),
+          "--version",
+          "0.2.0",
+          "--out",
+          outDir,
+        ],
+        { cwd: dir, env: pnpmEnv },
+      );
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain("does not match cli/Cargo.toml");
+      expect(existsSync(outDir)).toBe(false);
+    });
+  });
+
+  test("pack script rejects blank output, version and binaries-dir arguments without writing files", () => {
     withTempDir((dir) => {
       const blankOutCases: readonly (readonly string[])[] = [
-        ["--version", "0.1.0", "--out="],
-        ["--version", "0.1.0", "--out", ""],
-        ["--version", "0.1.0", "--out", "   "],
+        ["--version", "0.2.0", "--out="],
+        ["--version", "0.2.0", "--out", ""],
+        ["--version", "0.2.0", "--out", "   "],
       ];
       for (const args of blankOutCases) {
         const result = runDirectPack(args, dir);
@@ -278,18 +355,174 @@ describe("release packaging", { timeout: 60_000 }, () => {
       expect(emptyVersion.status).not.toBe(0);
       expect(emptyVersion.stderr).toContain("invalid version");
       expect(readdirSync(dir)).toEqual([]);
+      const blankBinaryCases: readonly (readonly string[])[] = [
+        ["--version", "0.2.0", "--out", join(dir, "out1"), "--binaries-dir="],
+        [
+          "--version",
+          "0.2.0",
+          "--out",
+          join(dir, "out2"),
+          "--binaries-dir",
+          "",
+        ],
+        [
+          "--version",
+          "0.2.0",
+          "--out",
+          join(dir, "out3"),
+          "--binaries-dir",
+          "   ",
+        ],
+        ["--version", "0.2.0", "--out", join(dir, "out4"), "--binaries-dir"],
+      ];
+      for (const args of blankBinaryCases) {
+        const result = runDirectPack(args, dir);
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain("missing value for --binaries-dir");
+        expect(readdirSync(dir)).toEqual([]);
+      }
+      const binaries = join(dir, "binaries");
+      mkdirSync(binaries);
+      writeFileSync(join(binaries, "extra.bin"), "extra");
+      const duplicate = runDirectPack([
+        "--version",
+        "0.2.0",
+        "--out",
+        join(dir, "duplicate"),
+        "--binaries-dir",
+        binaries,
+        "--binaries-dir",
+        binaries,
+      ]);
+      expect(duplicate.status).not.toBe(0);
+      expect(duplicate.stderr).toContain("duplicate argument: --binaries-dir");
+      expect(existsSync(join(dir, "duplicate"))).toBe(false);
+    });
+  });
+
+  test("pack script rejects invalid binaries directories and collisions", () => {
+    withTempDir((dir) => {
+      const missingOut = join(dir, "missing-out");
+      const missing = runDirectPack([
+        "--version",
+        "0.2.0",
+        "--out",
+        missingOut,
+        "--binaries-dir",
+        join(dir, "missing"),
+      ]);
+      expect(missing.status).not.toBe(0);
+      expect(missing.stderr).toContain("does not exist");
+      expect(existsSync(missingOut)).toBe(false);
+      const notDirPath = join(dir, "not-dir");
+      writeFileSync(notDirPath, "not a directory");
+      const notDirOut = join(dir, "not-dir-out");
+      const notDir = runDirectPack([
+        "--version",
+        "0.2.0",
+        "--out",
+        notDirOut,
+        "--binaries-dir",
+        notDirPath,
+      ]);
+      expect(notDir.status).not.toBe(0);
+      expect(notDir.stderr).toContain("not a directory");
+      expect(existsSync(notDirOut)).toBe(false);
+      const emptyDir = join(dir, "empty");
+      mkdirSync(emptyDir);
+      const emptyOut = join(dir, "empty-out");
+      const empty = runDirectPack([
+        "--version",
+        "0.2.0",
+        "--out",
+        emptyOut,
+        "--binaries-dir",
+        emptyDir,
+      ]);
+      expect(empty.status).not.toBe(0);
+      expect(empty.stderr).toContain("no regular files");
+      expect(existsSync(emptyOut)).toBe(false);
+      const subdir = join(dir, "subdir");
+      mkdirSync(subdir);
+      writeFileSync(join(subdir, "file.bin"), "file");
+      mkdirSync(join(subdir, "nested"));
+      const subdirOut = join(dir, "subdir-out");
+      const withSubdir = runDirectPack([
+        "--version",
+        "0.2.0",
+        "--out",
+        subdirOut,
+        "--binaries-dir",
+        subdir,
+      ]);
+      expect(withSubdir.status).not.toBe(0);
+      expect(withSubdir.stderr).toContain("subdirectories");
+      expect(existsSync(subdirOut)).toBe(false);
+      const symlinkDir = join(dir, "symlink");
+      mkdirSync(symlinkDir);
+      writeFileSync(join(symlinkDir, "target.bin"), "target");
+      symlinkSync(join(symlinkDir, "target.bin"), join(symlinkDir, "link.bin"));
+      const symlinkOut = join(dir, "symlink-out");
+      const withSymlink = runDirectPack([
+        "--version",
+        "0.2.0",
+        "--out",
+        symlinkOut,
+        "--binaries-dir",
+        symlinkDir,
+      ]);
+      expect(withSymlink.status).not.toBe(0);
+      expect(withSymlink.stderr).toContain("symlinks");
+      expect(existsSync(symlinkOut)).toBe(false);
+      const collisionSource = join(dir, "collision-source");
+      mkdirSync(collisionSource);
+      writeFileSync(
+        join(collisionSource, "mimeograph-0.2.0-source.tar.gz"),
+        "collision",
+      );
+      const collisionSourceOut = join(dir, "collision-source-out");
+      const collidesWithSource = runDirectPack([
+        "--version",
+        "0.2.0",
+        "--out",
+        collisionSourceOut,
+        "--binaries-dir",
+        collisionSource,
+      ]);
+      expect(collidesWithSource.status).not.toBe(0);
+      expect(collidesWithSource.stderr).toContain("collides");
+      expect(existsSync(collisionSourceOut)).toBe(false);
+      const collisionSums = join(dir, "collision-sums");
+      mkdirSync(collisionSums);
+      writeFileSync(join(collisionSums, "SHA256SUMS.txt"), "collision");
+      const collisionSumsOut = join(dir, "collision-sums-out");
+      const collidesWithSums = runDirectPack([
+        "--version",
+        "0.2.0",
+        "--out",
+        collisionSumsOut,
+        "--binaries-dir",
+        collisionSums,
+      ]);
+      expect(collidesWithSums.status).not.toBe(0);
+      expect(collidesWithSums.stderr).toContain("collides");
+      expect(existsSync(collisionSumsOut)).toBe(false);
     });
   });
 
   test("extractReleaseNotes extracts the exact version section from CHANGELOG.md", () => {
     const changelog = readFileSync(join(root, "CHANGELOG.md"), "utf8");
-    const notes = extractReleaseNotes(changelog, "0.1.0");
-    expect(notes.startsWith("Initial release of Mimeograph.")).toBe(true);
+    const notes = extractReleaseNotes(changelog, "0.2.0");
+    expect(notes.startsWith("Mimeograph 0.2.0")).toBe(true);
     expect(notes.startsWith("- ")).toBe(false);
     expect(notes.startsWith("## [")).toBe(false);
-    expect(notes).not.toContain("- 2026-12-21");
-    expect(notes).not.toContain("## [0.1.0]");
+    expect(notes).not.toContain("## [0.2.0]");
+    expect(notes).not.toContain("2026-12-22");
     expect(notes).toContain("### Added");
+    expect(notes).toContain("ty 1.5.0");
+    expect(notes).toContain("x86_64-pc-windows-msvc");
+    expect(notes).not.toContain("## [0.1.0]");
+    expect(notes).not.toContain("Initial release of Mimeograph");
   });
 
   test("extractReleaseNotes handles CRLF, multiple sections and inline headings", () => {
@@ -390,7 +623,7 @@ describe("release packaging", { timeout: 60_000 }, () => {
     });
   });
 
-  test("release workflow is tag-gated, pinned, checks checksums and publishes only tags", () => {
+  test("release workflow builds four native targets, verifies checksums and publishes tags only", () => {
     const workflow = readFileSync(
       join(root, ".github/workflows/release.yml"),
       "utf8",
@@ -404,15 +637,55 @@ describe("release packaging", { timeout: 60_000 }, () => {
     expect(header).toContain("workflow_dispatch:");
     expect(header).toMatch(/permissions:\n  contents: read/);
     expect(header).not.toContain("contents: write");
+    const build = workflowJob(workflow, "build-binaries");
     const verify = workflowJob(workflow, "verify");
     const publish = workflowJob(workflow, "publish");
+    expect(build).not.toBe("");
     expect(verify).not.toBe("");
     expect(publish).not.toBe("");
+    expect(build).not.toContain("contents: write");
     expect(verify).not.toContain("contents: write");
-    const publishIf = /if:.*startsWith\(github\.ref,.*refs\/tags\/v/;
-    expect(publish).toMatch(publishIf);
-    expect(publish).toMatch(/permissions:\n      contents: write/);
+    expect(verify).toContain("needs: build-binaries");
+    expect(publish).toMatch(/if:.*startsWith\(github\.ref,.*refs\/tags\/v/);
+    expect(publish).toContain("needs: [build-binaries, verify]");
     expect((workflow.match(/contents: write/g) ?? []).length).toBe(1);
+    expect(publish).toMatch(/permissions:\n      contents: write/);
+    const targets: readonly (readonly [string, string, string, string])[] = [
+      ["x86_64-unknown-linux-gnu", "ubuntu-latest", "tar.gz", "mimeograph"],
+      ["aarch64-unknown-linux-gnu", "ubuntu-24.04-arm", "tar.gz", "mimeograph"],
+      ["aarch64-apple-darwin", "macos-15", "tar.gz", "mimeograph"],
+      ["x86_64-pc-windows-msvc", "windows-latest", "zip", "mimeograph.exe"],
+    ];
+    for (const [target, os, ext, bin] of targets) {
+      expect(build).toContain(`target: ${target}`);
+      expect(build).toContain(`os: ${os}`);
+      expect(build).toContain(`ext: ${ext}`);
+      expect(build).toContain(`bin: ${bin}`);
+      expect(publish).toContain(`mimeograph-$VERSION-${target}.${ext}`);
+    }
+    expect(build).toContain("rustc --version");
+    expect(build).toContain("1.99.1");
+    expect(build).toContain("cargo build --release --locked");
+    expect(build).toContain("--version");
+    expect(build).toContain("tar -czf");
+    expect(build).toContain("Compress-Archive");
+    expect(build).toContain("shell: bash");
+    expect(build).toContain("shell: pwsh");
+    expect(build).toContain("if-no-files-found: error");
+    expect(build).toContain("cli/Cargo.toml");
+    expect(build).toContain("package.json");
+    const expectedPins = [
+      "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+      "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+      "pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115",
+      "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+      "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+      "actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5",
+    ] as const;
+    for (const pin of expectedPins) {
+      expect(workflow).toContain(`uses: ${pin}`);
+    }
     const usesLines = workflow
       .split("\n")
       .filter((line) => /^\s*(?:-\s+)?uses:/.test(line));
@@ -420,26 +693,25 @@ describe("release packaging", { timeout: 60_000 }, () => {
     for (const line of usesLines) {
       expect(line).toMatch(/uses:\s+\S+@[0-9a-f]{40}(?:\s+#.*)?$/);
     }
-    const packageExpression = "require('./package.json').version";
-    const versionCommand = `VERSION="$(node -p "${packageExpression}")"`;
-    for (const job of [verify, publish]) {
-      expect(job).toContain(versionCommand);
-      expect(job).toContain('if [ "$GITHUB_REF_NAME" != "v$VERSION" ]');
-      const checkAt = job.indexOf("pnpm check");
-      const packAt = job.indexOf("pnpm release:pack");
-      const checksumAt = job.indexOf("sha256sum -c SHA256SUMS.txt");
-      expect(checkAt).toBeGreaterThan(-1);
-      expect(packAt).toBeGreaterThan(checkAt);
-      expect(checksumAt).toBeGreaterThan(packAt);
-      expect(job).toContain("CHANGELOG.md");
-      expect(job).toContain("tools/release/notes.mts");
-    }
+    expect(verify).toContain("package.json");
+    expect(verify).toContain("cli/Cargo.toml");
+    expect(verify).toContain("pattern: mimeograph-binary-*");
+    expect(verify).toContain("merge-multiple: true");
+    expect(verify).toContain("pnpm install --frozen-lockfile");
+    expect(verify).toContain("pnpm check");
+    expect(verify).toContain("--binaries-dir");
+    expect(verify).toContain("sha256sum -c SHA256SUMS.txt");
+    expect(verify).toContain("release-notes.md");
+    expect(verify).toContain("tools/release/notes.mts");
+    expect(verify).toContain("name: release-bundle");
+    expect(verify).toContain("if-no-files-found: error");
+    expect(publish).toContain("release-bundle");
+    expect(publish).toContain("sha256sum -c SHA256SUMS.txt");
     expect(publish).toContain("gh release create");
     expect(publish).toContain("--notes-file");
     expect(publish).toContain("GH_TOKEN: ${{ github.token }}");
     expect(publish).toContain("mimeograph-$VERSION-source.tar.gz");
-    expect(publish).toContain("mimeograph-$VERSION-adoption.tar.gz");
     expect(publish).toContain("SHA256SUMS.txt");
-    expect(publish).toContain("refs/tags/v");
+    expect(workflow).not.toContain("adoption.tar.gz");
   });
 });

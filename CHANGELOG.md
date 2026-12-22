@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.2.0] - 2026-12-22
+
+Mimeograph 0.2.0 ships the native Rust binary, removes the legacy TypeScript implementation and prepares multi-OS release packaging.
+
+### Added
+
+- Native multi-OS Rust binary `mimeograph` with embedded ast-grep rules (`ast-grep-core 0.51.4`) and `scan`, `init`, `update`, `--version` and `--help` subcommands.
+- Native installation documentation and multi-OS release packaging and workflow for `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `aarch64-apple-darwin` and `x86_64-pc-windows-msvc` with `SHA256SUMS.txt`.
+- Suppression blocking for `# ty:` and `# ty: ignore` comments in the Python pack.
+
+### Removed
+
+- Legacy TypeScript implementation in `tools/adoption/`, `sgconfig.yml` and the `@ast-grep/cli` dependency.
+
+### Changed
+
+- Python template uses `ty 1.5.0` via `uv` and removes Pyright.
+- Python, Go and Rust templates no longer require Node, `pnpm`, `package.json` or `sgconfig.yml`.
+
 ## [0.1.0] - 2026-12-21
 
 Initial release of Mimeograph. The package remains private and publishes source and adoption archives with checksums through GitHub Releases.

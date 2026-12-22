@@ -14,9 +14,105 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  build-binaries:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+            ext: tar.gz
+            bin: mimeograph
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-24.04-arm
+            ext: tar.gz
+            bin: mimeograph
+          - target: aarch64-apple-darwin
+            os: macos-15
+            ext: tar.gz
+            bin: mimeograph
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            ext: zip
+            bin: mimeograph.exe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - name: Resolve and validate version
+        shell: bash
+        run: |
+          VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' package.json | head -n 1)"
+          CARGO_VERSION="$(sed -n '/^\[package\]/,/^\[/p' cli/Cargo.toml | sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+          if ! printf '%s\n' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "package.json version is not SemVer: $VERSION" >&2
+            exit 1
+          fi
+          if [ "$VERSION" != "$CARGO_VERSION" ]; then
+            echo "package.json version $VERSION does not match cli/Cargo.toml version $CARGO_VERSION" >&2
+            exit 1
+          fi
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            if [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
+              echo "tag $GITHUB_REF_NAME does not match v$VERSION from package.json" >&2
+              exit 1
+            fi
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Check Rust toolchain
+        shell: bash
+        run: |
+          cd cli
+          version="$(rustc --version | tr -d '\r')"
+          if ! printf '%s\n' "$version" | grep -Eq '^rustc 1\.99\.1( |$)'; then
+            echo "unexpected rustc version (expected 1.99.1): $version" >&2
+            exit 1
+          fi
+      - name: Build release binary
+        shell: bash
+        run: |
+          cd cli
+          cargo build --release --locked
+      - name: Validate binary version
+        shell: bash
+        run: |
+          output="$(./cli/target/release/${{ matrix.bin }} --version | tr -d '\r')"
+          if [ "$output" != "mimeograph $VERSION" ]; then
+            echo "unexpected version output: $output" >&2
+            exit 1
+          fi
+      - name: Package archive (tar.gz)
+        if: matrix.ext == 'tar.gz'
+        shell: bash
+        run: |
+          stage="$RUNNER_TEMP/stage"
+          rm -rf "$stage"
+          mkdir -p "$stage"
+          cp "cli/target/release/${{ matrix.bin }}" "$stage/"
+          cp LICENSE "$stage/"
+          tar -C "$stage" -czf "$RUNNER_TEMP/mimeograph-$VERSION-${{ matrix.target }}.tar.gz" "${{ matrix.bin }}" LICENSE
+      - name: Package archive (zip)
+        if: matrix.ext == 'zip'
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP "mimeograph-${env:VERSION}-${{ matrix.target }}.zip"
+          $stage = Join-Path $env:RUNNER_TEMP "stage"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "cli/target/release/${{ matrix.bin }}" $stage
+          Copy-Item "LICENSE" $stage
+          Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $archive -Force
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mimeograph-binary-${{ matrix.target }}
+          path: ${{ runner.temp }}/mimeograph-*-${{ matrix.target }}.${{ matrix.ext }}
+          if-no-files-found: error
+
   verify:
+    needs: build-binaries
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -32,12 +128,22 @@ jobs:
         with:
           go-version: "1.27"
           cache: false
-      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mimeograph-binary-*
+          path: ${{ runner.temp }}/release-binaries
+          merge-multiple: true
       - name: Resolve and validate version
+        shell: bash
         run: |
-          VERSION="$(node -p "require('./package.json').version")"
+          VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' package.json | head -n 1)"
+          CARGO_VERSION="$(sed -n '/^\[package\]/,/^\[/p' cli/Cargo.toml | sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
           if ! printf '%s\n' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
             echo "package.json version is not SemVer: $VERSION" >&2
+            exit 1
+          fi
+          if [ "$VERSION" != "$CARGO_VERSION" ]; then
+            echo "package.json version $VERSION does not match cli/Cargo.toml version $CARGO_VERSION" >&2
             exit 1
           fi
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
@@ -47,89 +153,103 @@ jobs:
             fi
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Verify expected binary artifacts
+        shell: bash
+        run: |
+          for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu aarch64-apple-darwin; do
+            file="$RUNNER_TEMP/release-binaries/mimeograph-$VERSION-$target.tar.gz"
+            if [ ! -f "$file" ]; then
+              echo "missing release binary artifact: $file" >&2
+              exit 1
+            fi
+          done
+          windows="$RUNNER_TEMP/release-binaries/mimeograph-$VERSION-x86_64-pc-windows-msvc.zip"
+          if [ ! -f "$windows" ]; then
+            echo "missing release binary artifact: $windows" >&2
+            exit 1
+          fi
+      - name: Install Linux release binary
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/mimeograph-bin"
+          tar -xzf "$RUNNER_TEMP/release-binaries/mimeograph-$VERSION-x86_64-unknown-linux-gnu.tar.gz" -C "$RUNNER_TEMP/mimeograph-bin" mimeograph
+          chmod +x "$RUNNER_TEMP/mimeograph-bin/mimeograph"
+          echo "$RUNNER_TEMP/mimeograph-bin" >> "$GITHUB_PATH"
+      - run: pnpm install --frozen-lockfile
       - run: mkdir -p "$RUNNER_TEMP/node-compile-cache"
       - run: pnpm check
         env:
           GIT_CONFIG_GLOBAL: /dev/null
           GIT_CONFIG_SYSTEM: /dev/null
           NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
+          MIMEOGRAPH_BIN: ${{ runner.temp }}/mimeograph-bin/mimeograph
       - name: Pack and verify release artifacts
+        shell: bash
         run: |
           OUT_DIR="$RUNNER_TEMP/release"
           mkdir -p "$OUT_DIR"
-          pnpm release:pack -- --version "$VERSION" --out "$OUT_DIR"
+          pnpm release:pack -- --version "$VERSION" --out "$OUT_DIR" --binaries-dir "$RUNNER_TEMP/release-binaries"
           cd "$OUT_DIR"
           sha256sum -c SHA256SUMS.txt
           echo "OUT_DIR=$OUT_DIR" >> "$GITHUB_ENV"
       - name: Extract release notes from CHANGELOG.md
+        shell: bash
         run: |
-          NOTES_FILE="$RUNNER_TEMP/release-notes.md"
-          node --disable-warning=ExperimentalWarning tools/release/notes.mts --version "$VERSION" --changelog CHANGELOG.md --out "$NOTES_FILE"
-          echo "NOTES_FILE=$NOTES_FILE" >> "$GITHUB_ENV"
+          node --disable-warning=ExperimentalWarning tools/release/notes.mts --version "$VERSION" --changelog CHANGELOG.md --out "$OUT_DIR/release-notes.md"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-bundle
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
 
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: verify
+    needs: [build-binaries, verify]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          fetch-depth: 0
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version-file: .nvmrc
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: "1.27"
-          cache: false
-      - run: pnpm install --frozen-lockfile
+          name: release-bundle
+          path: ${{ runner.temp }}/release-bundle
       - name: Resolve and validate version
+        shell: bash
         run: |
-          VERSION="$(node -p "require('./package.json').version")"
+          VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' package.json | head -n 1)"
+          CARGO_VERSION="$(sed -n '/^\[package\]/,/^\[/p' cli/Cargo.toml | sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
           if ! printf '%s\n' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
             echo "package.json version is not SemVer: $VERSION" >&2
             exit 1
           fi
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            if [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
-              echo "tag $GITHUB_REF_NAME does not match v$VERSION from package.json" >&2
-              exit 1
-            fi
+          if [ "$VERSION" != "$CARGO_VERSION" ]; then
+            echo "package.json version $VERSION does not match cli/Cargo.toml version $CARGO_VERSION" >&2
+            exit 1
+          fi
+          if [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
+            echo "tag $GITHUB_REF_NAME does not match v$VERSION from package.json" >&2
+            exit 1
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-      - run: mkdir -p "$RUNNER_TEMP/node-compile-cache"
-      - run: pnpm check
-        env:
-          GIT_CONFIG_GLOBAL: /dev/null
-          GIT_CONFIG_SYSTEM: /dev/null
-          NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
-      - name: Pack and verify release artifacts
+      - name: Verify release checksums
+        shell: bash
         run: |
-          OUT_DIR="$RUNNER_TEMP/release"
-          mkdir -p "$OUT_DIR"
-          pnpm release:pack -- --version "$VERSION" --out "$OUT_DIR"
-          cd "$OUT_DIR"
+          cd "$RUNNER_TEMP/release-bundle"
           sha256sum -c SHA256SUMS.txt
-          echo "OUT_DIR=$OUT_DIR" >> "$GITHUB_ENV"
-      - name: Extract release notes from CHANGELOG.md
-        run: |
-          NOTES_FILE="$RUNNER_TEMP/release-notes.md"
-          node --disable-warning=ExperimentalWarning tools/release/notes.mts --version "$VERSION" --changelog CHANGELOG.md --out "$NOTES_FILE"
-          echo "NOTES_FILE=$NOTES_FILE" >> "$GITHUB_ENV"
       - name: Publish GitHub Release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          OUT_DIR="$RUNNER_TEMP/release-bundle"
           gh release create "v$VERSION" \
             "$OUT_DIR/mimeograph-$VERSION-source.tar.gz" \
-            "$OUT_DIR/mimeograph-$VERSION-adoption.tar.gz" \
+            "$OUT_DIR/mimeograph-$VERSION-x86_64-unknown-linux-gnu.tar.gz" \
+            "$OUT_DIR/mimeograph-$VERSION-aarch64-unknown-linux-gnu.tar.gz" \
+            "$OUT_DIR/mimeograph-$VERSION-aarch64-apple-darwin.tar.gz" \
+            "$OUT_DIR/mimeograph-$VERSION-x86_64-pc-windows-msvc.zip" \
             "$OUT_DIR/SHA256SUMS.txt" \
             --title "v$VERSION" \
-            --notes-file "$NOTES_FILE"
+            --notes-file "$OUT_DIR/release-notes.md"
