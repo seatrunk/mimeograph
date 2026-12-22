@@ -9,7 +9,12 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { adopted, baselineFile, withRepo } from "./adoption-repo.ts";
+import {
+  adopted,
+  assertNativeRepository,
+  baselineFile,
+  withRepo,
+} from "./adoption-repo.ts";
 
 const pythonConfig = JSON.stringify({
   version: 1,
@@ -239,6 +244,7 @@ describe.concurrent("python adoption pack", { timeout: 120_000 }, () => {
   function outsideGitScenario(
     binary = process.env.MIMEOGRAPH_BIN ?? "mimeograph",
   ): void {
+    assertNativeRepository();
     const parent = mkdtempSync(join(tmpdir(), "python-pack-"));
     const dir = join(parent, "repo");
     try {
