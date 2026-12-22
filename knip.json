@@ -6,5 +6,5 @@
     "tests/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
     "tools/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
   ],
-  "ignoreBinaries": ["go"]
+  "ignoreBinaries": ["go", "mimeograph"]
 }

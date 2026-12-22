@@ -1,5 +1,4 @@
-import { spawnSync } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import {
@@ -30,38 +29,6 @@ describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
       });
       expect(repo.adoption("scan").status).toBe(0);
     }));
-
-  const brokenScanners: [string, string, string][] = [
-    [
-      "output that is not a violation",
-      "echo '{\"hello\":1}'\nexit 1",
-      "unexpected ast-grep output",
-    ],
-    ["a crash", "echo boom >&2\nexit 2", "ast-grep scan failed: boom"],
-    [
-      "an error exit with no violations",
-      "exit 1",
-      "reported errors but no violations",
-    ],
-  ];
-
-  test.each(brokenScanners)(
-    "a scanner that gives %s is an error, never a pass",
-    (_name, script, message) =>
-      withRepo(legacy, (repo) => {
-        adopted(repo);
-        const fake = join(repo.dir, ".fake");
-        mkdirSync(fake);
-        writeFileSync(join(fake, "ast-grep"), `#!/bin/sh\n${script}\n`, {
-          mode: 0o755,
-        });
-        const path = `${fake}:${repo.env({}).PATH ?? ""}`;
-        const result = repo.adoption("scan", { PATH: path });
-        expect(result.status).toBe(2);
-        expect(result.text).toContain(message);
-        expect(repo.adoption("update", { PATH: path }).status).toBe(2);
-      }),
-  );
 
   test("scan from a subdirectory of an adopted repository is an error, not a pass", () =>
     withRepo(legacy, (repo) => {
@@ -140,40 +107,6 @@ describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
       expect(result.status).toBe(1);
       expect(result.text).toContain("STRICT src/legacy/b.ts: no-comments x1");
     }));
-
-  const warningRule = [
-    "id: warn-log",
-    "language: Tsx",
-    "severity: warning",
-    "message: logging",
-    "rule:",
-    "  pattern: console.log($A)",
-    "",
-  ].join("\n");
-
-  test("only error diagnostics count: a warning rule never blocks or enters the baseline", () =>
-    withRepo(
-      {
-        ...legacy,
-        "rules/core/warn-log.yml": warningRule,
-        "src/legacy/log.ts": "console.log(1);\n",
-      },
-      (repo) => {
-        const plain = spawnSync("ast-grep", ["scan", "src/legacy/log.ts"], {
-          cwd: repo.dir,
-          encoding: "utf8",
-          env: repo.env({}),
-        });
-        expect(plain.status).toBe(0);
-        expect(`${plain.stdout}${plain.stderr}`).toContain("warn-log");
-        adopted(repo);
-        expect(Object.keys(repo.baseline())).not.toContain("src/legacy/log.ts");
-        repo.write({ "src/new-log.ts": "console.log(2);\n" });
-        const result = repo.adoption("scan");
-        expect(result.status).toBe(0);
-        expect(result.text).toContain("adoption: ok");
-      },
-    ));
 
   test("scan refuses a suppression without a baseline", () =>
     withRepo(

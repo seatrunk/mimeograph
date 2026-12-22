@@ -19,7 +19,7 @@ pub(super) fn find(ctx: &PackContext) -> Result<Vec<String>, CoreError> {
         return Ok(Vec::new());
     }
     let targets = match files {
-        Some(filtered) => without_symlinks(&ctx.root, &filtered)?,
+        Some(filtered) => without_symlinks(&ctx.root, &ctx.source_root, &filtered)?,
         None => walk_script_files(&ctx.root, "")?,
     };
     if targets.is_empty() {

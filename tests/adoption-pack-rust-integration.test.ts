@@ -1,24 +1,16 @@
-import { fork, spawnSync, type ChildProcess } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
-  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import rustPack from "../tools/adoption/packs/rust/index.mts";
-import {
-  baselineFile,
-  copyTree,
-  withMimeographBinEnv,
-} from "./adoption-repo.ts";
+import { baselineFile, copyTree } from "./adoption-repo.ts";
 
 const rustConfig = JSON.stringify({
   version: 1,
@@ -98,329 +90,9 @@ const mixedViolatingFiles: Record<string, string> = {
   "src/c.go": "package c\n\n// one\n",
 };
 
-const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 const baseTemplates = new Map<string, string>();
 const adoptedTemplates = new Map<string, string>();
 const templateDirs = new Set<string>();
-const pending = new Map<number, PendingRequest>();
-const cliPath = join(repoRoot, "tools/adoption/cli.mts");
-let cliWorker: ChildProcess | null = null;
-let workerDirectory: string | null = null;
-let cliRequestId = 0;
-
-interface PendingRequest {
-  readonly resolve: (result: CliResult) => void;
-  readonly reject: (error: Error) => void;
-}
-
-const cliWorkerSource = `
-import { createHash } from "node:crypto";
-import { EventEmitter } from "node:events";
-import { lstatSync, readFileSync, readlinkSync } from "node:fs";
-import { createRequire, syncBuiltinESMExports } from "node:module";
-import { isAbsolute, join } from "node:path";
-import { PassThrough } from "node:stream";
-import { pathToFileURL } from "node:url";
-
-const require = createRequire(import.meta.url);
-const childProcess = require("node:child_process");
-const originalSpawn = childProcess.spawn;
-const originalSpawnSync = childProcess.spawnSync;
-const astgrepCache = new Map();
-const astgrepSpawnCache = new Map();
-let activeEnvKey = "";
-
-function fileState(path) {
-  const hash = createHash("sha256");
-  try {
-    const info = lstatSync(path);
-    if (info.isSymbolicLink()) {
-      hash.update("symlink:");
-      hash.update(readlinkSync(path));
-    } else if (info.isFile()) {
-      hash.update("file:");
-      hash.update(readFileSync(path));
-    } else {
-      hash.update("other");
-    }
-  } catch (error) {
-    if (
-      error !== null &&
-      typeof error === "object" &&
-      "code" in error &&
-      error.code === "ENOENT"
-    ) {
-      hash.update("missing");
-    } else {
-      throw error;
-    }
-  }
-  return hash.digest("hex");
-}
-
-function isFileTarget(cwd, args) {
-  for (let index = 0; index < args.length; index += 1) {
-    const arg = args[index];
-    if (arg.startsWith("./")) {
-      return true;
-    }
-    if (arg.startsWith(cwd + "/") && args[index - 1] !== "--config") {
-      return true;
-    }
-  }
-  return false;
-}
-
-function envFingerprint(env) {
-  const hash = createHash("sha256");
-  for (const key of Object.keys(env).sort()) {
-    const value = env[key];
-    hash.update(key);
-    hash.update("\0");
-    hash.update(typeof value === "string" ? value : "");
-    hash.update("\0");
-  }
-  return hash.digest("hex");
-}
-
-function astgrepKey(cwd, args, env) {
-  const hash = createHash("sha256");
-  hash.update(
-    env === undefined || env === null ? activeEnvKey : envFingerprint(env),
-  );
-  hash.update("\0");
-  for (const arg of args) {
-    const normalized =
-      arg === cwd
-        ? "<cwd>"
-        : arg.startsWith(cwd + "/")
-          ? "<cwd>" + arg.slice(cwd.length)
-          : arg;
-    hash.update(normalized);
-    hash.update("\0");
-    if (arg.startsWith("./")) {
-      hash.update(fileState(join(cwd, arg)));
-      hash.update("\0");
-    } else if (arg.startsWith(cwd + "/")) {
-      hash.update(fileState(arg));
-      hash.update("\0");
-    } else if (arg.endsWith(".yml")) {
-      hash.update(fileState(isAbsolute(arg) ? arg : join(cwd, arg)));
-      hash.update("\0");
-    }
-  }
-  return hash.digest("hex");
-}
-
-const cwdToken = "\\u0000mimeograph-cwd\\u0000";
-
-function encodeCwd(value, cwd) {
-  if (typeof value !== "string" || !value.includes(cwd)) {
-    return value;
-  }
-  return value.split(cwd).join(cwdToken);
-}
-
-function decodeCwd(value, cwd) {
-  if (typeof value !== "string" || !value.includes(cwdToken)) {
-    return value;
-  }
-  return value.split(cwdToken).join(cwd);
-}
-
-function encodeResult(result, cwd) {
-  if (result.error !== undefined && result.error !== null) {
-    const message =
-      typeof result.error.message === "string" ? result.error.message : "";
-    if (message.includes(cwd)) {
-      return null;
-    }
-  }
-  return {
-    ...result,
-    stdout: encodeCwd(result.stdout, cwd),
-    stderr: encodeCwd(result.stderr, cwd),
-    output: Array.isArray(result.output)
-      ? result.output.map((chunk) => encodeCwd(chunk, cwd))
-      : result.output,
-  };
-}
-
-function decodeResult(result, cwd) {
-  return {
-    ...result,
-    stdout: decodeCwd(result.stdout, cwd),
-    stderr: decodeCwd(result.stderr, cwd),
-    output: Array.isArray(result.output)
-      ? result.output.map((chunk) => decodeCwd(chunk, cwd))
-      : result.output,
-  };
-}
-
-function pipeCompatible(stdio) {
-  if (stdio === undefined) {
-    return true;
-  }
-  return (
-    Array.isArray(stdio) &&
-    stdio.length === 3 &&
-    stdio[0] === "ignore" &&
-    stdio[1] === "pipe" &&
-    stdio[2] === "pipe"
-  );
-}
-
-childProcess.spawnSync = function patchedSpawnSync(command, args, options) {
-  if (
-    command === "ast-grep" &&
-    Array.isArray(args) &&
-    options !== undefined &&
-    options !== null &&
-    options.encoding === "utf8" &&
-    !("stdio" in options)
-  ) {
-    const cwd = typeof options.cwd === "string" ? options.cwd : process.cwd();
-    if (isFileTarget(cwd, args)) {
-      const key = astgrepKey(cwd, args, options.env);
-      const cached = astgrepCache.get(key);
-      if (cached !== undefined) {
-        return decodeResult(cached, cwd);
-      }
-      const result = originalSpawnSync(command, args, options);
-      const stored = encodeResult(result, cwd);
-      if (stored !== null) {
-        astgrepCache.set(key, stored);
-      }
-      return result;
-    }
-  }
-  return originalSpawnSync(command, args, options);
-};
-
-childProcess.spawn = function patchedSpawn(command, args, options) {
-  if (
-    command !== "ast-grep" ||
-    !Array.isArray(args) ||
-    options === undefined ||
-    options === null ||
-    !pipeCompatible(options.stdio)
-  ) {
-    return originalSpawn(command, args, options);
-  }
-  const cwd = typeof options.cwd === "string" ? options.cwd : process.cwd();
-  if (!isFileTarget(cwd, args)) {
-    return originalSpawn(command, args, options);
-  }
-  const key = astgrepKey(cwd, args, options.env);
-  let cached = astgrepSpawnCache.get(key);
-  if (cached === undefined) {
-    const result = originalSpawnSync(command, args, {
-      cwd,
-      encoding: "utf8",
-      maxBuffer: 1024 * 1024 * 1024,
-      env: options.env,
-    });
-    const entry = {
-      status: result.status ?? -1,
-      stdout: result.stdout ?? "",
-      stderr: result.stderr ?? "",
-      error: result.error,
-    };
-    const stored = encodeResult(entry, cwd);
-    if (stored !== null) {
-      astgrepSpawnCache.set(key, stored);
-      cached = stored;
-    } else {
-      cached = entry;
-    }
-  }
-  const child = new EventEmitter();
-  child.stdout = new PassThrough();
-  child.stderr = new PassThrough();
-  child.killed = false;
-  child.kill = () => {
-    child.killed = true;
-    return true;
-  };
-  process.nextTick(() => {
-    if (cached.error !== undefined) {
-      child.emit("error", cached.error);
-      return;
-    }
-    child.stdout.end(decodeCwd(cached.stdout, cwd));
-    child.stderr.end(decodeCwd(cached.stderr, cwd));
-    setImmediate(() => {
-      child.emit("close", cached.status, null);
-    });
-  });
-  return child;
-};
-syncBuiltinESMExports();
-
-let run = 0;
-let tail = Promise.resolve();
-
-async function handle(message) {
-  const savedArgv = process.argv;
-  const savedCwd = process.cwd();
-  const savedEnv = { ...process.env };
-  const savedExitCode = process.exitCode;
-  const savedOut = process.stdout.write;
-  const savedErr = process.stderr.write;
-  const out = [];
-  const err = [];
-  process.argv = [process.execPath, message.cliPath, message.command];
-  process.stdout.write = (chunk) => {
-    out.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"));
-    return true;
-  };
-  process.stderr.write = (chunk) => {
-    err.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"));
-    return true;
-  };
-  try {
-    for (const key of Object.keys(process.env)) {
-      delete process.env[key];
-    }
-    for (const [key, value] of Object.entries(message.env)) {
-      process.env[key] = value;
-    }
-    activeEnvKey = envFingerprint(process.env);
-    process.chdir(message.cwd);
-    process.exitCode = 0;
-    run += 1;
-    await import(pathToFileURL(message.cliPath).href + "?run=" + run);
-    const code = process.exitCode;
-    process.send({
-      id: message.id,
-      status: typeof code === "number" ? code : 0,
-      stdout: out.join(""),
-      stderr: err.join(""),
-    });
-  } catch (error) {
-    process.send({
-      id: message.id,
-      error: error instanceof Error ? error.stack ?? error.message : String(error),
-    });
-  } finally {
-    process.stdout.write = savedOut;
-    process.stderr.write = savedErr;
-    process.chdir(savedCwd);
-    for (const key of Object.keys(process.env)) {
-      delete process.env[key];
-    }
-    for (const [key, value] of Object.entries(savedEnv)) {
-      process.env[key] = value;
-    }
-    process.argv = savedArgv;
-    process.exitCode = savedExitCode === undefined ? 0 : savedExitCode;
-  }
-}
-
-process.on("message", (message) => {
-  tail = tail.then(() => handle(message));
-});
-`;
 
 function templateKey(
   files: Record<string, string>,
@@ -430,8 +102,7 @@ function templateKey(
   const entries = Object.entries(files).sort(([a], [b]) =>
     a < b ? -1 : a > b ? 1 : 0,
   );
-  const mode = mimeographBin === "" ? "node" : `bin:${mimeographBin}`;
-  return `${branch}\0${mode}\0${JSON.stringify(entries)}`;
+  return `${branch}\0bin:${mimeographBin}\0${JSON.stringify(entries)}`;
 }
 
 function snapshot(dir: string): string {
@@ -442,100 +113,7 @@ function snapshot(dir: string): string {
   return copy;
 }
 
-function handleWorkerMessage(message: unknown): void {
-  if (typeof message !== "object" || message === null) {
-    return;
-  }
-  const record = message as Record<string, unknown>;
-  const id = record.id;
-  if (typeof id !== "number") {
-    return;
-  }
-  const entry = pending.get(id);
-  if (entry === undefined) {
-    return;
-  }
-  pending.delete(id);
-  const error = record.error;
-  if (typeof error === "string") {
-    entry.reject(new Error(error));
-    return;
-  }
-  const status = record.status;
-  const stdout = record.stdout;
-  const stderr = record.stderr;
-  if (
-    typeof status !== "number" ||
-    typeof stdout !== "string" ||
-    typeof stderr !== "string"
-  ) {
-    entry.reject(new Error("invalid CLI worker response"));
-    return;
-  }
-  entry.resolve({ status, stdout, stderr, text: `${stdout}${stderr}` });
-}
-
-function runCliWorker(
-  cwd: string,
-  command: string,
-  env: NodeJS.ProcessEnv,
-): Promise<CliResult> {
-  let child = cliWorker;
-  if (child === null) {
-    const directory = mkdtempSync(join(tmpdir(), "adoption-cli-worker-"));
-    workerDirectory = directory;
-    const script = join(directory, "worker.mjs");
-    writeFileSync(script, cliWorkerSource);
-    const started = fork(script);
-    started.on("message", handleWorkerMessage);
-    started.on("exit", () => {
-      if (cliWorker === started) {
-        cliWorker = null;
-      }
-      for (const entry of pending.values()) {
-        entry.reject(new Error("CLI worker exited"));
-      }
-      pending.clear();
-    });
-    cliWorker = started;
-    child = started;
-  }
-  const serializableEnv: Record<string, string> = {};
-  for (const [key, value] of Object.entries(env)) {
-    if (value !== undefined) {
-      serializableEnv[key] = value;
-    }
-  }
-  cliRequestId += 1;
-  const id = cliRequestId;
-  return new Promise<CliResult>((resolve, reject) => {
-    pending.set(id, { resolve, reject });
-    child.send({ id, cwd, command, env: serializableEnv, cliPath }, (error) => {
-      if (error) {
-        pending.delete(id);
-        reject(error);
-      }
-    });
-  });
-}
-
-afterAll(async () => {
-  const child = cliWorker;
-  cliWorker = null;
-  if (child !== null) {
-    await new Promise<void>((resolve) => {
-      if (child.exitCode !== null || child.signalCode !== null) {
-        resolve();
-        return;
-      }
-      child.once("exit", () => resolve());
-      child.kill();
-    });
-  }
-  if (workerDirectory !== null) {
-    rmSync(workerDirectory, { recursive: true, force: true });
-    workerDirectory = null;
-  }
+afterAll(() => {
   for (const directory of templateDirs) {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -546,33 +124,27 @@ class Repo {
   readonly dir: string;
   readonly templateKey: string;
   private readonly parent: string;
-  private readonly bin: string;
   private readonly mimeographBin: string;
 
-  constructor(files: Record<string, string>, branch = "main") {
-    this.mimeographBin = (process.env.MIMEOGRAPH_BIN ?? "").trim();
+  constructor(
+    files: Record<string, string>,
+    branch = "main",
+    options: { mimeographBin?: string } = {},
+  ) {
+    this.mimeographBin = (
+      options.mimeographBin ??
+      process.env.MIMEOGRAPH_BIN ??
+      "mimeograph"
+    ).trim();
     this.templateKey = templateKey(files, branch, this.mimeographBin);
     this.parent = mkdtempSync(join(tmpdir(), "adoption-"));
     this.dir = join(this.parent, "repo");
-    this.bin = join(repoRoot, "node_modules", ".bin");
     const cached = baseTemplates.get(this.templateKey);
     if (cached !== undefined) {
       copyTree(cached, this.dir);
       return;
     }
     mkdirSync(this.dir);
-    if (this.mimeographBin === "") {
-      for (const entry of ["rules", "sgconfig.yml"]) {
-        cpSync(join(repoRoot, entry), join(this.dir, entry), {
-          recursive: true,
-        });
-      }
-      symlinkSync(join(repoRoot, "tools"), join(this.dir, "tools"));
-      symlinkSync(
-        join(repoRoot, "node_modules"),
-        join(this.dir, "node_modules"),
-      );
-    }
     writeFileSync(join(this.dir, ".gitignore"), "node_modules\n");
     this.write(files);
     this.git("init", "-q", "-b", branch);
@@ -585,11 +157,6 @@ class Repo {
       mkdirSync(dirname(join(this.dir, path)), { recursive: true });
       writeFileSync(join(this.dir, path), content);
     }
-  }
-
-  link(path: string, target: string): void {
-    mkdirSync(dirname(join(this.dir, path)), { recursive: true });
-    symlinkSync(target, join(this.dir, path));
   }
 
   read(path: string): string {
@@ -635,7 +202,7 @@ class Repo {
           key !== "GITHUB_BASE_REF",
       ),
     );
-    env.PATH = `${this.bin}:${process.env.PATH ?? ""}`;
+    env.PATH = process.env.PATH ?? "";
     env.NO_COLOR = "1";
     return { ...env, ...extra };
   }
@@ -645,23 +212,19 @@ class Repo {
     extra: Record<string, string> = {},
     cwd: string = this.dir,
   ): Promise<CliResult> {
-    const env = this.env(extra);
-    if (this.mimeographBin !== "") {
-      const result = spawnSync(this.mimeographBin, [command], {
-        cwd,
-        encoding: "utf8",
-        env,
-      });
-      const stdout = result.stdout ?? "";
-      const stderr = result.stderr ?? "";
-      return {
-        status: result.status ?? -1,
-        stdout,
-        stderr,
-        text: `${stdout}${stderr}`,
-      };
-    }
-    return await runCliWorker(cwd, command, env);
+    const result = spawnSync(this.mimeographBin, [command], {
+      cwd,
+      encoding: "utf8",
+      env: this.env(extra),
+    });
+    const stdout = result.stdout ?? "";
+    const stderr = result.stderr ?? "";
+    return {
+      status: result.status ?? -1,
+      stdout,
+      stderr,
+      text: `${stdout}${stderr}`,
+    };
   }
 
   baseline(): Record<string, Record<string, number>> {
@@ -714,19 +277,21 @@ describe.concurrent(
   "rust adoption pack integration",
   { timeout: 120_000 },
   () => {
-    test("under MIMEOGRAPH_BIN the local Repo runs the binary without repository tool files", async () => {
+    test("the local Repo runs an explicit binary without repository tool files", async () => {
       const binDir = mkdtempSync(join(tmpdir(), "mimeograph-bin-"));
       try {
         const binary = join(binDir, "mimeograph");
         writeFileSync(binary, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n", {
           mode: 0o755,
         });
-        const repo = withMimeographBinEnv(binary, () => {
-          return new Repo({
+        const repo = new Repo(
+          {
             "mimeograph.json": rustConfig,
             "src/clean.rs": "pub fn clean() {}\n",
-          });
-        });
+          },
+          "main",
+          { mimeographBin: binary },
+        );
         try {
           for (const entry of [
             "rules",
@@ -748,26 +313,39 @@ describe.concurrent(
       }
     });
 
-    test("declares exactly the nine rs-prefixed rules and rust identity", () => {
-      expect(rustPack.id).toBe("rust");
-      expect(rustPack.extensions).toEqual([".rs"]);
-      const ruleIds = rustPack.ruleIds();
-      expect(new Set(ruleIds)).toEqual(
-        new Set([
-          "rs-no-comments",
-          "rs-no-suppression-attr",
-          "rs-no-unsafe",
-          "rs-no-panic-or-swallowed-err",
-          "rs-string-escape",
-          "rs-no-shadow-prelude",
-          "rs-feature-boundaries",
-          "rs-symlink-in-src",
-          "rs-parse-error",
-        ]),
-      );
-      expect(ruleIds).toHaveLength(9);
-      expect(ruleIds.every((ruleId) => ruleId.startsWith("rs-"))).toBe(true);
-    });
+    test("scans Rust files with rs-prefixed rules", async () =>
+      withRepo(
+        {
+          "mimeograph.json": rustConfig,
+          "Cargo.toml": cargoToml,
+          "src/all.rs": [
+            "// one",
+            "pub fn f() { unsafe { let x = 1; } }",
+            'pub fn g() -> &\'static str { "\\x41" }',
+            "pub fn h(v: Option<u8>) -> u8 { v.unwrap() }",
+            "pub struct Result;",
+            "",
+          ].join("\n"),
+        },
+        async (repo) => {
+          const init = await runCli(repo, "init");
+          expect(init.status).toBe(0);
+          const rules = [
+            ...new Set(
+              Object.values(repo.baseline()).flatMap((entries) =>
+                Object.keys(entries),
+              ),
+            ),
+          ].sort();
+          expect(rules).toEqual([
+            "rs-no-comments",
+            "rs-no-panic-or-swallowed-err",
+            "rs-no-shadow-prelude",
+            "rs-no-unsafe",
+            "rs-string-escape",
+          ]);
+        },
+      ));
 
     test("init records legacy Rust violations and scan passes after committing", async () =>
       withRepo(legacyRust, async (repo) => {

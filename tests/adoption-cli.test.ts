@@ -4,10 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import {
+  Repo,
   adopted,
   baselineFile,
   legacy,
-  withMimeographBinEnv,
   withRepo,
 } from "./adoption-repo.ts";
 
@@ -263,30 +263,31 @@ describe.concurrent("adoption cli", { timeout: 120_000 }, () => {
     }
   });
 
-  test("reads MIMEOGRAPH_BIN from the environment without repository tool files", async () => {
+  test("reads MIMEOGRAPH_BIN from the environment without repository tool files", () => {
     const binDir = mkdtempSync(join(tmpdir(), "mimeograph-bin-"));
+    const previous = process.env.MIMEOGRAPH_BIN;
+    let repo: Repo | undefined;
     try {
       const binary = join(binDir, "mimeograph");
       writeFileSync(binary, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n", {
         mode: 0o755,
       });
-      await withMimeographBinEnv(binary, () => {
-        return withRepo(legacy, (repo) => {
-          for (const entry of [
-            "rules",
-            "sgconfig.yml",
-            "tools",
-            "node_modules",
-          ]) {
-            expect(repo.exists(entry)).toBe(false);
-          }
-          const result = repo.adoption("scan");
-          expect(result.status).toBe(0);
-          expect(result.stdout).toBe("scan\n");
-          expect(result.stderr).toBe("");
-        });
-      });
+      process.env.MIMEOGRAPH_BIN = binary;
+      repo = new Repo(legacy);
+      for (const entry of ["rules", "sgconfig.yml", "tools", "node_modules"]) {
+        expect(repo.exists(entry)).toBe(false);
+      }
+      const result = repo.adoption("scan");
+      expect(result.status).toBe(0);
+      expect(result.stdout).toBe("scan\n");
+      expect(result.stderr).toBe("");
     } finally {
+      if (previous === undefined) {
+        delete process.env.MIMEOGRAPH_BIN;
+      } else {
+        process.env.MIMEOGRAPH_BIN = previous;
+      }
+      repo?.destroy();
       rmSync(binDir, { recursive: true, force: true });
     }
   });
