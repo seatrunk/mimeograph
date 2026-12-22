@@ -345,53 +345,11 @@ import ".\\x.ts";
     Ok(())
 }
 
-#[test]
-fn symlink_scope_ignores_outside_links_and_reports_inside_links_without_reading_targets()
--> Result<(), Box<dyn Error>> {
-    let root = tempfile::tempdir()?;
-    write_file(root.path(), "src/clean.ts", "export const clean = 1;\n")?;
-    write_file(
-        root.path(),
-        "assets/target.txt",
-        "// ast-grep-ignore\nexport function probe(): unknown {\n  try {\n    JSON.parse(\"bad\");\n  } catch (e) {}\n  return undefined;\n}\n",
-    )?;
-    write_file(
-        root.path(),
-        "outside/real.ts",
-        "// nope\nexport const real = 1;\n",
-    )?;
-    let _outside_created = make_symlink(
-        Path::new("../assets/target.txt"),
-        &root.path().join("scripts/link.ts"),
-    )?;
-    let _broken_outside_created = make_symlink(
-        Path::new("../missing.ts"),
-        &root.path().join("scripts/broken.ts"),
-    )?;
-    let inside_created = make_symlink(
-        Path::new("../assets/target.txt"),
-        &root.path().join("src/link.ts"),
-    )?;
-    let broken_inside_created = make_symlink(
-        Path::new("../missing.ts"),
-        &root.path().join("src/broken.ts"),
-    )?;
-    let files = strings(&[
-        "src/clean.ts",
-        "src/link.ts",
-        "src/broken.ts",
-        "scripts/link.ts",
-        "scripts/broken.ts",
-        "outside/real.ts",
-    ]);
-    let ctx = make_context(
-        root.path(),
-        "src",
-        Some(files.clone()),
-        Some(files),
-        ScanMode::Strict,
-    );
-    let result = value_or_error(Pack.scan(&ctx))?;
+fn assert_symlink_scope_scan(
+    result: &ScanResult,
+    inside_created: bool,
+    broken_inside_created: bool,
+) {
     assert_eq!(
         count_of(&result.counts, "outside/real.ts", "no-comments"),
         1
@@ -441,6 +399,56 @@ fn symlink_scope_ignores_outside_links_and_reports_inside_links_without_reading_
         expected_diagnostics.push(symlink_diagnostic("src/link.ts"));
     }
     assert_eq!(result.diagnostics, expected_diagnostics);
+}
+
+#[test]
+fn symlink_scope_ignores_outside_links_and_reports_inside_links_without_reading_targets()
+-> Result<(), Box<dyn Error>> {
+    let root = tempfile::tempdir()?;
+    write_file(root.path(), "src/clean.ts", "export const clean = 1;\n")?;
+    write_file(
+        root.path(),
+        "assets/target.txt",
+        "// ast-grep-ignore\nexport function probe(): unknown {\n  try {\n    JSON.parse(\"bad\");\n  } catch (e) {}\n  return undefined;\n}\n",
+    )?;
+    write_file(
+        root.path(),
+        "outside/real.ts",
+        "// nope\nexport const real = 1;\n",
+    )?;
+    let _outside_created = make_symlink(
+        Path::new("../assets/target.txt"),
+        &root.path().join("scripts/link.ts"),
+    )?;
+    let _broken_outside_created = make_symlink(
+        Path::new("../missing.ts"),
+        &root.path().join("scripts/broken.ts"),
+    )?;
+    let inside_created = make_symlink(
+        Path::new("../assets/target.txt"),
+        &root.path().join("src/link.ts"),
+    )?;
+    let broken_inside_created = make_symlink(
+        Path::new("../missing.ts"),
+        &root.path().join("src/broken.ts"),
+    )?;
+    let files = strings(&[
+        "src/clean.ts",
+        "src/link.ts",
+        "src/broken.ts",
+        "scripts/link.ts",
+        "scripts/broken.ts",
+        "outside/real.ts",
+    ]);
+    let ctx = make_context(
+        root.path(),
+        "src",
+        Some(files.clone()),
+        Some(files),
+        ScanMode::Strict,
+    );
+    let result = value_or_error(Pack.scan(&ctx))?;
+    assert_symlink_scope_scan(&result, inside_created, broken_inside_created);
     let suppressed = value_or_error(Pack.check_suppressions(&ctx))?;
     assert_eq!(suppressed, Vec::<String>::new());
     let described = value_or_error(Pack.describe_violations(&ctx, None))?;
