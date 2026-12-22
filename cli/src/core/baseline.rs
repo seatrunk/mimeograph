@@ -7,17 +7,339 @@ use super::error::{CoreError, Outcome};
 
 pub const FILE_PATH: &str = "adoption/baseline.json";
 
-pub(crate) fn json_u64(value: &Value) -> Option<u64> {
-    if let Some(number) = value.as_u64() {
-        return Some(number);
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum RawJson {
+    Number(String),
+    Other,
+    Object(BTreeMap<String, RawJson>),
+}
+
+impl RawJson {
+    pub(crate) fn number_at(&self, path: &[&str]) -> Option<&str> {
+        let mut current = self;
+        for key in path {
+            current = match current {
+                Self::Object(entries) => entries.get(*key)?,
+                _ => return None,
+            };
+        }
+        match current {
+            Self::Number(raw) => Some(raw.as_str()),
+            _ => None,
+        }
     }
-    let number = value.as_f64()?;
-    if !number.is_finite() || number < 0.0 {
+}
+
+struct RawParser<'a> {
+    text: &'a str,
+    bytes: &'a [u8],
+    index: usize,
+}
+
+impl<'a> RawParser<'a> {
+    fn new(text: &'a str) -> Self {
+        Self {
+            text,
+            bytes: text.as_bytes(),
+            index: 0,
+        }
+    }
+
+    fn peek(&self) -> Option<u8> {
+        self.bytes.get(self.index).copied()
+    }
+
+    fn skip_whitespace(&mut self) {
+        while let Some(byte) = self.peek() {
+            if matches!(byte, b' ' | b'\n' | b'\r' | b'\t') {
+                self.index += 1;
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn parse_string_raw(&mut self) -> Option<&'a str> {
+        if self.peek() != Some(b'"') {
+            return None;
+        }
+        let start = self.index;
+        self.index += 1;
+        while let Some(byte) = self.peek() {
+            match byte {
+                b'\\' => {
+                    self.index += 1;
+                    self.peek()?;
+                    self.index += 1;
+                }
+                b'"' => {
+                    self.index += 1;
+                    return self.text.get(start..self.index);
+                }
+                _ => self.index += 1,
+            }
+        }
+        None
+    }
+
+    fn parse_string(&mut self) -> Option<String> {
+        let raw = self.parse_string_raw()?;
+        serde_json::from_str::<String>(raw).ok()
+    }
+
+    fn parse_number_raw(&mut self) -> Option<&'a str> {
+        let start = self.index;
+        while let Some(byte) = self.peek() {
+            if matches!(byte, b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9') {
+                self.index += 1;
+            } else {
+                break;
+            }
+        }
+        if self.index == start {
+            return None;
+        }
+        self.text.get(start..self.index)
+    }
+
+    fn skip_literal(&mut self, literal: &str) -> Option<()> {
+        if self.text.get(self.index..)?.starts_with(literal) {
+            self.index += literal.len();
+            Some(())
+        } else {
+            None
+        }
+    }
+
+    fn skip_value(&mut self) -> Option<()> {
+        self.skip_whitespace();
+        match self.peek()? {
+            b'{' => {
+                self.index += 1;
+                self.skip_whitespace();
+                if self.peek() == Some(b'}') {
+                    self.index += 1;
+                    return Some(());
+                }
+                loop {
+                    self.skip_whitespace();
+                    self.parse_string_raw()?;
+                    self.skip_whitespace();
+                    if self.peek() != Some(b':') {
+                        return None;
+                    }
+                    self.index += 1;
+                    self.skip_value()?;
+                    self.skip_whitespace();
+                    match self.peek()? {
+                        b',' => self.index += 1,
+                        b'}' => {
+                            self.index += 1;
+                            return Some(());
+                        }
+                        _ => return None,
+                    }
+                }
+            }
+            b'[' => {
+                self.index += 1;
+                self.skip_whitespace();
+                if self.peek() == Some(b']') {
+                    self.index += 1;
+                    return Some(());
+                }
+                loop {
+                    self.skip_value()?;
+                    self.skip_whitespace();
+                    match self.peek()? {
+                        b',' => self.index += 1,
+                        b']' => {
+                            self.index += 1;
+                            return Some(());
+                        }
+                        _ => return None,
+                    }
+                }
+            }
+            b'"' => {
+                self.parse_string_raw()?;
+                Some(())
+            }
+            b't' => self.skip_literal("true"),
+            b'f' => self.skip_literal("false"),
+            b'n' => self.skip_literal("null"),
+            b'-' | b'0'..=b'9' => {
+                self.parse_number_raw()?;
+                Some(())
+            }
+            _ => None,
+        }
+    }
+
+    fn parse_value(&mut self) -> Option<RawJson> {
+        self.skip_whitespace();
+        match self.peek()? {
+            b'{' => self.parse_object(),
+            b'-' | b'0'..=b'9' => self
+                .parse_number_raw()
+                .map(|raw| RawJson::Number(raw.to_owned())),
+            _ => {
+                self.skip_value()?;
+                Some(RawJson::Other)
+            }
+        }
+    }
+
+    fn parse_object(&mut self) -> Option<RawJson> {
+        if self.peek() != Some(b'{') {
+            return None;
+        }
+        self.index += 1;
+        self.skip_whitespace();
+        let mut entries: BTreeMap<String, RawJson> = BTreeMap::new();
+        if self.peek() == Some(b'}') {
+            self.index += 1;
+            return Some(RawJson::Object(entries));
+        }
+        loop {
+            self.skip_whitespace();
+            let key = self.parse_string()?;
+            self.skip_whitespace();
+            if self.peek() != Some(b':') {
+                return None;
+            }
+            self.index += 1;
+            let value = self.parse_value()?;
+            entries.insert(key, value);
+            self.skip_whitespace();
+            match self.peek()? {
+                b',' => self.index += 1,
+                b'}' => {
+                    self.index += 1;
+                    return Some(RawJson::Object(entries));
+                }
+                _ => return None,
+            }
+        }
+    }
+}
+
+pub(crate) fn parse_raw_json(text: &str) -> Option<RawJson> {
+    let mut parser = RawParser::new(text);
+    let value = parser.parse_value()?;
+    parser.skip_whitespace();
+    if parser.index == parser.text.len() {
+        Some(value)
+    } else {
+        None
+    }
+}
+
+fn parse_exponent(text: Option<&str>, all_zero: bool) -> Option<i64> {
+    let Some(text) = text else {
+        return Some(0);
+    };
+    if text.is_empty() {
         return None;
     }
-    let text = number.to_string();
-    let digits = text.strip_suffix(".0").unwrap_or(&text);
-    digits.parse::<u64>().ok()
+    let (negative, body) = if let Some(rest) = text.strip_prefix('+') {
+        (false, rest)
+    } else if let Some(rest) = text.strip_prefix('-') {
+        (true, rest)
+    } else {
+        (false, text)
+    };
+    if body.is_empty() || !body.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let mut magnitude = 0i64;
+    let mut overflow = false;
+    for byte in body.bytes() {
+        if overflow {
+            continue;
+        }
+        let digit = i64::from(byte - b'0');
+        match magnitude.checked_mul(10).and_then(|value| value.checked_add(digit)) {
+            Some(value) => magnitude = value,
+            None => overflow = true,
+        }
+    }
+    if overflow {
+        return if all_zero { Some(0) } else { None };
+    }
+    if negative {
+        magnitude.checked_neg()
+    } else {
+        Some(magnitude)
+    }
+}
+
+fn parse_mantissa(mantissa: &str) -> Option<(Vec<u8>, i64)> {
+    let (int_part, frac_part) = match mantissa.split_once('.') {
+        Some((int_part, frac_part)) => (int_part, frac_part),
+        None => (mantissa, ""),
+    };
+    if int_part.is_empty() || !int_part.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    if mantissa.contains('.')
+        && (frac_part.is_empty() || !frac_part.bytes().all(|byte| byte.is_ascii_digit()))
+    {
+        return None;
+    }
+    let mut digits: Vec<u8> = Vec::with_capacity(int_part.len().saturating_add(frac_part.len()));
+    digits.extend(int_part.bytes());
+    digits.extend(frac_part.bytes());
+    let int_len = i64::try_from(int_part.len()).ok()?;
+    Some((digits, int_len))
+}
+
+pub(crate) fn parse_u64_literal(raw: &str) -> Option<u64> {
+    if raw.is_empty() || raw.starts_with('-') {
+        return None;
+    }
+    let (mantissa, exponent_text) = match raw.find(['e', 'E']) {
+        Some(index) => (&raw[..index], Some(&raw[index + 1..])),
+        None => (raw, None),
+    };
+    let (digits, int_len) = parse_mantissa(mantissa)?;
+    let all_zero = digits.iter().all(|byte| *byte == b'0');
+    let exponent = parse_exponent(exponent_text, all_zero)?;
+    if all_zero {
+        return Some(0);
+    }
+    let decimal_point = i128::from(int_len).checked_add(i128::from(exponent))?;
+    if decimal_point <= 0 {
+        return None;
+    }
+    let total = i128::try_from(digits.len()).ok()?;
+    let integer_len = decimal_point.min(total);
+    let integer_len_usize = usize::try_from(integer_len).ok()?;
+    if integer_len < total {
+        let fractional = digits.get(integer_len_usize..)?;
+        if fractional.iter().any(|byte| *byte != b'0') {
+            return None;
+        }
+    }
+    let integer_digits = digits.get(..integer_len_usize)?;
+    let first_nonzero = integer_digits.iter().position(|byte| *byte != b'0')?;
+    let trailing_zeros_i128 = decimal_point.saturating_sub(total).max(0);
+    let significant_digits = i128::try_from(integer_digits.len().saturating_sub(first_nonzero))
+        .ok()?
+        .checked_add(trailing_zeros_i128)?;
+    if significant_digits > 20 {
+        return None;
+    }
+    let trailing_zeros = usize::try_from(trailing_zeros_i128).ok()?;
+    let mut value = 0u64;
+    for byte in integer_digits.get(first_nonzero..)? {
+        let digit = u64::from(byte - b'0');
+        value = value.checked_mul(10)?.checked_add(digit)?;
+    }
+    for _ in 0..trailing_zeros {
+        value = value.checked_mul(10)?;
+    }
+    Some(value)
 }
 
 pub type Counts = BTreeMap<String, BTreeMap<String, u64>>;
@@ -65,6 +387,9 @@ fn parse_baseline_inner(text: &str) -> Result<Counts, CoreError> {
         Ok(value) => value,
         Err(_) => return Err(CoreError::new(format!("{FILE_PATH} is not valid JSON"))),
     };
+    let Some(raw) = parse_raw_json(text) else {
+        return Err(CoreError::new(format!("{FILE_PATH} is not valid JSON")));
+    };
     let Value::Object(data) = value else {
         return Err(CoreError::new(format!(
             "{FILE_PATH} must be an object with exactly \"version\" and \"violations\""
@@ -75,7 +400,7 @@ fn parse_baseline_inner(text: &str) -> Result<Counts, CoreError> {
             "{FILE_PATH} must be an object with exactly \"version\" and \"violations\""
         )));
     }
-    if data.get("version").and_then(json_u64) != Some(1) {
+    if raw.number_at(&["version"]).and_then(parse_u64_literal) != Some(1) {
         return Err(CoreError::new(format!(
             "{FILE_PATH}: unsupported version, expected 1"
         )));
@@ -98,8 +423,12 @@ fn parse_baseline_inner(text: &str) -> Result<Counts, CoreError> {
             )));
         }
         let mut parsed: BTreeMap<String, u64> = BTreeMap::new();
-        for (rule, count_value) in rules {
-            let Some(count) = json_u64(count_value).filter(|value| *value >= 1) else {
+        for rule in rules.keys() {
+            let Some(count) = raw
+                .number_at(&["violations", file.as_str(), rule.as_str()])
+                .and_then(parse_u64_literal)
+                .filter(|value| *value >= 1)
+            else {
                 return Err(CoreError::new(format!(
                     "{FILE_PATH}: \"{file}\" / \"{rule}\" must be a positive integer"
                 )));
@@ -231,4 +560,45 @@ pub fn growth(head: &Counts, base: &Counts) -> Vec<Growth> {
         compare_text(&left.file, &right.file).then_with(|| compare_text(&left.rule, &right.rule))
     });
     found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_u64_literal;
+
+    #[test]
+    fn parses_exact_json_integer_literals() {
+        let cases: [(&str, Option<u64>); 26] = [
+            ("1", Some(1)),
+            ("1.0", Some(1)),
+            ("1e0", Some(1)),
+            ("1e+0", Some(1)),
+            ("1E1", Some(10)),
+            ("10e-1", Some(1)),
+            ("100e-2", Some(1)),
+            ("0.0", Some(0)),
+            ("0e30", Some(0)),
+            ("-0.0", None),
+            ("-0", None),
+            ("-1", None),
+            ("+1", None),
+            ("1.5", None),
+            ("1.00000000000000001", None),
+            ("100e-3", None),
+            ("1e-1", None),
+            ("9007199254740993e0", Some(9_007_199_254_740_993)),
+            ("9007199254740993", Some(9_007_199_254_740_993)),
+            ("18446744073709551615", Some(u64::MAX)),
+            ("18446744073709551615.0", Some(u64::MAX)),
+            ("18446744073709551616", None),
+            ("1e30", None),
+            ("\"1\"", None),
+            ("true", None),
+            ("null", None),
+        ];
+        for (raw, expected) in cases {
+            assert_eq!(parse_u64_literal(raw), expected, "{raw}");
+        }
+        assert_eq!(parse_u64_literal(""), None);
+    }
 }

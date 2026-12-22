@@ -1,6 +1,7 @@
 id: py-no-comments
 valid:
   - "#!/usr/bin/env python3\n"
+  - "#!/usr/bin/env -S python3 -X identity:local\n"
   - "#!/usr/bin/env python3\n# -*- coding: utf-8 -*-\nx = 1\n"
   - "# -*- coding: utf-8 -*-\nx = 1\n"
   - "x = 1\n# -*- coding: utf-8 -*-\n"

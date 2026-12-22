@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use mimeograph::core::error::Outcome;
-use mimeograph::core::output::AstDiagnostic;
+use mimeograph::core::output::{AstDiagnostic, format_ast_diagnostic};
 use mimeograph::engine::{RuleOutcome, RuleSet};
 use mimeograph::packs::go::Pack as GoPack;
 use mimeograph::packs::python::Pack as PythonPack;
@@ -149,9 +149,7 @@ fn python_pack_reports_all_nine_rules() -> Result<(), Box<dyn Error>> {
         "from pkg.features import value\n",
     )?;
     write_file(root, "src/real.py", "value = 1\n")?;
-    if !make_symlink(root, "src/link.py", "real.py")? {
-        return Ok(());
-    }
+    let link_created = make_symlink(root, "src/link.py", "real.py")?;
     let ctx = context(root, "src", None, None, ScanMode::Strict);
     let result = outcome_value(PackTrait::scan(&PythonPack, &ctx))?;
     let rules = [
@@ -166,6 +164,10 @@ fn python_pack_reports_all_nine_rules() -> Result<(), Box<dyn Error>> {
         "py-symlink-in-src",
     ];
     for rule in rules {
+        if rule == "py-symlink-in-src" && !link_created {
+            assert_eq!(total_rule(&result, rule), 0);
+            continue;
+        }
         assert!(
             total_rule(&result, rule) > 0,
             "expected violation for {rule}: {:?}",
@@ -179,13 +181,23 @@ fn python_pack_reports_all_nine_rules() -> Result<(), Box<dyn Error>> {
             "py-shared-boundaries"
         ) > 0
     );
+    let expected_unchecked = if link_created {
+        vec!["src/link.py".to_owned()]
+    } else {
+        Vec::new()
+    };
     assert_eq!(
         result.unchecked_files,
-        vec!["src/link.py".to_owned()],
+        expected_unchecked,
         "symlinks must be reported as unchecked"
     );
     let link_diagnostic = "src/link.py: py-symlink-in-src: symbolic links are not allowed inside src/. Move the real file into src/ and import it with a normal path.";
-    assert_eq!(result.diagnostics, vec![link_diagnostic.to_owned()]);
+    let expected_diagnostics = if link_created {
+        vec![link_diagnostic.to_owned()]
+    } else {
+        Vec::new()
+    };
+    assert_eq!(result.diagnostics, expected_diagnostics);
     Ok(())
 }
 
@@ -321,6 +333,11 @@ fn python_pack_detects_ty_suppressions_in_py_and_pyi() -> Result<(), Box<dyn Err
         "src/with_code.pyi",
         "value: int = 1  # ty: ignore[invalid-assignment]\n",
     )?;
+    write_file(
+        root,
+        "src/shebang.py",
+        "#!/usr/bin/env -S python3 -X identity:local\nvalue = 1\n",
+    )?;
     write_file(root, "src/plain_string.py", "text = \"ty: ignore\"\n")?;
     write_file(root, "src/plain_string.pyi", "text: str = \"ty: ignore\"\n")?;
     write_file(root, "src/comment_string.py", "text = \"# ty: ignore\"\n")?;
@@ -348,8 +365,37 @@ fn python_pack_detects_ty_suppressions_in_py_and_pyi() -> Result<(), Box<dyn Err
         "src/plain_string.py",
         "src/plain_string.pyi",
         "src/comment_string.py",
+        "src/shebang.py",
     ] {
         assert_eq!(count_for(&result, file, "py-no-comments"), 0, "{file}");
+    }
+    Ok(())
+}
+
+#[test]
+fn python_no_comments_carets_align_on_multibyte_lines() -> Result<(), Box<dyn Error>> {
+    const MESSAGE: &str = "Only a `#!` shebang on line 1 and the exact line `# -*- coding: utf-8 -*-` on line 1 or 2 are accepted in Python files. Remove the comment and make the code or the test name explain the behavior; suppression comments such as `# noqa`, `# type: ignore`, `# pyright:`, `# ty:`, `# fmt:`, `# pragma` and `ast-grep-ignore` are not allowed.";
+    let rules = rule_value(RuleSet::compile("src"))?;
+    let rule = rules
+        .rule("py-no-comments")
+        .ok_or_else(|| std::io::Error::other("missing py-no-comments rule"))?;
+    let cases = [
+        ("é=1 #éé\n", "é=1 #éé", 4usize, 3usize),
+        ("🚀 = 1 # ação\n", "🚀 = 1 # ação", 6usize, 6usize),
+    ];
+    for (source, line_text, column, width) in cases {
+        let matches = rule_value(rule.scan(source))?;
+        assert_eq!(matches.len(), 1, "{source}");
+        let matched = matches.first().ok_or_else(|| std::io::Error::other("missing match"))?;
+        let diagnostic = AstDiagnostic::from_scan_match("src/a.py", matched);
+        let output = format_ast_diagnostic(&diagnostic);
+        let header_column = column.saturating_add(1);
+        let indent = " ".repeat(column);
+        let carets = "^".repeat(width);
+        let expected = format!(
+            "error[py-no-comments]: {MESSAGE}\n  ┌─ src/a.py:1:{header_column}\n  │\n1 │ {line_text}\n  │ {indent}{carets}\n"
+        );
+        assert_eq!(output, expected, "{line_text}");
     }
     Ok(())
 }
@@ -421,9 +467,7 @@ fn go_pack_reports_all_seven_rules() -> Result<(), Box<dyn Error>> {
         "package app\n\nimport \"./local\"\n",
     )?;
     write_file(root, "internal/real.go", "package app\n\nfunc gamma() {}\n")?;
-    if !make_symlink(root, "internal/link.go", "real.go")? {
-        return Ok(());
-    }
+    let link_created = make_symlink(root, "internal/link.go", "real.go")?;
     let ctx = context(root, "internal", None, None, ScanMode::Strict);
     let result = outcome_value(PackTrait::scan(&GoPack, &ctx))?;
     let rules = [
@@ -436,15 +480,29 @@ fn go_pack_reports_all_seven_rules() -> Result<(), Box<dyn Error>> {
         "go-symlink-in-src",
     ];
     for rule in rules {
+        if rule == "go-symlink-in-src" && !link_created {
+            assert_eq!(total_rule(&result, rule), 0);
+            continue;
+        }
         assert!(
             total_rule(&result, rule) > 0,
             "expected violation for {rule}: {:?}",
             result.counts
         );
     }
-    assert_eq!(result.unchecked_files, vec!["internal/link.go".to_owned()]);
+    let expected_unchecked = if link_created {
+        vec!["internal/link.go".to_owned()]
+    } else {
+        Vec::new()
+    };
+    assert_eq!(result.unchecked_files, expected_unchecked);
     let link_diagnostic = "internal/link.go: go-symlink-in-src: symbolic links are not allowed inside internal/. Move the real file into internal/ and import it with a normal path.";
-    assert_eq!(result.diagnostics, vec![link_diagnostic.to_owned()]);
+    let expected_diagnostics = if link_created {
+        vec![link_diagnostic.to_owned()]
+    } else {
+        Vec::new()
+    };
+    assert_eq!(result.diagnostics, expected_diagnostics);
     Ok(())
 }
 
@@ -720,16 +778,27 @@ fn find_git() -> Result<PathBuf, Box<dyn Error>> {
     Err(Box::new(std::io::Error::other("git is not available")))
 }
 
-fn isolated_path() -> Result<Option<TempDir>, Box<dyn Error>> {
+fn write_git_shim(git: &Path, directory: &Path) -> Result<(), Box<dyn Error>> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let shim = directory.join("git");
+        fs::write(&shim, format!("#!/bin/sh\nexec \"{}\" \"$@\"\n", git.display()))?;
+        fs::set_permissions(&shim, fs::Permissions::from_mode(0o755))?;
+    }
+    #[cfg(windows)]
+    {
+        let shim = directory.join("git.cmd");
+        fs::write(shim, format!("@\"{}\" %*\r\n", git.display()))?;
+    }
+    Ok(())
+}
+
+fn isolated_path() -> Result<TempDir, Box<dyn Error>> {
     let bin_dir = tempfile::tempdir()?;
     let git = find_git()?;
-    let name = git
-        .file_name()
-        .ok_or_else(|| std::io::Error::other("git path has no file name"))?;
-    if !create_symlink(&git, &bin_dir.path().join(name))? {
-        return Ok(None);
-    }
-    Ok(Some(bin_dir))
+    write_git_shim(&git, bin_dir.path())?;
+    Ok(bin_dir)
 }
 
 fn init_repository(repo: &Path) -> Result<(), Box<dyn Error>> {
@@ -761,18 +830,27 @@ fn python_pack_skips_listed_symlinks_in_scan_and_suppressions() -> Result<(), Bo
     let dir = tempfile::tempdir()?;
     let root = dir.path();
     write_file(root, "src/real.py", "# noqa\n")?;
-    if !make_symlink(root, "src/link.py", "real.py")? {
-        return Ok(());
-    }
-    let listed = vec!["src/real.py".to_owned(), "src/link.py".to_owned()];
+    let link_created = make_symlink(root, "src/link.py", "real.py")?;
+    let listed = if link_created {
+        vec!["src/real.py".to_owned(), "src/link.py".to_owned()]
+    } else {
+        vec!["src/real.py".to_owned()]
+    };
     let ctx = context(root, "src", Some(listed), None, ScanMode::Strict);
     let result = outcome_value(PackTrait::scan(&PythonPack, &ctx))?;
-    assert_eq!(count_for(&result, "src/link.py", "py-no-comments"), 0);
-    assert_eq!(count_for(&result, "src/link.py", "py-symlink-in-src"), 1);
     assert!(count_for(&result, "src/real.py", "py-no-comments") > 0);
-    assert_eq!(result.unchecked_files, vec!["src/link.py".to_owned()]);
     let link_diagnostic = "src/link.py: py-symlink-in-src: symbolic links are not allowed inside src/. Move the real file into src/ and import it with a normal path.";
-    assert_eq!(result.diagnostics, vec![link_diagnostic.to_owned()]);
+    let expected_unchecked = if link_created {
+        assert_eq!(count_for(&result, "src/link.py", "py-no-comments"), 0);
+        assert_eq!(count_for(&result, "src/link.py", "py-symlink-in-src"), 1);
+        assert_eq!(result.diagnostics, vec![link_diagnostic.to_owned()]);
+        vec!["src/link.py".to_owned()]
+    } else {
+        assert_eq!(count_for(&result, "src/link.py", "py-symlink-in-src"), 0);
+        assert_eq!(result.diagnostics, Vec::<String>::new());
+        Vec::new()
+    };
+    assert_eq!(result.unchecked_files, expected_unchecked);
     assert!(
         result
             .diagnostics
@@ -786,9 +864,7 @@ fn python_pack_skips_listed_symlinks_in_scan_and_suppressions() -> Result<(), Bo
 
 #[test]
 fn python_binary_scan_is_self_contained() -> Result<(), Box<dyn Error>> {
-    let Some(bin_dir) = isolated_path()? else {
-        return Ok(());
-    };
+    let bin_dir = isolated_path()?;
     let repo = tempfile::tempdir()?;
     init_repository(repo.path())?;
     write_file(
@@ -824,21 +900,27 @@ fn go_pack_skips_listed_symlinks_in_scan_and_suppressions() -> Result<(), Box<dy
         "internal/real.go",
         "package app\n\n// nolint\nfunc alpha() {}\n",
     )?;
-    if !make_symlink(root, "internal/link.go", "real.go")? {
-        return Ok(());
-    }
-    let listed = vec!["internal/real.go".to_owned(), "internal/link.go".to_owned()];
+    let link_created = make_symlink(root, "internal/link.go", "real.go")?;
+    let listed = if link_created {
+        vec!["internal/real.go".to_owned(), "internal/link.go".to_owned()]
+    } else {
+        vec!["internal/real.go".to_owned()]
+    };
     let ctx = context(root, "internal", Some(listed), None, ScanMode::Strict);
     let result = outcome_value(PackTrait::scan(&GoPack, &ctx))?;
-    assert_eq!(count_for(&result, "internal/link.go", "go-no-comments"), 0);
-    assert_eq!(
-        count_for(&result, "internal/link.go", "go-symlink-in-src"),
-        1
-    );
     assert!(count_for(&result, "internal/real.go", "go-no-comments") > 0);
-    assert_eq!(result.unchecked_files, vec!["internal/link.go".to_owned()]);
     let link_diagnostic = "internal/link.go: go-symlink-in-src: symbolic links are not allowed inside internal/. Move the real file into internal/ and import it with a normal path.";
-    assert_eq!(result.diagnostics, vec![link_diagnostic.to_owned()]);
+    let expected_unchecked = if link_created {
+        assert_eq!(count_for(&result, "internal/link.go", "go-no-comments"), 0);
+        assert_eq!(count_for(&result, "internal/link.go", "go-symlink-in-src"), 1);
+        assert_eq!(result.diagnostics, vec![link_diagnostic.to_owned()]);
+        vec!["internal/link.go".to_owned()]
+    } else {
+        assert_eq!(count_for(&result, "internal/link.go", "go-symlink-in-src"), 0);
+        assert_eq!(result.diagnostics, Vec::<String>::new());
+        Vec::new()
+    };
+    assert_eq!(result.unchecked_files, expected_unchecked);
     assert!(
         result
             .diagnostics
@@ -852,9 +934,7 @@ fn go_pack_skips_listed_symlinks_in_scan_and_suppressions() -> Result<(), Box<dy
 
 #[test]
 fn go_binary_scan_is_self_contained() -> Result<(), Box<dyn Error>> {
-    let Some(bin_dir) = isolated_path()? else {
-        return Ok(());
-    };
+    let bin_dir = isolated_path()?;
     let repo = tempfile::tempdir()?;
     init_repository(repo.path())?;
     write_file(

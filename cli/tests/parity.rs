@@ -290,6 +290,38 @@ fn create_symlink(target: &Path, link: &Path) -> Result<bool, Box<dyn Error>> {
     }
 }
 
+#[cfg(windows)]
+fn create_junction(source: &Path, link: &Path) -> bool {
+    Command::new("cmd")
+        .arg("/C")
+        .arg("mklink")
+        .arg("/J")
+        .arg(link)
+        .arg(source)
+        .output()
+        .is_ok_and(|output| output.status.success())
+}
+
+fn provide_repository_dir(
+    repository: &Path,
+    repo: &Path,
+    name: &str,
+) -> Result<(), Box<dyn Error>> {
+    let source = repository.join(name);
+    let target = repo.join(name);
+    if create_symlink(&source, &target)? {
+        return Ok(());
+    }
+    #[cfg(windows)]
+    {
+        if create_junction(&source, &target) {
+            return Ok(());
+        }
+    }
+    copy_tree(&source, &target)?;
+    Ok(())
+}
+
 fn null_device() -> &'static str {
     if cfg!(windows) { "NUL" } else { "/dev/null" }
 }
@@ -322,14 +354,8 @@ impl Repo {
             repository.join("sgconfig.yml"),
             repo.path().join("sgconfig.yml"),
         )?;
-        if !create_symlink(&repository.join("tools"), &repo.path().join("tools"))?
-            || !create_symlink(
-                &repository.join("node_modules"),
-                &repo.path().join("node_modules"),
-            )?
-        {
-            return Ok(None);
-        }
+        provide_repository_dir(&repository, repo.path(), "tools")?;
+        provide_repository_dir(&repository, repo.path(), "node_modules")?;
         repo.write_files(&[(".gitignore", "node_modules\n")])?;
         repo.write_files(files)?;
         for &(path, target) in links {
@@ -818,6 +844,19 @@ fn check_pack_lifecycle(
     Ok(())
 }
 
+fn expected_symlink_stderr(link_path: &str, rule_id: &str, rust_pack: bool) -> String {
+    let source_root = link_path.split('/').next().unwrap_or("");
+    if rust_pack {
+        format!(
+            "{link_path}:1: {rule_id}: symbolic links are not allowed inside {source_root}/. Move the real file or directory into {source_root}/ and use a normal path.\n"
+        )
+    } else {
+        format!(
+            "{link_path}: {rule_id}: symbolic links are not allowed inside {source_root}/. Move the real file into {source_root}/ and import it with a normal path.\n"
+        )
+    }
+}
+
 fn check_symlink_case(
     label: &str,
     files: &[(&str, &str)],
@@ -846,20 +885,9 @@ fn check_symlink_case(
     }
     assert_eq!(strict_rust.stdout, "", "{label}: stdout leaked diagnostics");
     assert_eq!(
-        strict_rust.stderr.lines().count(),
-        1,
-        "{label}: stderr: {}",
-        strict_rust.stderr
-    );
-    assert!(
-        strict_rust.stderr.starts_with(&format!("{link_path}:")),
-        "{label}: stderr: {}",
-        strict_rust.stderr
-    );
-    assert!(
-        strict_rust.stderr.contains(&format!(" {rule_id}: ")),
-        "{label}: stderr: {}",
-        strict_rust.stderr
+        strict_rust.stderr,
+        expected_symlink_stderr(link_path, rule_id, label == "rust"),
+        "{label}: stderr"
     );
     let (init_node, _) =
         pair.run_parity(&format!("{label} init"), &["init"], ParityMode::Standard)?;
@@ -1322,20 +1350,9 @@ fn check_rust_script_symlink_case(
     );
     assert_eq!(strict.stdout, "", "{label}: stdout leaked diagnostics");
     assert_eq!(
-        strict.stderr.lines().count(),
-        1,
-        "{label}: stderr: {}",
-        strict.stderr
-    );
-    assert!(
-        strict.stderr.starts_with(&format!("{link_path}:")),
-        "{label}: stderr: {}",
-        strict.stderr
-    );
-    assert!(
-        strict.stderr.contains(&format!(" {rule_id}: ")),
-        "{label}: stderr: {}",
-        strict.stderr
+        strict.stderr,
+        expected_symlink_stderr(link_path, rule_id, label == "rust"),
+        "{label}: stderr"
     );
     let init = repo.run_rust(&["init"], &env)?;
     assert_status(&init, 0, label);

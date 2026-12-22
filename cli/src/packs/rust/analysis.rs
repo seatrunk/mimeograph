@@ -74,26 +74,35 @@ pub struct Analysis {
 
 pub(super) type Cache = Mutex<Option<CacheEntry>>;
 
+const PHASE_CHECK_SUPPRESSIONS: u8 = 1;
+const PHASE_SCAN: u8 = 2;
+const PHASE_DESCRIBE: u8 = 4;
+
 pub(super) struct CacheEntry {
     context: PackContext,
     analysis: Arc<Analysis>,
+    used_phases: u8,
 }
 
-fn analyze_cached(ctx: &PackContext, cache: &Cache) -> Result<Arc<Analysis>, CoreError> {
-    if let Ok(guard) = cache.lock()
-        && let Some(entry) = guard.as_ref()
-        && entry.context == *ctx
-    {
-        return Ok(Arc::clone(&entry.analysis));
-    }
-    let analysis = Arc::new(analyze(ctx)?);
+fn analyze_for_phase(
+    ctx: &PackContext,
+    cache: &Cache,
+    phase: u8,
+) -> Result<Arc<Analysis>, CoreError> {
     if let Ok(mut guard) = cache.lock() {
-        *guard = Some(CacheEntry {
-            context: ctx.clone(),
-            analysis: Arc::clone(&analysis),
-        });
+        let reuse = match guard.as_mut() {
+            Some(entry) if entry.context == *ctx && (entry.used_phases & phase) == 0 => {
+                entry.used_phases |= phase;
+                Some(Arc::clone(&entry.analysis))
+            }
+            _ => None,
+        };
+        if let Some(analysis) = reuse {
+            return Ok(analysis);
+        }
+        *guard = None;
     }
-    Ok(analysis)
+    Ok(Arc::new(analyze(ctx)?))
 }
 
 struct Accumulator {
@@ -966,16 +975,25 @@ fn ensure_no_parse_errors(analysis: &Analysis) -> Result<(), CoreError> {
 }
 
 pub fn prepare(ctx: &PackContext, cache: &Cache) -> Result<(), CoreError> {
-    read_manifest(&ctx.root)?;
+    if let Ok(mut guard) = cache.lock() {
+        *guard = None;
+    }
+    let analysis = Arc::new(analyze(ctx)?);
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some(CacheEntry {
+            context: ctx.clone(),
+            analysis: Arc::clone(&analysis),
+            used_phases: 0,
+        });
+    }
     if ctx.mode == ScanMode::Adoption {
-        let analysis = analyze_cached(ctx, cache)?;
         ensure_no_parse_errors(&analysis)?;
     }
     Ok(())
 }
 
 pub fn scan(ctx: &PackContext, cache: &Cache) -> Result<ScanResult, CoreError> {
-    let analysis = analyze_cached(ctx, cache)?;
+    let analysis = analyze_for_phase(ctx, cache, PHASE_SCAN)?;
     if ctx.mode == ScanMode::Adoption {
         ensure_no_parse_errors(&analysis)?;
         return Ok(ScanResult {
@@ -1022,7 +1040,7 @@ pub fn scan(ctx: &PackContext, cache: &Cache) -> Result<ScanResult, CoreError> {
 }
 
 pub fn check_suppressions(ctx: &PackContext, cache: &Cache) -> Result<Vec<String>, CoreError> {
-    let analysis = analyze_cached(ctx, cache)?;
+    let analysis = analyze_for_phase(ctx, cache, PHASE_CHECK_SUPPRESSIONS)?;
     if ctx.mode == ScanMode::Adoption {
         ensure_no_parse_errors(&analysis)?;
     }
@@ -1070,7 +1088,7 @@ pub fn describe(
             return Ok(Vec::new());
         }
     }
-    let analysis = analyze_cached(ctx, cache)?;
+    let analysis = analyze_for_phase(ctx, cache, PHASE_DESCRIBE)?;
     let Some(selected) = files else {
         let mut diagnostics: Vec<AstDiagnostic> =
             analysis.records.iter().map(diagnostic_for_record).collect();

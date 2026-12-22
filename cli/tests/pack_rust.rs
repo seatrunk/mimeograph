@@ -320,12 +320,9 @@ fn target_exclusion_boundaries_and_symlinks() -> Result<(), Box<dyn Error>> {
             ("assets/target.txt", "// hidden\nfn broken() {\n"),
         ],
     )?;
-    if !create_symlink(Path::new("../assets/dir"), &root.join("src/noext_link"))?
-        || !create_symlink(Path::new("../assets/target.txt"), &root.join("src/link.rs"))?
-        || !create_symlink(Path::new("../missing.rs"), &root.join("src/broken.rs"))?
-    {
-        return Ok(());
-    }
+    let noext_linked = create_symlink(Path::new("../assets/dir"), &root.join("src/noext_link"))?;
+    let file_linked = create_symlink(Path::new("../assets/target.txt"), &root.join("src/link.rs"))?;
+    let broken_linked = create_symlink(Path::new("../missing.rs"), &root.join("src/broken.rs"))?;
     let ctx = context(root, ScanMode::Strict);
     let result = scan(&ctx)?;
     assert_eq!(
@@ -340,21 +337,27 @@ fn target_exclusion_boundaries_and_symlinks() -> Result<(), Box<dyn Error>> {
         count(&result.counts, "src/target/deep.rs", "rs-no-comments"),
         1
     );
-    for link in ["src/noext_link", "src/link.rs", "src/broken.rs"] {
-        assert_eq!(count(&result.counts, link, SYMLINK_RULE), 1);
+    let linked_entries = [
+        (broken_linked, "src/broken.rs"),
+        (file_linked, "src/link.rs"),
+        (noext_linked, "src/noext_link"),
+    ];
+    let mut expected_unchecked: Vec<String> = Vec::new();
+    let mut linked_count = 0usize;
+    for (linked, link) in linked_entries {
+        if linked {
+            assert_eq!(count(&result.counts, link, SYMLINK_RULE), 1, "{link}");
+            expected_unchecked.push(link.to_owned());
+            linked_count = linked_count.saturating_add(1);
+        } else {
+            assert_eq!(count(&result.counts, link, SYMLINK_RULE), 0, "{link}");
+        }
     }
-    assert_eq!(
-        result.unchecked_files,
-        vec![
-            "src/broken.rs".to_owned(),
-            "src/link.rs".to_owned(),
-            "src/noext_link".to_owned(),
-        ]
-    );
+    assert_eq!(result.unchecked_files, expected_unchecked);
     assert!(!result.counts.contains_key("target/ignored.rs"));
     assert!(!result.counts.contains_key("node_modules/pkg/ignored.rs"));
     assert_eq!(count(&result.counts, "src/link.rs", "rs-no-comments"), 0);
-    assert_eq!(result.counts.len(), 6);
+    assert_eq!(result.counts.len(), 3usize.saturating_add(linked_count));
     Ok(())
 }
 
@@ -781,7 +784,7 @@ fn describe_short_circuits_with_files_and_paths_in_adoption_mode() -> Result<(),
         root: root.to_path_buf(),
         source_root: "src".to_owned(),
         files: Some(selected.clone()),
-        paths: Some(selected.clone()),
+        paths: None,
         mode: ScanMode::Adoption,
     };
     let pack = RustPack::new();
@@ -807,6 +810,40 @@ fn describe_short_circuits_with_files_and_paths_in_adoption_mode() -> Result<(),
     };
     let strict_described = value(pack.describe_violations(&strict, Some(&selected)))?;
     assert_ne!(strict_described, Vec::<AstDiagnostic>::new());
+    write_files(root, &[("Cargo.toml", "[workspace]\nmembers = []\n")])?;
+    let invalid_from_files = value(pack.describe_violations(&with_files, Some(&selected)))?;
+    assert_eq!(invalid_from_files, Vec::<AstDiagnostic>::new());
+    let invalid_from_paths = value(pack.describe_violations(&with_paths, Some(&selected)))?;
+    assert_eq!(invalid_from_paths, Vec::<AstDiagnostic>::new());
+    let invalid_error = error_text(pack.describe_violations(&with_files, None))?;
+    assert!(invalid_error.contains("Cargo.toml"));
+    Ok(())
+}
+
+#[test]
+fn cache_reuses_prepared_analysis_and_refreshes_between_runs() -> Result<(), Box<dyn Error>> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    write_files(root, &[("Cargo.toml", CARGO_TOML), ("src/a.rs", "pub fn clean() {}\n")])?;
+    let ctx = context(root, ScanMode::Strict);
+    let pack = RustPack::new();
+    value(pack.prepare(&ctx))?;
+    write_files(root, &[("src/a.rs", "// forbidden\npub fn f() {}\n")])?;
+    let suppressed = value(pack.check_suppressions(&ctx))?;
+    assert!(suppressed.is_empty());
+    let cached_scan = value(pack.scan(&ctx))?;
+    assert!(cached_scan.counts.is_empty());
+    let cached_described = value(pack.describe_violations(&ctx, None))?;
+    assert!(cached_described.is_empty());
+    value(pack.prepare(&ctx))?;
+    let refreshed = value(pack.scan(&ctx))?;
+    assert_eq!(count(&refreshed.counts, "src/a.rs", "rs-no-comments"), 1);
+    write_files(root, &[("src/a.rs", "pub fn clean() {}\n")])?;
+    let direct_clean = value(pack.scan(&ctx))?;
+    assert!(direct_clean.counts.is_empty());
+    write_files(root, &[("src/a.rs", "// forbidden\npub fn f() {}\n")])?;
+    let direct_dirty = value(pack.scan(&ctx))?;
+    assert_eq!(count(&direct_dirty.counts, "src/a.rs", "rs-no-comments"), 1);
     Ok(())
 }
 
@@ -865,16 +902,27 @@ fn run_binary(
         .output()?)
 }
 
-fn limited_path(git: &Path) -> Result<Option<(TempDir, std::ffi::OsString)>, Box<dyn Error>> {
-    let temp = tempfile::tempdir()?;
-    let name = git
-        .file_name()
-        .ok_or_else(|| std::io::Error::other("git path has no file name"))?;
-    if !create_symlink(git, &temp.path().join(name))? {
-        return Ok(None);
+fn write_git_shim(git: &Path, directory: &Path) -> Result<(), Box<dyn Error>> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let shim = directory.join("git");
+        fs::write(&shim, format!("#!/bin/sh\nexec \"{}\" \"$@\"\n", git.display()))?;
+        fs::set_permissions(&shim, fs::Permissions::from_mode(0o755))?;
     }
+    #[cfg(windows)]
+    {
+        let shim = directory.join("git.cmd");
+        fs::write(shim, format!("@\"{}\" %*\r\n", git.display()))?;
+    }
+    Ok(())
+}
+
+fn limited_path(git: &Path) -> Result<(TempDir, std::ffi::OsString), Box<dyn Error>> {
+    let temp = tempfile::tempdir()?;
+    write_git_shim(git, temp.path())?;
     let value = temp.path().as_os_str().to_owned();
-    Ok(Some((temp, value)))
+    Ok((temp, value))
 }
 
 #[test]
@@ -899,9 +947,7 @@ fn cli_scan_is_self_contained_without_node_or_ast_grep() -> Result<(), Box<dyn E
         assert!(!root.join(entry).exists());
     }
     let git = find_git()?;
-    let Some((_bin, path_var)) = limited_path(&git)? else {
-        return Ok(());
-    };
+    let (_bin, path_var) = limited_path(&git)?;
     let output = run_binary(root, "scan", &path_var)?;
     assert_eq!(output.status.code(), Some(1));
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -934,9 +980,7 @@ fn cli_adoption_precedence_reports_parse_error_before_baseline_writes() -> Resul
     )?;
     init_git(root)?;
     let git = find_git()?;
-    let Some((_bin, path_var)) = limited_path(&git)? else {
-        return Ok(());
-    };
+    let (_bin, path_var) = limited_path(&git)?;
     for command in ["init", "update"] {
         let output = run_binary(root, command, &path_var)?;
         assert_eq!(output.status.code(), Some(2), "{command}");

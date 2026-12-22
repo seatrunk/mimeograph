@@ -36,24 +36,10 @@ impl AstDiagnostic {
             col: matched.col,
             end_line: matched.end_line,
             end_col: matched.end_col,
-            text: matched.text.clone(),
+            text: matched.line_text.clone(),
             severity: Severity::Error,
         }
     }
-}
-
-fn display_column(line: &str, column: usize) -> usize {
-    let char_count = line.chars().count();
-    if column <= char_count {
-        return column;
-    }
-    if column <= line.len() {
-        return line
-            .char_indices()
-            .take_while(|(index, _)| *index < column)
-            .count();
-    }
-    column
 }
 
 #[must_use]
@@ -71,7 +57,7 @@ pub fn format_ast_diagnostic(diagnostic: &AstDiagnostic) -> String {
     push_formatted(&mut output, format_args!("  ┌─ {file}:{line}:{col}\n"));
     if !diagnostic.text.is_empty() {
         let first_line = diagnostic.text.split('\n').next().unwrap_or("");
-        let start_column = display_column(first_line, diagnostic.col);
+        let start_column = diagnostic.col;
         output.push_str("  │\n");
         push_formatted(&mut output, format_args!("{line} │ {first_line}\n"));
         output.push_str("  │ ");
@@ -79,8 +65,7 @@ pub fn format_ast_diagnostic(diagnostic: &AstDiagnostic) -> String {
             output.push(' ');
         }
         let width = if diagnostic.end_line == diagnostic.line {
-            let end_column = display_column(first_line, diagnostic.end_col);
-            end_column.saturating_sub(start_column).max(1)
+            diagnostic.end_col.saturating_sub(start_column).max(1)
         } else {
             first_line
                 .chars()
@@ -116,9 +101,9 @@ mod tests {
 
     #[test]
     fn caret_indent_counts_characters_on_multibyte_lines() {
-        let output = format_ast_diagnostic(&diagnostic("café café café x", 18, 19));
+        let output = format_ast_diagnostic(&diagnostic("café café café x", 15, 16));
         let lines: Vec<&str> = output.lines().collect();
-        assert_eq!(lines[1], "  ┌─ src/a.py:1:19");
+        assert_eq!(lines[1], "  ┌─ src/a.py:1:16");
         assert_eq!(lines[3], "1 │ café café café x");
         let indent = " ".repeat(15);
         assert_eq!(lines[4], format!("  │ {indent}^"));

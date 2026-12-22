@@ -119,37 +119,40 @@ struct FeatureMembership {
     root: bool,
 }
 
-static MOD_TEXT_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r"(?s)^\s*(?:pub\s*(?:\([^)]*\)\s*)?)?mod\s+(?:r#)?[A-Za-z_][A-Za-z0-9_]*").ok()
+static MOD_TEXT_RE: LazyLock<Result<Regex, regex::Error>> = LazyLock::new(|| {
+    Regex::new(r"(?s)^\s*(?:pub\s*(?:\([^)]*\)\s*)?)?mod\s+(?:r#)?[A-Za-z_][A-Za-z0-9_]*")
 });
-static USE_TEXT_RE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"(?s)^\s*(?:pub\s*(?:\([^)]*\)\s*)?)?use\s+").ok());
-static ITEM_TEXT_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+static USE_TEXT_RE: LazyLock<Result<Regex, regex::Error>> =
+    LazyLock::new(|| Regex::new(r"(?s)^\s*(?:pub\s*(?:\([^)]*\)\s*)?)?use\s+"));
+static ITEM_TEXT_RE: LazyLock<Result<Regex, regex::Error>> = LazyLock::new(|| {
     Regex::new(
         r#"(?s)^\s*(?:pub\s*(?:\([^)]*\)\s*)?)?(?:(?:default|const|async|unsafe|extern)\b\s*(?:"[^"]*"\s*)?)*(?:fn|struct|enum|union|trait|type|const|static)\b"#,
     )
-    .ok()
 });
-static MOD_NAME_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r"(?s)^\s*(?:pub\s*(?:\([^)]*\)\s*)?)?mod\s+(?:r#)?([A-Za-z_][A-Za-z0-9_]*)").ok()
+static MOD_NAME_RE: LazyLock<Result<Regex, regex::Error>> = LazyLock::new(|| {
+    Regex::new(r"(?s)^\s*(?:pub\s*(?:\([^)]*\)\s*)?)?mod\s+(?:r#)?([A-Za-z_][A-Za-z0-9_]*)")
 });
-static MOD_VISIBILITY_RE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"(?s)^\s*pub\s*(?:\([^)]*\)\s*)?mod\b").ok());
-static MOD_INLINE_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r"(?s)^\s*(?:pub\s*(?:\([^)]*\)\s*)?)?mod\s+(?:r#)?[A-Za-z_][A-Za-z0-9_]*\s*\{").ok()
+static MOD_VISIBILITY_RE: LazyLock<Result<Regex, regex::Error>> =
+    LazyLock::new(|| Regex::new(r"(?s)^\s*pub\s*(?:\([^)]*\)\s*)?mod\b"));
+static MOD_INLINE_RE: LazyLock<Result<Regex, regex::Error>> = LazyLock::new(|| {
+    Regex::new(r"(?s)^\s*(?:pub\s*(?:\([^)]*\)\s*)?)?mod\s+(?:r#)?[A-Za-z_][A-Za-z0-9_]*\s*\{")
 });
-static VISIBILITY_PAREN_RE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"(?s)^pub\s*\(\s*([^)]*?)\s*\)\s*").ok());
-static VISIBILITY_RE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"(?s)^pub\s+").ok());
+static VISIBILITY_PAREN_RE: LazyLock<Result<Regex, regex::Error>> =
+    LazyLock::new(|| Regex::new(r"(?s)^pub\s*\(\s*([^)]*?)\s*\)\s*"));
+static VISIBILITY_RE: LazyLock<Result<Regex, regex::Error>> =
+    LazyLock::new(|| Regex::new(r"(?s)^pub\s+"));
 
-fn compiled_regex(expression: &LazyLock<Option<Regex>>) -> Result<&Regex, CoreError> {
+fn compiled_regex(expression: &LazyLock<Result<Regex, regex::Error>>) -> Result<&Regex, CoreError> {
     match expression.as_ref() {
-        Some(regex) => Ok(regex),
-        None => Err(CoreError::new("invalid static regex")),
+        Ok(regex) => Ok(regex),
+        Err(error) => Err(CoreError::new(format!("invalid static regex: {error}"))),
     }
 }
 
-fn matches_pattern(expression: &LazyLock<Option<Regex>>, text: &str) -> Result<bool, CoreError> {
+fn matches_pattern(
+    expression: &LazyLock<Result<Regex, regex::Error>>,
+    text: &str,
+) -> Result<bool, CoreError> {
     Ok(compiled_regex(expression)?.is_match(text))
 }
 
@@ -1365,4 +1368,46 @@ pub fn scan_boundary(
         matches.extend(scan_file_matches(&boundary_ctx, content, syntax)?);
     }
     Ok(matches)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::LazyLock;
+
+    use regex::Regex;
+
+    use crate::core::error::CoreError;
+
+    use super::{
+        ITEM_TEXT_RE, MOD_INLINE_RE, MOD_NAME_RE, MOD_TEXT_RE, MOD_VISIBILITY_RE, USE_TEXT_RE,
+        VISIBILITY_PAREN_RE, VISIBILITY_RE, compiled_regex,
+    };
+
+    #[test]
+    fn static_regexes_compile_and_keep_error_details() -> Result<(), CoreError> {
+        for expression in [
+            &MOD_TEXT_RE,
+            &USE_TEXT_RE,
+            &ITEM_TEXT_RE,
+            &MOD_NAME_RE,
+            &MOD_VISIBILITY_RE,
+            &MOD_INLINE_RE,
+            &VISIBILITY_PAREN_RE,
+            &VISIBILITY_RE,
+        ] {
+            compiled_regex(expression)?;
+        }
+        let invalid: LazyLock<Result<Regex, regex::Error>> = LazyLock::new(|| Regex::new("("));
+        let message = match compiled_regex(&invalid) {
+            Ok(_) => return Err(CoreError::new("expected invalid static regex")),
+            Err(error) => error.message().to_owned(),
+        };
+        let detail = match Regex::new("(") {
+            Ok(_) => String::new(),
+            Err(error) => error.to_string(),
+        };
+        assert_eq!(message, format!("invalid static regex: {detail}"));
+        assert_ne!(detail, "");
+        Ok(())
+    }
 }

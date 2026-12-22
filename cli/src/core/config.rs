@@ -5,7 +5,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use super::baseline::json_u64;
+use super::baseline::{RawJson, parse_raw_json, parse_u64_literal};
 use super::error::{CoreError, Outcome};
 
 pub const FILE_NAME: &str = "mimeograph.json";
@@ -22,11 +22,11 @@ fn config_error(message: impl Into<String>) -> CoreError {
     CoreError::new(format!("{FILE_NAME}: {detail}"))
 }
 
-fn validate_version(data: &serde_json::Map<String, Value>) -> Result<(), CoreError> {
-    let Some(value) = data.get("version") else {
+fn validate_version(data: &serde_json::Map<String, Value>, raw: &RawJson) -> Result<(), CoreError> {
+    if !data.contains_key("version") {
         return Err(config_error("\"version\" is required"));
-    };
-    if json_u64(value) != Some(1) {
+    }
+    if raw.number_at(&["version"]).and_then(parse_u64_literal) != Some(1) {
         return Err(config_error("unsupported \"version\", expected 1"));
     }
     Ok(())
@@ -150,6 +150,9 @@ fn read_config_inner(root: &Path, available_packs: &[&str]) -> Result<Repository
     let Ok(value) = serde_json::from_str::<Value>(&text) else {
         return Err(config_error("is not valid JSON"));
     };
+    let Some(raw) = parse_raw_json(&text) else {
+        return Err(config_error("is not valid JSON"));
+    };
     let Value::Object(data) = value else {
         return Err(config_error("must be a JSON object"));
     };
@@ -158,7 +161,7 @@ fn read_config_inner(root: &Path, available_packs: &[&str]) -> Result<Repository
             return Err(config_error(format!("unknown key \"{key}\"")));
         }
     }
-    validate_version(&data)?;
+    validate_version(&data, &raw)?;
     let source_root = validate_source_root(root, &data)?;
     let packs = validate_packs(&data, available_packs)?;
     Ok(RepositoryConfig { source_root, packs })

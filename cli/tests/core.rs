@@ -498,9 +498,7 @@ fn config_rejects_invalid_source_root_values() -> Result<(), Box<dyn Error>> {
     let dir = tempfile::tempdir()?;
     fs::create_dir_all(dir.path().join("src"))?;
     fs::write(dir.path().join("file.txt"), "x\n")?;
-    if !make_symlink(Path::new("src"), &dir.path().join("link"))? {
-        return Ok(());
-    }
+    let link_created = make_symlink(Path::new("src"), &dir.path().join("link"))?;
     let nul_root = format!("src{}x", char::from(0u8));
     let cases = [
         (json!(1), "must be a single relative POSIX directory"),
@@ -514,7 +512,6 @@ fn config_rejects_invalid_source_root_values() -> Result<(), Box<dyn Error>> {
         (json!("src/./a"), "must not contain empty"),
         (json!("missing"), "does not exist"),
         (json!("file.txt"), "must be a directory"),
-        (json!("link"), "must not be a symbolic link"),
     ];
     for (value, expected) in cases {
         let text = json!({
@@ -527,6 +524,18 @@ fn config_rejects_invalid_source_root_values() -> Result<(), Box<dyn Error>> {
         let message = failure_message(read_config(dir.path(), available_pack_ids()))?;
         assert!(message.starts_with("mimeograph.json: "), "{message}");
         assert!(message.contains(expected), "{message}");
+    }
+    if link_created {
+        let text = json!({
+            "version": 1,
+            "sourceRoot": "link",
+            "packs": ["typescript"]
+        })
+        .to_string();
+        fs::write(dir.path().join("mimeograph.json"), text)?;
+        let message = failure_message(read_config(dir.path(), available_pack_ids()))?;
+        assert!(message.starts_with("mimeograph.json: "), "{message}");
+        assert!(message.contains("must not be a symbolic link"), "{message}");
     }
     Ok(())
 }
@@ -763,18 +772,20 @@ fn git_lists_paths_and_files_with_filters() -> Result<(), Box<dyn Error>> {
         ("lib/s.fake", "s\n"),
     ])?;
     fs::create_dir_all(repo.path().join("src/shared"))?;
-    if !make_symlink(
+    let linked = make_symlink(
         Path::new("../../lib"),
         &repo.path().join("src/shared/node_modules"),
-    )? {
-        return Ok(());
+    )?;
+    if linked {
+        repo.git(&["add", "-f", "src/shared/node_modules"])?;
     }
-    repo.git(&["add", "-f", "src/shared/node_modules"])?;
     repo.commit("base")?;
     let paths = value_or_error(git::list_paths(repo.path(), "src"))?
         .ok_or_else(|| std::io::Error::other("expected git paths"))?;
     assert!(paths.contains(&"src/a.fake".to_owned()));
-    assert!(paths.contains(&"src/shared/node_modules".to_owned()));
+    if linked {
+        assert!(paths.contains(&"src/shared/node_modules".to_owned()));
+    }
     assert!(paths.contains(&"lib/s.fake".to_owned()));
     assert!(!paths.contains(&"node_modules/pkg/x.fake".to_owned()));
     assert!(!paths.contains(&"src/real/node_modules/y.fake".to_owned()));
@@ -1276,6 +1287,84 @@ fn config_accepts_integral_float_numbers_and_rejects_other_numbers() -> Result<(
         assert_eq!(
             message,
             "mimeograph.json: unsupported \"version\", expected 1"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn baseline_and_config_parse_json_numbers_without_rounding() -> Result<(), Box<dyn Error>> {
+    let accepted_counts = [
+        ("1", 1u64),
+        ("1.0", 1),
+        ("1e0", 1),
+        ("10e-1", 1),
+        ("9007199254740993e0", 9_007_199_254_740_993),
+        ("9007199254740993", 9_007_199_254_740_993),
+        ("18446744073709551615", u64::MAX),
+        ("18446744073709551615.0", u64::MAX),
+    ];
+    for (literal, expected) in accepted_counts {
+        let text = format!("{{\"version\":1,\"violations\":{{\"a.ts\":{{\"r\":{literal}}}}}}}");
+        let parsed = value_or_error(parse_baseline(&text))?;
+        assert_eq!(count_of(&parsed, "a.ts", "r"), expected, "{literal}");
+    }
+    let rejected_counts = [
+        "0.0",
+        "-0.0",
+        "1.5",
+        "1.00000000000000001",
+        "18446744073709551616",
+        "1e30",
+        "-1",
+        "\"1\"",
+        "true",
+        "null",
+    ];
+    for literal in rejected_counts {
+        let text = format!("{{\"version\":1,\"violations\":{{\"a.ts\":{{\"r\":{literal}}}}}}}");
+        let message = failure_message(parse_baseline(&text))?;
+        assert!(message.contains("must be a positive integer"), "{literal}: {message}");
+    }
+    let dir = tempfile::tempdir()?;
+    fs::create_dir_all(dir.path().join("src"))?;
+    for literal in ["1", "1.0", "1e0", "10e-1"] {
+        let text = format!(
+            "{{\"version\":{literal},\"sourceRoot\":\"src\",\"packs\":[\"typescript\"]}}"
+        );
+        fs::write(dir.path().join("mimeograph.json"), text)?;
+        let config = value_or_error(read_config(dir.path(), available_pack_ids()))?;
+        assert_eq!(config.source_root, "src", "{literal}");
+    }
+    let rejected_versions = [
+        "0.0",
+        "-0.0",
+        "1.5",
+        "1.00000000000000001",
+        "18446744073709551616",
+        "1e30",
+        "-1",
+        "\"1\"",
+        "true",
+        "null",
+    ];
+    for literal in rejected_versions {
+        let config_text = format!(
+            "{{\"version\":{literal},\"sourceRoot\":\"src\",\"packs\":[\"typescript\"]}}"
+        );
+        fs::write(dir.path().join("mimeograph.json"), config_text)?;
+        let config_message = failure_message(read_config(dir.path(), available_pack_ids()))?;
+        assert_eq!(
+            config_message,
+            "mimeograph.json: unsupported \"version\", expected 1",
+            "{literal}"
+        );
+        let baseline_text = format!("{{\"version\":{literal},\"violations\":{{}}}}");
+        let baseline_message = failure_message(parse_baseline(&baseline_text))?;
+        assert_eq!(
+            baseline_message,
+            "adoption/baseline.json: unsupported version, expected 1",
+            "{literal}"
         );
     }
     Ok(())
