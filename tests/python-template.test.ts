@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -16,6 +17,9 @@ import { describe, expect, test } from "vitest";
 import { copyTree } from "./adoption-repo.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
+
+const nativeGate =
+  "uv run ruff check && uv run ruff format --check && mimeograph scan && uv run ty check --error-on-warning && uv run pytest";
 
 function tomlSection(text: string, name: string): string {
   const lines = text.split("\n");
@@ -87,15 +91,6 @@ function assembleTemplate(extra: Extra = {}): string {
   const parent = mkdtempSync(join(tmpdir(), "python-template-"));
   const dir = join(parent, "repo");
   cpSync(join(root, "templates/python"), dir, { recursive: true });
-  mkdirSync(join(dir, "tools"), { recursive: true });
-  cpSync(join(root, "tools/adoption"), join(dir, "tools/adoption"), {
-    recursive: true,
-  });
-  mkdirSync(join(dir, "rules"), { recursive: true });
-  cpSync(join(root, "rules/python"), join(dir, "rules/python"), {
-    recursive: true,
-  });
-  symlinkSync(join(root, "node_modules"), join(dir, "node_modules"));
   for (const [path, content] of Object.entries(extra.files ?? {})) {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     writeFileSync(join(dir, path), content);
@@ -107,15 +102,17 @@ function assembleTemplate(extra: Extra = {}): string {
   return dir;
 }
 
-function runAst(dir: string): { status: number; text: string } {
-  const env = { ...process.env };
-  env.PATH = `${join(root, "node_modules", ".bin")}:${env.PATH ?? ""}`;
-  env.NO_COLOR = "1";
-  const result = spawnSync("pnpm", ["ast"], {
-    cwd: dir,
-    encoding: "utf8",
-    env,
-  });
+function runScan(dir: string): { status: number; text: string } {
+  const env = { ...process.env, NO_COLOR: "1" };
+  const result = spawnSync(
+    process.env.MIMEOGRAPH_BIN ?? "mimeograph",
+    ["scan"],
+    {
+      cwd: dir,
+      encoding: "utf8",
+      env,
+    },
+  );
   return {
     status: result.status ?? -1,
     text: `${result.stdout}${result.stderr}`,
@@ -131,74 +128,146 @@ function withTemplate<T>(extra: Extra, body: (dir: string) => T): T {
   }
 }
 
+function expectNativeGate(doc: string): void {
+  expect(doc).not.toMatch(/\bpnpm\b/);
+  expect(doc).not.toMatch(/\bPyright\b/);
+  expect(doc).not.toContain("pyright --warnings");
+  expect(doc).toContain(nativeGate);
+  for (const expected of [
+    "mimeograph scan",
+    "mimeograph init",
+    "mimeograph update",
+    "uv run ruff format",
+    "uv run ty check --error-on-warning",
+    "uv run pytest",
+    "# ty: ignore",
+    "# noqa",
+    "# type: ignore",
+    "# pyright:",
+    "ast-grep-ignore",
+  ]) {
+    expect(doc).toContain(expected);
+  }
+}
+
 describe.concurrent(
   "python template adoption ratchet",
   { timeout: 60_000 },
   () => {
-    test("clean assembled template passes pnpm ast", () => {
+    test("clean assembled template passes mimeograph scan", () => {
       withTemplate({}, (dir) => {
-        const result = runAst(dir);
+        const result = runScan(dir);
         expect(result.status).toBe(0);
+        expect(result.text).toBe("");
       });
     });
 
-    test.each(pythonRuleIds())("violation of %s fails pnpm ast", (id) => {
-      const violation = violations[id];
-      if (violation === undefined) {
-        throw new Error(`missing violation fixture for ${id}`);
-      }
-      withTemplate(
-        { files: { [violation.path]: violation.content } },
-        (dir) => {
-          const result = runAst(dir);
-          expect(result.status).not.toBe(0);
-          expect(result.text).toContain(id);
-        },
-      );
-    });
+    test.each(pythonRuleIds())(
+      "violation of %s fails mimeograph scan",
+      (id) => {
+        const violation = violations[id];
+        if (violation === undefined) {
+          throw new Error(`missing violation fixture for ${id}`);
+        }
+        withTemplate(
+          { files: { [violation.path]: violation.content } },
+          (dir) => {
+            const result = runScan(dir);
+            expect(result.status).not.toBe(0);
+            expect(result.text).toContain(id);
+          },
+        );
+      },
+    );
 
-    test("violation of py-symlink-in-src fails pnpm ast", () => {
+    test("violation of py-symlink-in-src fails mimeograph scan", () => {
       withTemplate(
         { symlinks: { "src/app/shared/link.py": "text.py" } },
         (dir) => {
-          const result = runAst(dir);
+          const result = runScan(dir);
           expect(result.status).not.toBe(0);
           expect(result.text).toContain("py-symlink-in-src");
         },
       );
     });
 
-    test("template allows the ast-grep build script in pnpm workspace", () => {
-      const workspace = readFileSync(
-        join(root, "templates/python/pnpm-workspace.yaml"),
-        "utf8",
-      );
-      expect(workspace).toContain("allowBuilds:");
-      expect(workspace).toContain('"@ast-grep/cli": true');
+    test("ty suppression comments fail mimeograph scan", () => {
+      for (const comment of [
+        "# ty: ignore",
+        "# ty: ignore[invalid-assignment]",
+      ]) {
+        withTemplate(
+          {
+            files: {
+              "src/app/shared/probe.py": `value = 1  ${comment}\n`,
+            },
+          },
+          (dir) => {
+            const result = runScan(dir);
+            expect(result.status).toBe(1);
+            expect(result.text).toContain("suppression is prohibited");
+            expect(result.text).toContain("src/app/shared/probe.py");
+          },
+        );
+      }
     });
 
-    test("pyproject points pyright at the root virtual environment", () => {
+    test("ty suppression text inside a string literal is accepted", () => {
+      withTemplate(
+        {
+          files: {
+            "src/app/shared/probe.py": 'text = "ty: ignore"\n',
+          },
+        },
+        (dir) => {
+          const result = runScan(dir);
+          expect(result.status).toBe(0);
+        },
+      );
+    });
+
+    test("template does not ship Node, pnpm or ast-grep files", () => {
+      for (const path of [
+        "package.json",
+        "pnpm-workspace.yaml",
+        "sgconfig.yml",
+      ]) {
+        expect(existsSync(join(root, "templates/python", path))).toBe(false);
+      }
+      const gitignore = readFileSync(
+        join(root, "templates/python/.gitignore"),
+        "utf8",
+      );
+      expect(gitignore).not.toContain("node_modules");
+    });
+
+    test("pyproject configures ty 1.5.0 without pyright", () => {
       const pyproject = readFileSync(
         join(root, "templates/python/pyproject.toml"),
         "utf8",
       );
-      const pyright = tomlSection(pyproject, "tool.pyright");
-      expect(pyright).toContain('venvPath = "."');
-      expect(pyright).toContain('venv = ".venv"');
+      expect(tomlSection(pyproject, "tool.pyright")).toBe("");
+      expect(pyproject).not.toContain("[tool.pyright]");
+      const dev = tomlSection(pyproject, "dependency-groups");
+      expect(dev).toContain('"ty==1.5.0"');
+      const environment = tomlSection(pyproject, "tool.ty.environment");
+      expect(environment).toContain('python-version = "3.13"');
+      const src = tomlSection(pyproject, "tool.ty.src");
+      expect(src).toContain('include = ["src", "tests"]');
+      const lock = readFileSync(join(root, "templates/python/uv.lock"), "utf8");
+      expect(lock).toContain('name = "ty"');
+      expect(lock).toContain('version = "1.5.0"');
     });
 
-    test("template typecheck treats pyright warnings as errors", () => {
-      const manifest = JSON.parse(
-        readFileSync(join(root, "templates/python/package.json"), "utf8"),
-      ) as { scripts: { typecheck?: string } };
-      expect(manifest.scripts.typecheck).toBe("pyright --warnings");
-    });
-
-    test("template AGENTS.md forbids Any and restricted imports", () => {
+    test("template README.md and AGENTS.md document the native gate", () => {
+      expectNativeGate(
+        readFileSync(join(root, "templates/python/README.md"), "utf8"),
+      );
       const agents = readFileSync(
         join(root, "templates/python/AGENTS.md"),
         "utf8",
       );
+      expectNativeGate(agents);
       expect(agents).toContain("No `Any`");
       expect(agents).toContain("`import runpy`");
       expect(agents).toContain("`import builtins`");

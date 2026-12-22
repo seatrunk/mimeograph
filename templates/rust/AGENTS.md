@@ -2,12 +2,12 @@
 
 ## Commands
 
-- `pnpm check`: full gate (rustfmt check, strict Clippy, adoption scan, ast-grep rule tests, `cargo test --all-targets --locked`). Fails on the first error.
-- `pnpm ast`: adoption ratchet with the Rust pack. `pnpm format`: rustfmt. `pnpm test`: `cargo test --all-targets --locked`. `pnpm lint`: strict Clippy.
+- `cargo fmt --all -- --check && cargo clippy --all-targets --all-features --locked -- -D warnings && mimeograph scan && cargo test --all-targets --locked`: full gate (rustfmt check, strict Clippy, Mimeograph scan, `cargo test --all-targets --locked`). Fails on the first error.
+- `mimeograph scan`: run the Mimeograph gate. `mimeograph init`: record the current violations in the adoption baseline. `mimeograph update`: shrink the adoption baseline after fixing violations. `cargo fmt --all`: format Rust code. `cargo clippy --all-targets --all-features --locked -- -D warnings`: strict Clippy. `cargo test --all-targets --locked`: tests.
 
 ## Adoption mode
 
-With `adoption/baseline.json`, `pnpm ast` accepts only the old violations already recorded in files you have not touched. A new or changed file is strict. The baseline only shrinks: run `pnpm adoption:update` after cleaning up a file, never edit the JSON by hand.
+With `adoption/baseline.json`, `mimeograph scan` accepts only the old violations already recorded in files you have not touched. A new or changed file is strict. The baseline only shrinks: run `mimeograph update` after cleaning up a file, never edit the JSON by hand.
 
 ## Hard rules
 

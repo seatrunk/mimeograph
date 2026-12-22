@@ -2,12 +2,12 @@
 
 ## Commands
 
-- `pnpm check`: full gate (Ruff lint, Ruff format check, adoption scan, Pyright strict, ast-grep rule tests, pytest). Fails on the first error.
-- `pnpm ast`: adoption ratchet with the Python pack. `pnpm format`: applies Ruff formatting. `pnpm test`: pytest. `pnpm typecheck`: Pyright.
+- `uv run ruff check && uv run ruff format --check && mimeograph scan && uv run ty check --error-on-warning && uv run pytest`: full gate (Ruff lint, Ruff format check, Mimeograph scan, ty with warnings as errors, pytest). Fails on the first error.
+- `mimeograph scan`: run the Mimeograph gate. `mimeograph init`: record the current violations in the adoption baseline. `mimeograph update`: shrink the adoption baseline after fixing violations. `uv run ruff format`: apply Ruff formatting. `uv run ty check --error-on-warning`: type-check with ty. `uv run pytest`: run pytest.
 
 ## Adoption mode
 
-With `adoption/baseline.json`, `pnpm ast` accepts only the old violations already recorded in files you have not touched. A new or changed file is strict. The baseline only shrinks: run `pnpm adoption:update` after cleaning up a file, never edit the JSON by hand.
+With `adoption/baseline.json`, `mimeograph scan` accepts only the old violations already recorded in files you have not touched. A new or changed file is strict. The baseline only shrinks: run `mimeograph update` after cleaning up a file, never edit the JSON by hand.
 
 ## Hard rules
 
@@ -18,6 +18,7 @@ With `adoption/baseline.json`, `pnpm ast` accepts only the old violations alread
 - No `Any` in type annotations; use a concrete type or `object` and narrow it.
 - Never bind a name that shadows a Python 3.13 built-in exception class.
 - In non-raw strings accept only `\\`, `\'`, `\"`, `\n`, `\r`, `\t` and a line continuation; replace any other escape.
+- Do not suppress lints or type errors: no `# noqa`, `# type: ignore`, `# pyright:`, `# ty: ignore` (including `# ty: ignore[rule]`) or `ast-grep-ignore` comments.
 - No weakened tests (do not delete or relax an assert to make it pass).
 - No merge and no push to `main`. No secrets in the repo.
 

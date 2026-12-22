@@ -1,18 +1,20 @@
 # App
 
-Go 1.27 project with gofmt, go vet, golangci-lint, `go test -race` and the Mimeograph adoption gate.
+Go 1.27 project with gofmt, go vet, golangci-lint, `go test -race` and the Mimeograph gate.
 
 ## Setup
 
 ```sh
 go mod download
-pnpm install
 ```
 
 ## Commands
 
-- `pnpm check`: full gate (gofmt check, `go vet`, golangci-lint, adoption scan, ast-grep rule tests, `go test -race`), stopping at the first error.
-- `pnpm ast`: adoption ratchet with the Go pack.
-- `pnpm lint`: run golangci-lint.
-- `pnpm test`: run `go test -race ./...`.
-- `pnpm format`: format Go code with gofmt.
+- `test -z "$(gofmt -l .)" && go vet ./... && go tool golangci-lint run && mimeograph scan && go test -race ./...`: full gate (gofmt check, `go vet`, golangci-lint, Mimeograph scan, `go test -race`), stopping at the first error.
+- `mimeograph scan`: run the Mimeograph gate.
+- `mimeograph init`: record the current violations in the adoption baseline.
+- `mimeograph update`: shrink the adoption baseline after fixing violations.
+- `gofmt -l .`: list Go files that need formatting.
+- `go vet ./...`: run `go vet`.
+- `go tool golangci-lint run`: run golangci-lint.
+- `go test -race ./...`: run the test suite with the race detector.

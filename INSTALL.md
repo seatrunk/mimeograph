@@ -761,58 +761,76 @@ Add any step you skipped and why. Then stop.
 
 ## Path E. New Rust project
 
-Assembles a new Rust project from `templates/rust/` plus `tools/adoption/` and `rules/rust/` from the same Mimeograph commit. Prerequisites: git, Node 24 or newer, pnpm, and `rustup` with Rust `1.99.1` including `rustfmt` and `clippy`. Rules, the Rust pack and the adoption core are never duplicated inside `templates/rust/`: they are copied to `rules/rust/` and `tools/adoption/` in the new project. The code lives under `src/`, the default source root. Unlike the other paths, path E does not copy or require a root `sgconfig.yml`: it uses `rules/rust/sgconfig.yml`, and `Cargo.toml` and `rules/rust/sgconfig.yml` are the markers for a previous run.
+Assembles a new Rust project from `templates/rust/` only. Prerequisites: `git`, the `mimeograph` binary on `PATH`, `python3` to validate the `cargo metadata` JSON without Node, and `rustup` with Rust `1.99.1` including `rustfmt` and `clippy`. Path E does not need Node, `pnpm` or `package.json`, and does not copy `tools/adoption/`, `rules/rust/`, `rules/`, `tools/`, `sgconfig.yml` or `templates/`. The code lives under `src/`, the default source root. Unlike the other paths, path E does not copy or require a root `sgconfig.yml`; `mimeograph.json` selects the `rust` pack from the `mimeograph` binary. `Cargo.toml` and `mimeograph.json` are the markers for a previous run.
 
 The hard rules above apply. Before overwriting or deleting any file that existed before you started, ask the human "May I overwrite <path>?" Before touching `.github/workflows/ci.yml`, adding files under `.github/` or changing any CI setting, ask the human "May I touch CI?" Before running `git push` or creating a remote repository, ask the human "May I push?". Without a yes to any of them, stop and change nothing. Do not add CI files for the new project unless the human asks.
 
 ### Step E1. Check the tools and choose the directory
 
-Run step 2 with the extra `rustup --version`, `rustc --version`, `cargo fmt --version` and `cargo clippy --version` checks: path E requires git, Node 24 or newer, pnpm, and `rustup` with Rust `1.99.1` including `rustfmt` and `clippy`. If anything is missing or a version differs, stop and ask the human how they want it installed (hard rule 2).
-
-Then run only step 3 to choose the project name (`NAME`) and target directory (`TARGET`), with the same empty-target check; ignore its `continue with step 4` lines and continue at step E2. If the target is not empty, accept it only when it is a previous run of this guide: `$TARGET/Cargo.toml`, `$TARGET/rules/rust/sgconfig.yml` and `$TARGET/package.json` exist, the `node` command from step 3 prints `$NAME` from `package.json`, and `$TARGET` has no commits; then continue with step E2, whose **Skip if** skips the copy, and then step E3. Otherwise stop and ask the human before overwriting anything. Do not use `$TARGET/sgconfig.yml` as a resume marker on path E: it is not part of this project.
-
-Check: step 2 prints versions for `git`, `pnpm`, `rustup`, `rustc`, `cargo fmt` and `cargo clippy`, `rustc` reports `1.99.1`, and `node` prints `true`; step 3 ends with `ok-empty`, `ok-git-only`, or with `not-empty` plus the project name from the `node` command for a previous run recognized by the path E markers.
-
-### Step E2. Copy the Rust template and the cage
-
-**Skip if** `$TARGET/Cargo.toml`, `$TARGET/rules/rust/sgconfig.yml` and `$TARGET/tools/adoption` already exist from a previous run of this step.
-
-This copies only the contents of `templates/rust/` to the root of the new project, plus `tools/adoption/` and `rules/rust/`. It does not copy `templates/`, `rules/core/`, `rules/second-error/`, any other language pack or the root `sgconfig.yml` into the new project.
+Run these checks. Path E does not use Node, `pnpm` or `package.json`:
 
 ```sh
-: "${TARGET:?TARGET is not set: ask the human}" "${NAME:?NAME is not set: ask the human}" \
+git --version
+mimeograph --version
+rustup --version
+rustc --version
+cargo fmt --version
+cargo clippy --version
+```
+
+Check: every command prints a version, `rustc --version` contains `1.99.1`, and `mimeograph --version` prints a version. If anything is missing or a version differs, stop and ask the human how they want it installed (hard rule 2).
+
+Then ask the human for the target directory (`TARGET`, default `./mimeograph-rust` under the current directory) and check it:
+
+```sh
+if [ ! -e "$TARGET" ] || [ -z "$(ls -A "$TARGET")" ]; then
+  echo ok-empty
+elif [ "$(ls -A "$TARGET")" = ".git" ]; then
+  echo ok-git-only
+else
+  echo not-empty
+fi
+```
+
+If the target is not empty, accept it only when it is a previous run of this guide: `$TARGET/Cargo.toml` and `$TARGET/mimeograph.json` exist and `$TARGET` has no commits (`git -C "$TARGET" rev-parse --verify -q HEAD` fails). Then continue with step E2, whose **Skip if** skips the copy, and then step E3. Otherwise stop and ask the human before overwriting anything. Do not require `NAME`, `package.json`, `rules/rust/sgconfig.yml` or `sgconfig.yml` on Path E.
+
+Check: step E1 prints versions for `git`, `mimeograph`, `rustup`, `rustc`, `cargo fmt` and `cargo clippy`, `rustc` reports `1.99.1`, and the target check prints `ok-empty`, `ok-git-only`, or `not-empty` with the previous-run markers `$TARGET/Cargo.toml` and `$TARGET/mimeograph.json` and no commits.
+
+### Step E2. Copy the Rust template
+
+**Skip if** `$TARGET/Cargo.toml` and `$TARGET/mimeograph.json` already exist from a previous run of this step.
+
+This copies only the contents of `templates/rust/` to the root of the new project. It does not copy `templates/`, `rules/`, `tools/adoption/`, `sgconfig.yml`, `package.json` or `pnpm-workspace.yaml` into the new project, and it does not run Node.
+
+```sh
+: "${TARGET:?TARGET is not set: ask the human}" \
   && if [ -e "$TARGET/.git" ] && git -C "$TARGET" rev-parse --verify -q HEAD >/dev/null 2>&1; then echo "refused: $TARGET already has commits: ask the human before overwriting files" >&2; false; fi \
-  && if [ -e "$TARGET/rules/rust/sgconfig.yml" ] || [ -e "$TARGET/Cargo.toml" ]; then echo "refused: $TARGET already has rules/rust/sgconfig.yml or Cargo.toml: ask the human before overwriting files" >&2; false; fi \
+  && if [ -e "$TARGET/mimeograph.json" ] || [ -e "$TARGET/Cargo.toml" ]; then echo "refused: $TARGET already has mimeograph.json or Cargo.toml: ask the human before overwriting files" >&2; false; fi \
   && if [ -e "$TARGET" ] && [ -n "$(ls -A "$TARGET")" ] && [ "$(ls -A "$TARGET")" != ".git" ]; then echo "refused: $TARGET is not empty: ask the human before overwriting files" >&2; false; fi \
   && mkdir -p "$TARGET" \
   && if ! git -C "$TARGET" rev-parse --show-toplevel >/dev/null 2>&1; then git init -b main "$TARGET"; fi \
   && test "$(git -C "$TARGET" rev-parse --show-toplevel)" = "$(cd "$TARGET" && pwd -P)" \
   && git -C "$TARGET" fetch --depth 1 https://github.com/seatrunk/mimeograph.git HEAD \
   && STAGE="$(mktemp -d)" \
-  && git -C "$TARGET" archive FETCH_HEAD templates/rust tools/adoption rules/rust | tar -x -C "$STAGE" \
+  && git -C "$TARGET" archive FETCH_HEAD templates/rust | tar -x -C "$STAGE" \
   && cp -R "$STAGE/templates/rust/." "$TARGET/" \
-  && node -e "const fs = require('node:fs'); const p = process.argv[1]; const pkg = JSON.parse(fs.readFileSync(p, 'utf8')); pkg.name = process.argv[2]; fs.writeFileSync(p, JSON.stringify(pkg, null, 2) + '\n');" "$TARGET/package.json" "$NAME" \
-  && mkdir -p "$TARGET/tools" "$TARGET/rules" \
-  && cp -R "$STAGE/tools/adoption" "$TARGET/tools/adoption" \
-  && cp -R "$STAGE/rules/rust" "$TARGET/rules/rust" \
   && rm -rf "$STAGE" \
   && echo copy-ok
 ```
 
-Use the branch or tag the human names in place of `HEAD`; otherwise take the default branch. If `git fetch` fails because the repository is private or you have no access, stop and tell the human; do not ask for tokens (hard rule 3). If the target already belongs to a different repository root, stop and ask the human. After copying, the script writes `$NAME` into the `"name"` field of `$TARGET/package.json`. Do not rename `Cargo.toml`, `Cargo.lock`, `src/main.rs` or `tests/app.rs`: their Cargo package name stays `app` so the copied `Cargo.lock` stays valid with `--locked` on the first `pnpm check`. To rename the Cargo package later, change `name = "app"` in `Cargo.toml`, update the crate references that use `app` (for example `app::run()` in `src/main.rs` and `tests/app.rs`), and regenerate `Cargo.lock` with `cargo generate-lockfile` before running the gate again.
+Use the branch or tag the human names in place of `HEAD`; otherwise take the default branch. If `git fetch` fails because the repository is private or you have no access, stop and tell the human; do not ask for tokens (hard rule 3). If the target already belongs to a different repository root, stop and ask the human. Do not rename `Cargo.toml`, `Cargo.lock`, `src/main.rs` or `tests/app.rs`: their Cargo package name stays `app` so the copied `Cargo.lock` stays valid with `--locked` on the first native gate. To rename the Cargo package later, change `name = "app"` in `Cargo.toml`, update the crate references that use `app` (for example `app::run()` in `src/main.rs` and `tests/app.rs`), and regenerate `Cargo.lock` with `cargo generate-lockfile` before running the gate again.
 
 Check:
 
 ```sh
-test -f "$TARGET/Cargo.toml" && test -f "$TARGET/rules/rust/sgconfig.yml" && test -f "$TARGET/tools/adoption/cli.mts" && test -f "$TARGET/tools/adoption/packs/rust/index.mts" && test ! -e "$TARGET/templates" && test ! -e "$TARGET/rules/core" && test ! -e "$TARGET/sgconfig.yml" && test -z "$(git -C "$TARGET" diff --cached --name-only)" && echo ok
-node -p "JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8')).name" "$TARGET/package.json"
+test -f "$TARGET/Cargo.toml" && test -f "$TARGET/mimeograph.json" && test ! -e "$TARGET/package.json" && test ! -e "$TARGET/pnpm-workspace.yaml" && test ! -e "$TARGET/sgconfig.yml" && test ! -e "$TARGET/templates" && test ! -e "$TARGET/rules" && test ! -e "$TARGET/tools" && test -z "$(git -C "$TARGET" diff --cached --name-only)" && echo ok
 ```
 
-It must print `ok`: the template files are at the root, the cage is in `rules/rust/` and `tools/adoption/`, the root `sgconfig.yml` is absent, and nothing is staged. The second command prints `$NAME`.
+It must print `ok`: the template files are at the root with `Cargo.toml` and `mimeograph.json`, the Node files and the cage are absent, and nothing is staged.
 
-### Step E3. Verify the toolchain and run the gate
+### Step E3. Verify the metadata and run the native gate
 
-Run the following checks in order, mirroring the `rust-template` job of `.github/workflows/ci.yml`. Do not skip or reorder a block: first the Rust toolchain version, then the locked Cargo metadata of the template, then dependency installation and the full gate (`pnpm install && pnpm check`).
+Run the following checks in order, mirroring the `rust-template` job of `.github/workflows/ci.yml`. Do not skip or reorder a block: first the Rust toolchain version, then the locked Cargo metadata validated with `python3` without Node, then the full native gate without `pnpm`.
 
 ```sh
 cd "${TARGET:?TARGET is not set}"
@@ -827,38 +845,36 @@ Check: `rustc --version` matches `^rustc 1\.99\.1 ` and the command exits 0. If 
 
 ```sh
 cd "${TARGET:?TARGET is not set}"
-cargo metadata --offline --locked --format-version 1 | node --input-type=module -e '
-  import { readFileSync } from "node:fs";
-  import { resolve } from "node:path";
-  const metadata = JSON.parse(readFileSync(0, "utf8"));
-  if (metadata.packages.length !== 1) {
-    throw new Error("expected exactly one package");
-  }
-  const pkg = metadata.packages[0];
-  if (
-    pkg.name !== "app" ||
-    pkg.edition !== "2024" ||
-    pkg.rust_version !== "1.99.1"
-  ) {
-    throw new Error("unexpected package metadata");
-  }
-  if (pkg.dependencies.length !== 0) {
-    throw new Error("expected zero dependencies");
-  }
-  const hasTarget = (kind, relativePath) =>
-    pkg.targets.some(
-      (target) =>
-        target.kind.includes(kind) &&
-        typeof target.src_path === "string" &&
-        resolve(target.src_path) === resolve(process.cwd(), relativePath),
-    );
-  if (
-    !hasTarget("lib", "src/lib.rs") ||
-    !hasTarget("bin", "src/main.rs") ||
-    !hasTarget("test", "tests/app.rs")
-  ) {
-    throw new Error("missing expected Cargo targets");
-  }
+cargo metadata --offline --locked --format-version 1 | python3 -c '
+import json
+import os
+import sys
+metadata = json.load(sys.stdin)
+if len(metadata["packages"]) != 1:
+    raise SystemExit("expected exactly one package")
+pkg = metadata["packages"][0]
+if (
+    pkg["name"] != "app"
+    or pkg["edition"] != "2024"
+    or pkg["rust_version"] != "1.99.1"
+):
+    raise SystemExit("unexpected package metadata")
+if len(pkg["dependencies"]) != 0:
+    raise SystemExit("expected zero dependencies")
+def has_target(kind, relative_path):
+    expected = os.path.abspath(os.path.join(os.getcwd(), relative_path))
+    return any(
+        kind in target["kind"]
+        and isinstance(target.get("src_path"), str)
+        and os.path.abspath(target["src_path"]) == expected
+        for target in pkg["targets"]
+    )
+if (
+    not has_target("lib", "src/lib.rs")
+    or not has_target("bin", "src/main.rs")
+    or not has_target("test", "tests/app.rs")
+):
+    raise SystemExit("missing Cargo targets")
 '
 ```
 
@@ -866,13 +882,12 @@ Check: the metadata command exits 0 and validates one package named `app`, editi
 
 ```sh
 cd "${TARGET:?TARGET is not set}"
-pnpm install
-pnpm check
+cargo fmt --all -- --check && cargo clippy --all-targets --all-features --locked -- -D warnings && mimeograph scan && cargo test --all-targets --locked
 ```
 
-`pnpm install` installs `@ast-grep/cli` using the `allowBuilds` entry in `pnpm-workspace.yaml` that allows the `@ast-grep/cli` build script, and writes `pnpm-lock.yaml`. `pnpm check` runs rustfmt format check, strict Clippy, the adoption scan, ast-grep rule tests and `cargo test --all-targets --locked`. Re-running is safe.
+`cargo fmt --all -- --check` checks formatting, `cargo clippy --all-targets --all-features --locked -- -D warnings` runs strict Clippy, `mimeograph scan` scans with the `rust` pack, and `cargo test --all-targets --locked` runs the test suite. Re-running is safe.
 
-Check: all commands exit 0. This is the definition of done. If the gate fails only at the rustfmt format check, run `pnpm format`, then `pnpm check` again. For any other failure, stop and show the human the failing step and its output; do not weaken a rule or a test. Do not edit `.github/workflows/ci.yml`.
+Check: all commands exit 0. This is the definition of done. If the gate fails only at the rustfmt format check, run `cargo fmt --all`, then run the gate again. For any other failure, stop and show the human the failing step and its output; do not weaken a rule or a test. Do not edit `.github/workflows/ci.yml`.
 
 ### Step E4. Report to the human
 
@@ -880,8 +895,7 @@ Send a short message, in the human's language, with these lines filled in:
 
 ```text
 Mimeograph Rust project installed in <TARGET>.
-- project name: <NAME>
-- pnpm check: green (exit 0)
+- native gate: green (exit 0)
 - git: initialized on main, nothing staged, nothing committed, nothing pushed, no remote
 - CI: not created or touched
 - examples: src/features/example_a, src/features/example_b and tests/app.rs kept; replace them when you have your first real feature
