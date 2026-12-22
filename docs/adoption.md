@@ -167,12 +167,12 @@ The comparison is by content against the base, not by what the agent says it tou
 
 For every file and rule, with `n` violations now and `b` in the baseline:
 
-| File      | Condition                                                    | Result                                                     |
-| --------- | ------------------------------------------------------------ | ---------------------------------------------------------- |
-| changed   | `n > 0`                                                      | **STRICT**: fails, the baseline gives no allowance         |
-| unchanged | `n > b`                                                      | **NEW**: fails, the baseline never grows                   |
-| any       | `n < b` (a changed file only when `n = 0`; otherwise STRICT) | **STALE**: fails until `mimeograph update` is committed    |
-| unchanged | `n = b`                                                      | passes                                                     |
+| File      | Condition                                                    | Result                                                  |
+| --------- | ------------------------------------------------------------ | ------------------------------------------------------- |
+| changed   | `n > 0`                                                      | **STRICT**: fails, the baseline gives no allowance      |
+| unchanged | `n > b`                                                      | **NEW**: fails, the baseline never grows                |
+| any       | `n < b` (a changed file only when `n = 0`; otherwise STRICT) | **STALE**: fails until `mimeograph update` is committed |
+| unchanged | `n = b`                                                      | passes                                                  |
 
 So new and changed files meet the full rules; untouched legacy files are held at exactly their recorded level; and when a legacy file is cleaned, the baseline has to be shrunk in the same change, which keeps the ratchet honest.
 

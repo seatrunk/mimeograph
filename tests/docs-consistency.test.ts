@@ -86,8 +86,7 @@ function readPackRuleIds(packId: string): string[] {
     throw new Error(`${packId} pack has no mod.rs`);
   }
   const source = readFileSync(modPath, "utf8");
-  const fnPattern =
-    /fn rule_ids\(&self\) -> &'static \[&'static str\] \{[\s\S]*?&\[([\s\S]*?)\]\s*\}/;
+  const fnPattern = /fn rule_ids\(&self\) -> &'static \[&'static str\] \{[\s\S]*?&\[([\s\S]*?)\]\s*\}/;
   const fnMatch = fnPattern.exec(source);
   const constMatch = /const RULE_IDS:[^=]*=\s*&\[([\s\S]*?)\];/.exec(source);
   const body = fnMatch?.[1] ?? constMatch?.[1];

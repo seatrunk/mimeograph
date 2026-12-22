@@ -93,7 +93,8 @@ function scriptEnv(extra: Record<string, string> = {}): Record<string, string> {
     configured !== undefined && configured !== ""
       ? dirname(configured)
       : undefined;
-  const basePath = `${join(root, "node_modules", ".bin")}:${process.env.PATH ?? ""}`;
+  const nodeBin = join(root, "node_modules", ".bin");
+  const basePath = `${nodeBin}:${process.env.PATH ?? ""}`;
   return {
     PATH: binaryDir === undefined ? basePath : `${binaryDir}:${basePath}`,
     NO_COLOR: "1",

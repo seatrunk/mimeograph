@@ -64,13 +64,13 @@ The agent will ask you which path you want, verify local prerequisites (`git`, t
 
 ### 2. Five installation paths
 
-| Path       | Use case                            | Template / tool                                                                     | Extra prerequisites                                                |
-| ---------- | ----------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| **Path A** | New TypeScript project              | Root template (`src/`, strict Node >= 24)                                           | `git`, `mimeograph`, Node >= 24, `pnpm`                            |
-| **Path B** | Existing repository (Adoption Mode) | Ratchet via `adoption/baseline.json` ([docs/adoption.md](./docs/adoption.md))       | `git`, `mimeograph`; Node >= 24 + `pnpm` only for TypeScript repos |
-| **Path C** | New Python project                  | [templates/python](./templates/python) (Ruff, `ty 1.5.0` via `uv`, pytest)          | `git`, `mimeograph`, `uv`, Python >= 3.13                          |
-| **Path D** | New Go project                      | [templates/go](./templates/go) (`gofmt`, `go vet`, `golangci-lint`, `-race`)        | `git`, `mimeograph`, Go 1.27                                       |
-| **Path E** | New Rust project                    | [templates/rust](./templates/rust) (`rustfmt`, Clippy, `cargo test`)                | `git`, `mimeograph`, `rustup` + Rust 1.99.1                        |
+| Path       | Use case                            | Template / tool                                                               | Extra prerequisites                                                |
+| ---------- | ----------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| **Path A** | New TypeScript project              | Root template (`src/`, strict Node >= 24)                                     | `git`, `mimeograph`, Node >= 24, `pnpm`                            |
+| **Path B** | Existing repository (Adoption Mode) | Ratchet via `adoption/baseline.json` ([docs/adoption.md](./docs/adoption.md)) | `git`, `mimeograph`; Node >= 24 + `pnpm` only for TypeScript repos |
+| **Path C** | New Python project                  | [templates/python](./templates/python) (Ruff, `ty 1.5.0` via `uv`, pytest)    | `git`, `mimeograph`, `uv`, Python >= 3.13                          |
+| **Path D** | New Go project                      | [templates/go](./templates/go) (`gofmt`, `go vet`, `golangci-lint`, `-race`)  | `git`, `mimeograph`, Go 1.27                                       |
+| **Path E** | New Rust project                    | [templates/rust](./templates/rust) (`rustfmt`, Clippy, `cargo test`)          | `git`, `mimeograph`, `rustup` + Rust 1.99.1                        |
 
 ### 3. Wiring Mimeograph into your harness and wrangler
 
