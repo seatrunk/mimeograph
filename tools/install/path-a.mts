@@ -137,9 +137,7 @@ function runPathA(): void {
     expectOutput(result.stdout, "step5-ok");
   });
   withStep("step 5 readme", () => {
-    const block = fencedBlocks(step5).find(
-      (entry) => entry.language === "md",
-    );
+    const block = fencedBlocks(step5).find((entry) => entry.language === "md");
     if (block === undefined) {
       throw new Error("missing md block in Step 5");
     }
