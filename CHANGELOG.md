@@ -11,6 +11,8 @@
 ### Changed
 
 - The `typescript` pack no longer follows symbolic links outside `sourceRoot` in ast-grep rules, suppression checks or violation descriptions, matching the Python, Go and Rust packs. Tracked symlinks outside the source root are ignored, and an existing `adoption/baseline.json` entry recorded through such a link becomes `STALE` (exit `1`) until `mimeograph update` shrinks it.
+- The `pnpm check` gate diagram now shows the six stages in order: `lint`, `ast`, `typecheck`, `knip`, `format:check` and `test`.
+- `INSTALL.md` Step 5 now distinguishes refusals that change nothing from failures after the first change that can leave partial changes, including how to recover when `docs/assets` is not empty.
 
 ## [0.2.0] - 2026-12-22
 
