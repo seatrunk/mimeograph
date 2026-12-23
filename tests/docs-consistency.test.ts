@@ -86,6 +86,10 @@ function readSvgAssets(): DocFile[] {
     .map((name) => readDoc(`docs/assets/${name}`));
 }
 
+function readRemovedSymbolDocs(): DocFile[] {
+  return [...activeDocs.map(readDoc), ...readSvgAssets()];
+}
+
 function readRootScripts(): string[] {
   const path = join(root, "package.json");
   const manifest = readJsonObject(path);
@@ -455,11 +459,36 @@ describe("documentation consistency", () => {
   });
 
   test("active documentation and SVG assets do not mention removed symbols", () => {
-    const docs = [...activeDocs.map(readDoc), ...readSvgAssets()];
+    const docs = readRemovedSymbolDocs();
     const diagnostics = docs.flatMap((file) =>
       checkRemovedSymbols(file, removedSymbols),
     );
     expect(diagnostics).toEqual([]);
+  });
+
+  test("removed-symbol check includes the five real SVG assets and fails if they are omitted", () => {
+    const expected = [
+      "docs/assets/adoption-ratchet.svg",
+      "docs/assets/gate-pipeline.svg",
+      "docs/assets/logo-mark.svg",
+      "docs/assets/logo-wordmark.svg",
+      "docs/assets/orchestration-stack.svg",
+    ];
+    const files = readRemovedSymbolDocs();
+    const svgPaths = (docs: readonly DocFile[]): string[] =>
+      docs
+        .map((file) => file.path)
+        .filter((path) => path.startsWith("docs/assets/"))
+        .sort();
+    expect(svgPaths(files)).toEqual(expected);
+    for (const path of expected) {
+      const file = files.find((entry) => entry.path === path);
+      expect(file?.content).toBe(readFileSync(join(root, path), "utf8"));
+    }
+    const withoutSvgs = files.filter(
+      (file) => !file.path.startsWith("docs/assets/"),
+    );
+    expect(svgPaths(withoutSvgs)).not.toEqual(expected);
   });
 
   test("rule table verifier reports missing and phantom rule ids", () => {
@@ -593,10 +622,31 @@ describe("documentation consistency", () => {
     expect(checkGateDiagram(file.content, checkStages)).toEqual([]);
   });
 
-  test("gate diagram verifier reports a stage mismatch", () => {
+  test("gate diagram verifier reports a swapped stage", () => {
     const svg = "<text>pnpm lint</text><text>pnpm ast:test</text>";
     expect(checkGateDiagram(svg, ["lint", "ast"])).toEqual([
       "docs/assets/gate-pipeline.svg lists stages [lint, ast:test], which differ from package.json check stages [lint, ast]",
+    ]);
+  });
+
+  test("gate diagram verifier reports a missing stage", () => {
+    const svg = "<text>pnpm lint</text>";
+    expect(checkGateDiagram(svg, ["lint", "ast"])).toEqual([
+      "docs/assets/gate-pipeline.svg lists stages [lint], which differ from package.json check stages [lint, ast]",
+    ]);
+  });
+
+  test("gate diagram verifier reports an extra stage", () => {
+    const svg = "<text>pnpm lint</text><text>pnpm ast</text>";
+    expect(checkGateDiagram(svg, ["lint"])).toEqual([
+      "docs/assets/gate-pipeline.svg lists stages [lint, ast], which differ from package.json check stages [lint]",
+    ]);
+  });
+
+  test("gate diagram verifier reports stages out of order", () => {
+    const svg = "<text>pnpm ast</text><text>pnpm lint</text>";
+    expect(checkGateDiagram(svg, ["lint", "ast"])).toEqual([
+      "docs/assets/gate-pipeline.svg lists stages [ast, lint], which differ from package.json check stages [lint, ast]",
     ]);
   });
 });
