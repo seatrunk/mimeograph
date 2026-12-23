@@ -211,76 +211,12 @@ jobs:
           git init -q -b main "$TARGET"
           git archive HEAD | tar -x -C "$TARGET"
           echo "TYPESCRIPT_TEMPLATE_DIR=$TARGET" >> "$GITHUB_ENV"
-      - name: Run Step 5 and Step 6 from INSTALL.md
+      - name: Run Path A from INSTALL.md
         run: |
           TARGET="$TYPESCRIPT_TEMPLATE_DIR"
           NAME="demo-app"
           export TARGET NAME
-          node --input-type=commonjs <<'NODE'
-          const fs = require("node:fs");
-          const { spawnSync } = require("node:child_process");
-
-          const text = fs.readFileSync("INSTALL.md", "utf8");
-          const section = (heading, nextHeading) => {
-            const start = text.indexOf(`\n## ${heading}`);
-            if (start === -1) {
-              throw new Error(`missing section ${heading}`);
-            }
-            const next = text.indexOf(`\n## ${nextHeading}`, start + 1);
-            return text.slice(start, next === -1 ? undefined : next);
-          };
-          const shBlocks = (body) =>
-            [...body.matchAll(/```sh\n([\s\S]*?)```/g)].map((match) => match[1]);
-          const run = (block) => {
-            const result = spawnSync("sh", ["-ec", block], { stdio: "inherit" });
-            if (result.status !== 0) {
-              process.exit(result.status ?? 1);
-            }
-          };
-
-          for (const block of shBlocks(section("Step 5.", "Step 6."))) {
-            run(block);
-          }
-
-          const step6 = section("Step 6.", "Step 7.");
-          const guard = shBlocks(step6).find((block) =>
-            block.includes("guard-ok"),
-          );
-          if (guard === undefined) {
-            throw new Error("Step 6 guard not found");
-          }
-          run(guard);
-
-          const target = process.env.TARGET;
-          const name = process.env.NAME;
-          const packagePath = `${target}/package.json`;
-          const packageText = fs.readFileSync(packagePath, "utf8");
-          const updatedPackage = packageText.replace(
-            '"name": "mimeograph"',
-            `"name": "${name}"`,
-          );
-          if (updatedPackage === packageText) {
-            throw new Error("package.json name was not replaced");
-          }
-          fs.writeFileSync(packagePath, updatedPackage);
-
-          const agentsPath = `${target}/AGENTS.md`;
-          const agentsText = fs.readFileSync(agentsPath, "utf8");
-          const updatedAgents = agentsText.replace(
-            "# AGENTS.md (Mimeograph)",
-            "# AGENTS.md",
-          );
-          if (updatedAgents === agentsText) {
-            throw new Error("AGENTS.md first line was not replaced");
-          }
-          fs.writeFileSync(agentsPath, updatedAgents);
-
-          for (const block of shBlocks(step6).filter((block) =>
-            block.includes("require('./package.json').name"),
-          )) {
-            run(block);
-          }
-          NODE
+          node tools/install/path-a.mts
       - name: Install dependencies
         run: |
           cd "$TYPESCRIPT_TEMPLATE_DIR"
