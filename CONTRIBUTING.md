@@ -4,7 +4,7 @@ Mimeograph is a repository-local mechanical cage for TypeScript, Python, Go and 
 
 ## Before you start
 
-- Read [AGENTS.md](./AGENTS.md) and follow it. The gate enforces zero comments in TS/JS files, no `any`, no swallowed errors, no lint suppressions, no weakened tests, feature boundaries and the other rules listed there. Never commit secrets, never merge or push to `main`.
+- Read [AGENTS.md](./AGENTS.md) and follow it. The gate enforces zero comments in TS/JS files, no `any`, no swallowed errors, no lint suppressions, no weakened tests, feature boundaries and the other rules listed there. Never commit secrets. Coding agents must never merge or push to `main`.
 - Open an issue before changing a contract: the CLI, exit codes, `mimeograph.json`, `adoption/baseline.json`, baseline semantics, or rule ids. Contract changes need agreement before implementation.
 - Keep one scope per pull request. Split behavior changes, refactors and unrelated documentation changes into separate PRs. The repository accepts squash merges only.
 
@@ -28,7 +28,7 @@ For adoption repositories, run `mimeograph scan`; when a cleaned file makes a ba
 
 Every pull request must pass these required checks: `cli-rust`, `check`, `python-template`, `go-template`, `rust-template`, `typescript-template` and `prova de vermelho`.
 
-The `prova de vermelho` workflow only runs when a pull request changes production paths (`tools/`, `rules/` or `src/`). It then checks newly added or modified tests under `tests/**/*.test.ts` whose lines changed, verifying that they fail against the base branch; Rust tests and rule tests are not measured. A measured test must prove what its title says and fail without the change. If a change cannot include a red test, exempt it by adding the `sem-vermelho` label and this line to the PR body:
+The `prova de vermelho` workflow runs on every pull request, but it only measures changes when the pull request changes production paths (`tools/`, `rules/` or `src/`). In that case it checks newly added or modified tests under `tests/**/*.test.ts` whose lines changed, verifying that they fail against the base branch; Rust tests and rule tests are not measured. A measured test must prove what its title says and fail without the change. If a change cannot include a red test, exempt it by adding the `sem-vermelho` label and this line to the PR body:
 
 ```text
 Sem vermelho: <reason>

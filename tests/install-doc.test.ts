@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -450,6 +451,97 @@ describe("INSTALL.md Path A", () => {
         expect(existsSync(join(fresh, path)), path).toBe(true);
         expect(readFileSync(join(fresh, path), "utf8"), path).toBe(content);
       }
+    } finally {
+      rmSync(fresh, { recursive: true, force: true });
+    }
+  });
+
+  test("step 5 fails on a non-empty docs/assets after partial changes and succeeds after moving the extra file", () => {
+    const templateFiles: Record<string, string> = {
+      "package.json": '{ "name": "mimeograph", "private": true }\n',
+      "AGENTS.md": "# AGENTS.md (Mimeograph)\n",
+      "README.md": "# Mimeograph\n",
+      "INSTALL.md": "# INSTALL.md\n",
+      LICENSE: "MIT\n",
+      "docs/assets/logo-mark.svg": "<svg/>\n",
+      "docs/assets/logo-wordmark.svg": "<svg/>\n",
+      "docs/assets/orchestration-stack.svg": "<svg/>\n",
+      "docs/assets/gate-pipeline.svg": "<svg/>\n",
+      "docs/assets/adoption-ratchet.svg": "<svg/>\n",
+      "docs/adoption.md": "# Adoption\n",
+      "docs/limits.md": "# Limits\n",
+      "docs/features/README.md": "# Feature Map\n",
+      ".github/CODEOWNERS": "* @mar-galho\n",
+      ".github/PULL_REQUEST_TEMPLATE.md": "## Summary\n",
+      ".github/workflows/ci.yml": "name: ci\n",
+      ".github/workflows/release.yml": "name: release\n",
+      ".github/workflows/prova-vermelho.yml": "name: prova\n",
+      "CHANGELOG.md": "# Changelog\n",
+      "CONTRIBUTING.md": "# Contributing\n",
+      "SECURITY.md": "# Security\n",
+      "cli/Cargo.toml": "[package]\n",
+      "rules/core/no-comments.yml": "id: no-comments\n",
+      "tools/seed.mts": "export {};\n",
+      "sgconfig.yml": "ruleDirs: []\n",
+      "templates/rust/Cargo.toml": "[package]\n",
+      "templates/typescript/.github/workflows/ci.yml": "name: project-ci\n",
+      "tests/gate.test.ts": "export {};\n",
+      "tests/docs-consistency.test.ts": "export {};\n",
+    };
+    const fresh = repoWith(templateFiles, false);
+    const extra = join(fresh, "docs/assets/keep-me.txt");
+    const ci = join(fresh, ".github/workflows/ci.yml");
+    try {
+      writeFileSync(extra, "keep\n");
+      const strip = blockAfter(section("Step 5.", "##"), "The chain below");
+      const failed = runBlock(strip, fresh);
+      expect(failed.status).not.toBe(0);
+      expect(failed.out).not.toContain("step5-ok");
+      expect(failed.err).toContain("rmdir");
+      expect(failed.err).toContain("docs/assets");
+      expect(readFileSync(ci, "utf8")).toBe("name: project-ci\n");
+      expect(existsSync(join(fresh, "INSTALL.md"))).toBe(false);
+      expect(existsSync(join(fresh, "docs/assets/logo-mark.svg"))).toBe(false);
+      expect(existsSync(join(fresh, ".github/CODEOWNERS"))).toBe(false);
+      expect(readFileSync(extra, "utf8")).toBe("keep\n");
+      for (const path of [
+        ".github/workflows/release.yml",
+        "CHANGELOG.md",
+        "CONTRIBUTING.md",
+        "SECURITY.md",
+        ".github/PULL_REQUEST_TEMPLATE.md",
+        "cli",
+        "templates",
+        "rules",
+        "tools",
+        "tests/docs-consistency.test.ts",
+      ]) {
+        expect(existsSync(join(fresh, path)), path).toBe(true);
+      }
+      const moved = join(fresh, "keep-me.txt");
+      renameSync(extra, moved);
+      const retried = runBlock(strip, fresh);
+      expect(retried.status).toBe(0);
+      expect(retried.err).toBe("");
+      expect(retried.out).toBe("step5-ok\n");
+      expect(readFileSync(moved, "utf8")).toBe("keep\n");
+      for (const path of [
+        "docs/assets",
+        ".github/workflows/release.yml",
+        "CHANGELOG.md",
+        "CONTRIBUTING.md",
+        "SECURITY.md",
+        ".github/PULL_REQUEST_TEMPLATE.md",
+        "cli",
+        "templates",
+        "rules",
+        "tools",
+        "sgconfig.yml",
+        "tests/docs-consistency.test.ts",
+      ]) {
+        expect(existsSync(join(fresh, path)), path).toBe(false);
+      }
+      expect(readFileSync(ci, "utf8")).toBe("name: project-ci\n");
     } finally {
       rmSync(fresh, { recursive: true, force: true });
     }
