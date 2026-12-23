@@ -17,7 +17,9 @@ if [[ "${GITHUB_REF:-}" == refs/tags/* ]]; then
     exit 1
   fi
 fi
-if [ -n "${GITHUB_ENV:-}" ]; then
-  echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+if [ -z "${GITHUB_ENV:-}" ]; then
+  echo "GITHUB_ENV is not set or is empty" >&2
+  exit 1
 fi
+echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 echo "$VERSION"

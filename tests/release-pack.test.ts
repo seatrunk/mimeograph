@@ -32,14 +32,25 @@ const pnpmEnv = {
 function run(
   command: string,
   args: readonly string[],
-  options: { cwd?: string; env?: NodeJS.ProcessEnv } = {},
+  options: {
+    cwd?: string;
+    env?: NodeJS.ProcessEnv;
+    unsetEnv?: readonly string[];
+  } = {},
 ): CommandResult {
-  const env = options.env ?? {};
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    NO_COLOR: "1",
+    ...options.env,
+  };
+  for (const key of options.unsetEnv ?? []) {
+    delete env[key];
+  }
   const result = spawnSync(command, args, {
     cwd: options.cwd ?? root,
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, NO_COLOR: "1", ...env },
+    env,
   });
   if (result.error !== undefined) {
     throw new Error(`could not run ${command}: ${result.error.message}`, {
@@ -1035,6 +1046,101 @@ describe("release packaging", { timeout: 60_000 }, () => {
         "tag v0.3.0 does not match v0.2.0 from package.json",
       );
       expect(readFileSync(tag.envFile, "utf8")).toBe("");
+    });
+  });
+
+  test("resolve-version script rejects missing and empty GITHUB_ENV after version checks and writes VERSION when set", () => {
+    withTempDir((dir) => {
+      const script = join(root, "tools/release/resolve-version.sh");
+      const cargoPath = join(dir, "cli/Cargo.toml");
+      mkdirSync(join(dir, "cli"), { recursive: true });
+      const envFile = join(dir, "github-env");
+      writeFileSync(envFile, "");
+      const runScript = (options: {
+        packageManifest?: string;
+        cargoToml?: string;
+        ref?: string;
+        refName?: string;
+        githubEnv: string | null;
+      }) => {
+        writeFileSync(
+          join(dir, "package.json"),
+          options.packageManifest ?? '{"version":"0.2.0"}\n',
+        );
+        writeFileSync(
+          cargoPath,
+          options.cargoToml ??
+            '[package]\nname = "mimeograph"\nversion = "0.2.0"\n',
+        );
+        const env: NodeJS.ProcessEnv = {
+          GITHUB_REF: options.ref ?? "refs/heads/main",
+          GITHUB_REF_NAME: options.refName ?? "main",
+        };
+        if (options.githubEnv !== null) {
+          env.GITHUB_ENV = options.githubEnv;
+        }
+        return run("bash", [script], {
+          cwd: dir,
+          env,
+          unsetEnv: options.githubEnv === null ? ["GITHUB_ENV"] : [],
+        });
+      };
+      const missing = runScript({ githubEnv: null });
+      expect(missing.status).toBe(1);
+      expect(missing.stdout).toBe("");
+      expect(missing.stderr).toContain("GITHUB_ENV");
+      const empty = runScript({ githubEnv: "" });
+      expect(empty.status).toBe(1);
+      expect(empty.stdout).toBe("");
+      expect(empty.stderr).toContain("GITHUB_ENV");
+      expect(readFileSync(envFile, "utf8")).toBe("");
+      const success = runScript({ githubEnv: envFile });
+      expect(success.status).toBe(0);
+      expect(success.stdout).toBe("0.2.0\n");
+      expect(readFileSync(envFile, "utf8")).toBe("VERSION=0.2.0\n");
+      const errors: readonly {
+        options: {
+          packageManifest: string;
+          cargoToml: string;
+          ref?: string;
+          refName?: string;
+        };
+        message: string;
+      }[] = [
+        {
+          options: {
+            packageManifest: '{"version":"0.1"}\n',
+            cargoToml: '[package]\nname = "mimeograph"\nversion = "0.1"\n',
+          },
+          message: "package.json version is not SemVer: 0.1",
+        },
+        {
+          options: {
+            packageManifest: '{"version":"0.2.0"}\n',
+            cargoToml: '[package]\nname = "mimeograph"\nversion = "0.1.0"\n',
+          },
+          message:
+            "package.json version 0.2.0 does not match cli/Cargo.toml version 0.1.0",
+        },
+        {
+          options: {
+            packageManifest: '{"version":"0.2.0"}\n',
+            cargoToml: '[package]\nname = "mimeograph"\nversion = "0.2.0"\n',
+            ref: "refs/tags/v0.3.0",
+            refName: "v0.3.0",
+          },
+          message: "tag v0.3.0 does not match v0.2.0 from package.json",
+        },
+      ];
+      for (const githubEnv of [null, ""] as const) {
+        for (const error of errors) {
+          const result = runScript({ ...error.options, githubEnv });
+          expect(result.status).toBe(1);
+          expect(result.stdout).toBe("");
+          expect(result.stderr).toContain(error.message);
+          expect(result.stderr).not.toContain("GITHUB_ENV");
+        }
+      }
     });
   });
 
