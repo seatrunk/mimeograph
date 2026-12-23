@@ -565,10 +565,7 @@ fn inside_directory_symlink_reports_only_symlink_and_skips_target_through_link()
         "src/real-dir/bad.ts",
         "// nope\nexport const bad = 1;\n",
     )?;
-    let link_created = require_symlink(
-        Path::new("real-dir"),
-        &root.path().join("src/link-dir"),
-    )?;
+    let link_created = require_symlink(Path::new("real-dir"), &root.path().join("src/link-dir"))?;
     let ctx = make_context(root.path(), "src", None, None, ScanMode::Strict);
     let result = value_or_error(Pack.scan(&ctx))?;
     if link_created {
@@ -576,10 +573,7 @@ fn inside_directory_symlink_reports_only_symlink_and_skips_target_through_link()
             count_of(&result.counts, "src/link-dir", "symlink-in-src"),
             1
         );
-        assert_eq!(
-            result.diagnostics,
-            vec![symlink_diagnostic("src/link-dir")]
-        );
+        assert_eq!(result.diagnostics, vec![symlink_diagnostic("src/link-dir")]);
         assert_eq!(result.unchecked_files, vec!["src/link-dir".to_owned()]);
         assert_eq!(total(&result.counts), 2);
     } else {
