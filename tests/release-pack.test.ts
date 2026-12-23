@@ -203,16 +203,49 @@ function checkoutBlocks(lines: readonly string[]): string[] {
 
 function validateWorkflow(content: string): string[] {
   const violations: string[] = [];
-  if (!/^permissions:\s*\n\s+\S/m.test(content)) {
+  const lines = content.split("\n");
+  const permissionsAt = lines.findIndex((line) =>
+    /^permissions:\s*$/.test(line),
+  );
+  let permissionsValid = false;
+  if (permissionsAt !== -1) {
+    const directPermission =
+      /^\s+[a-z][a-z0-9-]*:\s+(?:read|write|none)(?:\s+#.*)?\s*$/;
+    let entryIndent: string | undefined;
+    let entries = 0;
+    let invalid = false;
+    for (let index = permissionsAt + 1; index < lines.length; index += 1) {
+      const line = lines[index] ?? "";
+      if (line.trim() === "") {
+        continue;
+      }
+      if (!/^\s/.test(line)) {
+        break;
+      }
+      if (/^\s+#/.test(line)) {
+        continue;
+      }
+      const indent = /^([ \t]+)/.exec(line)?.[1] ?? "";
+      if (entryIndent === undefined) {
+        entryIndent = indent;
+      }
+      if (!directPermission.test(line) || indent !== entryIndent) {
+        invalid = true;
+        continue;
+      }
+      entries += 1;
+    }
+    permissionsValid = entries > 0 && !invalid;
+  }
+  if (!permissionsValid) {
     violations.push("missing explicit top-level permissions");
   }
   if (/\bpull_request_target\b/.test(content)) {
     violations.push("pull_request_target is not allowed");
   }
-  const lines = content.split("\n");
   for (const line of lines) {
     if (
-      /^\s*(?:-\s+)?uses:/.test(line) &&
+      /\buses\b/.test(line) &&
       !/^\s*(?:-\s+)?uses:\s+[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_./-]+)?@[0-9a-f]{40}(?:\s+#.*)?\s*$/.test(
         line,
       )
@@ -1094,6 +1127,176 @@ describe("release packaging", { timeout: 60_000 }, () => {
     expect(validateWorkflow(mutated)).toContain(
       "pull_request_target is not allowed",
     );
+  });
+
+  test("workflow lock rejects flow-style uses maps", () => {
+    const workflow = readFileSync(
+      join(root, ".github/workflows/ci.yml"),
+      "utf8",
+    );
+    expect(validateWorkflow(workflow)).toEqual([]);
+    const mutated = workflow.replace(
+      "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7",
+      "      - { uses: a/b@v1 }",
+    );
+    expect(mutated).not.toBe(workflow);
+    expect(validateWorkflow(mutated)).toEqual([
+      "unpinned action: - { uses: a/b@v1 }",
+    ]);
+  });
+
+  test("workflow lock rejects uses with a space before the colon", () => {
+    const workflow = readFileSync(
+      join(root, ".github/workflows/ci.yml"),
+      "utf8",
+    );
+    expect(validateWorkflow(workflow)).toEqual([]);
+    const mutated = workflow.replace(
+      "        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2",
+      "        uses : a/b@v1",
+    );
+    expect(mutated).not.toBe(workflow);
+    expect(validateWorkflow(mutated)).toEqual([
+      "unpinned action: uses : a/b@v1",
+    ]);
+  });
+
+  test("workflow lock rejects quoted uses keys", () => {
+    const workflow = readFileSync(
+      join(root, ".github/workflows/ci.yml"),
+      "utf8",
+    );
+    expect(validateWorkflow(workflow)).toEqual([]);
+    const mutated = workflow.replace(
+      "        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2",
+      '        "uses": a/b@v1',
+    );
+    expect(mutated).not.toBe(workflow);
+    expect(validateWorkflow(mutated)).toEqual([
+      'unpinned action: "uses": a/b@v1',
+    ]);
+  });
+
+  test("workflow lock rejects the word uses in names", () => {
+    const workflow = readFileSync(
+      join(root, ".github/workflows/ci.yml"),
+      "utf8",
+    );
+    expect(validateWorkflow(workflow)).toEqual([]);
+    const mutated = workflow.replace(
+      "      - name: Check Rust toolchain",
+      "      - name: uses Check Rust toolchain",
+    );
+    expect(mutated).not.toBe(workflow);
+    expect(validateWorkflow(mutated)).toEqual([
+      "unpinned action: - name: uses Check Rust toolchain",
+    ]);
+  });
+
+  test("workflow lock rejects the word uses in run commands", () => {
+    const workflow = readFileSync(
+      join(root, ".github/workflows/ci.yml"),
+      "utf8",
+    );
+    expect(validateWorkflow(workflow)).toEqual([]);
+    const mutated = workflow.replace(
+      "      - run: pnpm check",
+      "      - run: echo uses",
+    );
+    expect(mutated).not.toBe(workflow);
+    expect(validateWorkflow(mutated)).toEqual([
+      "unpinned action: - run: echo uses",
+    ]);
+  });
+
+  test("workflow lock rejects the word uses in comments", () => {
+    const workflow = readFileSync(
+      join(root, ".github/workflows/ci.yml"),
+      "utf8",
+    );
+    expect(validateWorkflow(workflow)).toEqual([]);
+    const mutated = `${workflow}\n# uses\n`;
+    expect(validateWorkflow(mutated)).toEqual(["unpinned action: # uses"]);
+  });
+
+  test("workflow lock rejects empty top-level permissions before a blank line and another key", () => {
+    const workflow = readFileSync(
+      join(root, ".github/workflows/ci.yml"),
+      "utf8",
+    );
+    expect(validateWorkflow(workflow)).toEqual([]);
+    const mutated = workflow.replace(
+      "permissions:\n  contents: read\n",
+      "permissions:\n",
+    );
+    expect(mutated).not.toBe(workflow);
+    expect(validateWorkflow(mutated)).toEqual([
+      "missing explicit top-level permissions",
+    ]);
+  });
+
+  test("workflow lock rejects flow-style empty permissions", () => {
+    const workflow = readFileSync(
+      join(root, ".github/workflows/ci.yml"),
+      "utf8",
+    );
+    expect(validateWorkflow(workflow)).toEqual([]);
+    const mutated = workflow.replace(
+      "permissions:\n  contents: read\n",
+      "permissions: {}\n",
+    );
+    expect(mutated).not.toBe(workflow);
+    expect(validateWorkflow(mutated)).toEqual([
+      "missing explicit top-level permissions",
+    ]);
+  });
+
+  test("workflow lock rejects flow-style top-level permissions", () => {
+    const workflow = readFileSync(
+      join(root, ".github/workflows/ci.yml"),
+      "utf8",
+    );
+    expect(validateWorkflow(workflow)).toEqual([]);
+    const mutated = workflow.replace(
+      "permissions:\n  contents: read\n",
+      "permissions: { contents: read }\n",
+    );
+    expect(mutated).not.toBe(workflow);
+    expect(validateWorkflow(mutated)).toEqual([
+      "missing explicit top-level permissions",
+    ]);
+  });
+
+  test("workflow lock rejects permissions write-all", () => {
+    const workflow = readFileSync(
+      join(root, ".github/workflows/ci.yml"),
+      "utf8",
+    );
+    expect(validateWorkflow(workflow)).toEqual([]);
+    const mutated = workflow.replace(
+      "permissions:\n  contents: read\n",
+      "permissions: write-all\n",
+    );
+    expect(mutated).not.toBe(workflow);
+    expect(validateWorkflow(mutated)).toEqual([
+      "missing explicit top-level permissions",
+    ]);
+  });
+
+  test("workflow lock rejects permissions read-all", () => {
+    const workflow = readFileSync(
+      join(root, ".github/workflows/ci.yml"),
+      "utf8",
+    );
+    expect(validateWorkflow(workflow)).toEqual([]);
+    const mutated = workflow.replace(
+      "permissions:\n  contents: read\n",
+      "permissions: read-all\n",
+    );
+    expect(mutated).not.toBe(workflow);
+    expect(validateWorkflow(mutated)).toEqual([
+      "missing explicit top-level permissions",
+    ]);
   });
 
   test("typescript template workflow downloads and verifies the release binary before pnpm check", () => {
