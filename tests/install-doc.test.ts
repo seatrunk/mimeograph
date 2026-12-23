@@ -120,8 +120,11 @@ function toolPath(name: string): string {
   return found;
 }
 
-function pathWith(tools: string[]): { bin: string; cleanup: () => void } {
-  const bin = mkdtempSync(join(tmpdir(), "install-doc-path-"));
+function pathWith(
+  tools: string[],
+  baseDir: string = tmpdir(),
+): { bin: string; cleanup: () => void } {
+  const bin = mkdtempSync(join(baseDir, "install-doc-path-"));
   try {
     for (const name of new Set(["sh", "cat", ...tools])) {
       symlinkSync(toolPath(name), join(bin, name));
@@ -725,16 +728,29 @@ describe("INSTALL.md path B", () => {
     }
   });
 
-  test("pathWith removes its temporary directory and rethrows when a tool is missing", () => {
+  test("pathWith removes its temporary directory, rethrows on a missing tool and detects a leaked directory", () => {
+    const base = mkdtempSync(join(tmpdir(), "install-doc-path-test-"));
     const isPathDir = (name: string): boolean =>
       /^install-doc-path-[A-Za-z0-9]{6}$/.test(name);
-    const before = readdirSync(tmpdir()).filter(isPathDir);
-    const missing = `missing-tool-${process.pid}`;
-    expect(() => pathWith(["node", missing])).toThrow(
-      `tool not found: ${missing}`,
-    );
-    const after = readdirSync(tmpdir()).filter(isPathDir);
-    expect(after).toEqual(before);
+    const pathDirs = (): Set<string> =>
+      new Set(readdirSync(base).filter(isPathDir));
+    try {
+      const before = pathDirs();
+      expect(before).toEqual(new Set());
+      const missing = `missing-tool-${process.pid}`;
+      expect(() => pathWith(["node", missing], base)).toThrow(
+        `tool not found: ${missing}`,
+      );
+      expect(pathDirs()).toEqual(before);
+      const leaked = mkdtempSync(join(base, "install-doc-path-"));
+      try {
+        expect(pathDirs()).not.toEqual(before);
+      } finally {
+        rmSync(leaked, { recursive: true, force: true });
+      }
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 
   test("B4 adds mimeograph scripts only to an existing package.json", () => {
