@@ -53,6 +53,14 @@ fn make_symlink(target: &Path, link: &Path) -> Result<bool, Box<dyn Error>> {
     }
 }
 
+fn require_symlink(target: &Path, link: &Path) -> Result<bool, Box<dyn Error>> {
+    let created = make_symlink(target, link)?;
+    if cfg!(target_os = "linux") {
+        assert!(created, "symlink {} was not created", link.display());
+    }
+    Ok(created)
+}
+
 fn write_file(root: &Path, relative: &str, content: &str) -> Result<(), Box<dyn Error>> {
     let path = root.join(relative);
     if let Some(parent) = path.parent() {
@@ -464,6 +472,141 @@ fn symlink_scope_ignores_outside_links_and_reports_inside_links_without_reading_
     ]);
     let link_diagnostics = value_or_error(Pack.describe_violations(&ctx, Some(&links)))?;
     assert_eq!(link_diagnostics, Vec::new());
+    Ok(())
+}
+
+#[test]
+fn outside_symlink_to_examined_file_counts_only_real_path() -> Result<(), Box<dyn Error>> {
+    let root = tempfile::tempdir()?;
+    write_file(
+        root.path(),
+        "outside/real.ts",
+        "// nope\nexport const real = 1;\n",
+    )?;
+    write_file(root.path(), "src/clean.ts", "export const clean = 1;\n")?;
+    fs::create_dir_all(root.path().join("scripts"))?;
+    let _link_created = require_symlink(
+        Path::new("../outside/real.ts"),
+        &root.path().join("scripts/link.ts"),
+    )?;
+    let ctx = make_context(root.path(), "src", None, None, ScanMode::Strict);
+    let result = value_or_error(Pack.scan(&ctx))?;
+    assert_eq!(
+        count_of(&result.counts, "outside/real.ts", "no-comments"),
+        1
+    );
+    assert_eq!(
+        count_of(&result.counts, "scripts/link.ts", "no-comments"),
+        0
+    );
+    assert_eq!(
+        count_of(&result.counts, "scripts/link.ts", "symlink-in-src"),
+        0
+    );
+    assert_eq!(total(&result.counts), 1);
+    let paths: Vec<&str> = result.counts.keys().map(String::as_str).collect();
+    assert_eq!(paths, vec!["outside/real.ts"]);
+    assert_eq!(result.diagnostics, Vec::<String>::new());
+    assert_eq!(result.unchecked_files, Vec::<String>::new());
+    let described = value_or_error(Pack.describe_violations(&ctx, None))?;
+    assert_eq!(described.len(), 1);
+    assert_eq!(described[0].file, "outside/real.ts");
+    assert_eq!(described[0].rule_id, "no-comments");
+    Ok(())
+}
+
+#[test]
+fn outside_directory_symlink_is_ignored_and_reports_nothing_through_it()
+-> Result<(), Box<dyn Error>> {
+    let root = tempfile::tempdir()?;
+    write_file(
+        root.path(),
+        "outside/real-dir/bad.ts",
+        "// nope\nexport const bad = 1;\n",
+    )?;
+    write_file(root.path(), "src/clean.ts", "export const clean = 1;\n")?;
+    fs::create_dir_all(root.path().join("scripts"))?;
+    let _link_created = require_symlink(
+        Path::new("../outside/real-dir"),
+        &root.path().join("scripts/link-dir"),
+    )?;
+    let ctx = make_context(root.path(), "src", None, None, ScanMode::Strict);
+    let result = value_or_error(Pack.scan(&ctx))?;
+    assert_eq!(
+        count_of(&result.counts, "outside/real-dir/bad.ts", "no-comments"),
+        1
+    );
+    assert_eq!(
+        count_of(&result.counts, "scripts/link-dir/bad.ts", "no-comments"),
+        0
+    );
+    assert_eq!(
+        count_of(&result.counts, "scripts/link-dir", "symlink-in-src"),
+        0
+    );
+    assert_eq!(total(&result.counts), 1);
+    let paths: Vec<&str> = result.counts.keys().map(String::as_str).collect();
+    assert_eq!(paths, vec!["outside/real-dir/bad.ts"]);
+    assert_eq!(result.diagnostics, Vec::<String>::new());
+    assert_eq!(result.unchecked_files, Vec::<String>::new());
+    let described = value_or_error(Pack.describe_violations(&ctx, None))?;
+    assert_eq!(described.len(), 1);
+    assert_eq!(described[0].file, "outside/real-dir/bad.ts");
+    assert_eq!(described[0].rule_id, "no-comments");
+    Ok(())
+}
+
+#[test]
+fn inside_directory_symlink_reports_only_symlink_and_skips_target_through_link()
+-> Result<(), Box<dyn Error>> {
+    let root = tempfile::tempdir()?;
+    write_file(
+        root.path(),
+        "src/real-dir/bad.ts",
+        "// nope\nexport const bad = 1;\n",
+    )?;
+    let link_created = require_symlink(Path::new("real-dir"), &root.path().join("src/link-dir"))?;
+    let ctx = make_context(root.path(), "src", None, None, ScanMode::Strict);
+    let result = value_or_error(Pack.scan(&ctx))?;
+    if link_created {
+        assert_eq!(
+            count_of(&result.counts, "src/link-dir", "symlink-in-src"),
+            1
+        );
+        assert_eq!(result.diagnostics, vec![symlink_diagnostic("src/link-dir")]);
+        assert_eq!(result.unchecked_files, vec!["src/link-dir".to_owned()]);
+        assert_eq!(total(&result.counts), 2);
+    } else {
+        assert_eq!(
+            count_of(&result.counts, "src/link-dir", "symlink-in-src"),
+            0
+        );
+        assert_eq!(result.diagnostics, Vec::<String>::new());
+        assert_eq!(result.unchecked_files, Vec::<String>::new());
+        assert_eq!(total(&result.counts), 1);
+    }
+    assert_eq!(
+        count_of(&result.counts, "src/real-dir/bad.ts", "no-comments"),
+        1
+    );
+    assert_eq!(
+        count_of(&result.counts, "src/link-dir/bad.ts", "no-comments"),
+        0
+    );
+    assert_eq!(
+        count_of(&result.counts, "src/link-dir/bad.ts", "symlink-in-src"),
+        0
+    );
+    let paths: Vec<&str> = result.counts.keys().map(String::as_str).collect();
+    if link_created {
+        assert_eq!(paths, vec!["src/link-dir", "src/real-dir/bad.ts"]);
+    } else {
+        assert_eq!(paths, vec!["src/real-dir/bad.ts"]);
+    }
+    let described = value_or_error(Pack.describe_violations(&ctx, None))?;
+    assert_eq!(described.len(), 1);
+    assert_eq!(described[0].file, "src/real-dir/bad.ts");
+    assert_eq!(described[0].rule_id, "no-comments");
     Ok(())
 }
 
