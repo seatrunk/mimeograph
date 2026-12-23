@@ -24,6 +24,11 @@ interface CommandResult {
   stderr: string;
 }
 
+interface PathAFixture {
+  readonly cwd: string;
+  readonly target: string;
+}
+
 const pnpmEnv = {
   npm_config_manage_package_manager_versions: "false",
   npm_config_update_notifier: "false",
@@ -96,6 +101,36 @@ function runDirectNotes(args: readonly string[], cwd?: string): CommandResult {
   return run("node", commandArgs, { cwd: cwd ?? root, env: pnpmEnv });
 }
 
+function runPathAScript(cwd: string, target: string): CommandResult {
+  return run("node", [join(root, "tools/install/path-a.mts")], {
+    cwd,
+    env: { TARGET: target, NAME: "demo-app" },
+  });
+}
+
+function writePathAFixture(dir: string, install: string): PathAFixture {
+  const cwd = join(dir, "repo");
+  const target = join(dir, "target");
+  mkdirSync(cwd, { recursive: true });
+  writeFileSync(join(cwd, "INSTALL.md"), install);
+  const templateWorkflow = readFileSync(
+    join(root, "templates/typescript/.github/workflows/ci.yml"),
+    "utf8",
+  );
+  const targetFiles: Record<string, string> = {
+    "package.json": '{\n  "name": "mimeograph"\n}\n',
+    "AGENTS.md": "# AGENTS.md (Mimeograph)\n\nRules.\n",
+    "README.md": "# Mimeograph\n",
+    ".github/workflows/ci.yml": "name: ci\n",
+    "templates/typescript/.github/workflows/ci.yml": templateWorkflow,
+  };
+  for (const [path, content] of Object.entries(targetFiles)) {
+    mkdirSync(join(target, path, ".."), { recursive: true });
+    writeFileSync(join(target, path), content);
+  }
+  return { cwd, target };
+}
+
 function tarEntries(archive: string, cwd: string): string[] {
   const result = run("tar", ["-tzf", archive], { cwd });
   expect(result.status).toBe(0);
@@ -147,6 +182,40 @@ function workflowJob(workflow: string, name: string): string {
   const rest = lines.slice(start + 1);
   const end = rest.findIndex((line) => /^ {2}[A-Za-z0-9_-]+:$/.test(line));
   return [lines[start], ...(end === -1 ? rest : rest.slice(0, end))].join("\n");
+}
+
+function namedStepNames(job: string): string[] {
+  const names: string[] = [];
+  for (const line of job.split("\n")) {
+    const match = /^\s+-\s+name:\s+(.+?)\s*$/.exec(line);
+    const value = match?.[1];
+    if (value !== undefined) {
+      names.push(value);
+    }
+  }
+  return names;
+}
+
+function workflowStep(job: string, name: string): string {
+  const lines = job.split("\n");
+  const start = lines.findIndex((line) => line.trim() === `- name: ${name}`);
+  if (start === -1) {
+    return "";
+  }
+  const startMatch = /^(\s*)-\s+/.exec(lines[start] ?? "");
+  const indent = (startMatch?.[1] ?? "").length;
+  const block: string[] = [lines[start] ?? ""];
+  for (let index = start + 1; index < lines.length; index += 1) {
+    const line = lines[index] ?? "";
+    if (line.trim() !== "") {
+      const leading = (/^(\s*)/.exec(line)?.[1] ?? "").length;
+      if (leading <= indent) {
+        break;
+      }
+    }
+    block.push(line);
+  }
+  return block.join("\n");
 }
 
 function repositoryWorkflowFiles(): string[] {
@@ -1444,7 +1513,7 @@ describe("release packaging", { timeout: 60_000 }, () => {
     expect(check).not.toContain("cli/");
   });
 
-  test("ci typescript-template job checks the project using extracted Step 5 and template download blocks", () => {
+  test("ci typescript-template job runs Path A from INSTALL.md and the template download step", () => {
     const workflow = readFileSync(
       join(root, ".github/workflows/ci.yml"),
       "utf8",
@@ -1462,5 +1531,85 @@ describe("release packaging", { timeout: 60_000 }, () => {
     expect(job).toContain(
       'bash -eo pipefail "$RUNNER_TEMP/install-mimeograph.sh"',
     );
+    expect(namedStepNames(job)).toEqual([
+      "Assemble the TypeScript template project",
+      "Run Path A from INSTALL.md",
+      "Install dependencies",
+      "Check",
+      "Run the template CI download step",
+    ]);
+    const pathAStep = workflowStep(job, "Run Path A from INSTALL.md");
+    expect(pathAStep).not.toBe("");
+    expect(pathAStep).toMatch(
+      /(?:^|\n)\s*node tools\/install\/path-a\.mts(?:\n|$)/,
+    );
+    expect(pathAStep).toContain('TARGET="$TYPESCRIPT_TEMPLATE_DIR"');
+    expect(pathAStep).toContain('NAME="demo-app"');
+    expect(pathAStep).toContain("export TARGET NAME");
+    expect(pathAStep).not.toContain("guard-ok");
+    expect(workflow).not.toContain("guard-ok");
+  });
+
+  test("Path A install script strips and renames a fresh template copy", async () => {
+    await import("../tools/install/path-a.mts");
+    withTempDir((dir) => {
+      const install = readFileSync(join(root, "INSTALL.md"), "utf8");
+      const { cwd, target } = writePathAFixture(dir, install);
+      const result = runPathAScript(cwd, target);
+      expect(result.status).toBe(0);
+      expect(result.stderr).toBe("");
+      expect(readFileSync(join(target, "README.md"), "utf8")).toBe(
+        "# demo-app\n\nBuilt on the Mimeograph cage. Run `pnpm check` before every commit; CI runs the same command. Rules for agents are in [AGENTS.md](./AGENTS.md).\n",
+      );
+      expect(
+        JSON.parse(readFileSync(join(target, "package.json"), "utf8")),
+      ).toEqual({ name: "demo-app" });
+      expect(readFileSync(join(target, "AGENTS.md"), "utf8")).toBe(
+        "# AGENTS.md\n\nRules.\n",
+      );
+      expect(existsSync(join(cwd, "README.md"))).toBe(false);
+    });
+  });
+
+  test("Path A install script fails when the Step 5 check output diverges", () => {
+    withTempDir((dir) => {
+      const install = readFileSync(join(root, "INSTALL.md"), "utf8").replace(
+        "head -1 README.md",
+        "printf '# wrong-name\\n'",
+      );
+      const { cwd, target } = writePathAFixture(dir, install);
+      const result = runPathAScript(cwd, target);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("step 5 check");
+      expect(result.stderr).toContain("unexpected output");
+    });
+  });
+
+  test("Path A install script fails when the Step 6 check output diverges", () => {
+    withTempDir((dir) => {
+      const install = readFileSync(join(root, "INSTALL.md"), "utf8").replace(
+        "head -1 AGENTS.md",
+        "printf '# wrong-agents\\n'",
+      );
+      const { cwd, target } = writePathAFixture(dir, install);
+      const result = runPathAScript(cwd, target);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("step 6 check");
+      expect(result.stderr).toContain("unexpected output");
+    });
+  });
+
+  test("Path A install script fails when a required INSTALL.md block is missing", () => {
+    withTempDir((dir) => {
+      const install = readFileSync(join(root, "INSTALL.md"), "utf8").replace(
+        /```md\n[\s\S]*?```\n/,
+        "",
+      );
+      const { cwd, target } = writePathAFixture(dir, install);
+      const result = runPathAScript(cwd, target);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("step 5 readme");
+      expect(result.stderr).toContain("missing md block");
+    });
   });
 });
