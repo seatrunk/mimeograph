@@ -103,7 +103,8 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
-          cache: false
+          cache: true
+          cache-dependency-path: templates/go/go.sum
       - run: |
           TARGET="$(mktemp -d)"
           STAGE="$(mktemp -d)"
@@ -115,6 +116,7 @@ jobs:
       - run: |
           cd "$GO_TEMPLATE_DIR"
           go mod download
+          go clean -testcache
       - run: |
           cd "$GO_TEMPLATE_DIR"
           test -z "$(gofmt -l .)" && go vet ./... && go tool golangci-lint run && mimeograph scan && go test -race ./...
@@ -262,7 +264,7 @@ jobs:
           process.stdout.write(`${block.join("\n").trimEnd()}\n`);
           NODE
           bash -eo pipefail "$RUNNER_TEMP/install-mimeograph.sh"
-  cli-rust:
+  cli-quality:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -293,6 +295,22 @@ jobs:
         run: |
           cd cli
           cargo test --all-targets --locked
+  cli-binary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check Rust toolchain
+        run: |
+          cd cli
+          version="$(rustc --version)"
+          if ! printf '%s\n' "$version" | grep -Eq '^rustc 1\.99\.1 '; then
+            echo "unexpected rustc version (expected 1.99.1): $version" >&2
+            exit 1
+          fi
       - name: Release build
         run: |
           cd cli
@@ -322,3 +340,18 @@ jobs:
             echo "mimeograph scan exceeded 2s: ${elapsed_ms} ms" >&2
             exit 1
           fi
+
+  # Templates consume the exact binary checked above. Keep one required
+  # status that fails even when a prerequisite is skipped or cancelled.
+  cli-rust:
+    if: always()
+    needs: [cli-quality, cli-binary]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require both Rust jobs
+        env:
+          QUALITY: ${{ needs.cli-quality.result }}
+          BINARY: ${{ needs.cli-binary.result }}
+        run: test "$QUALITY" = success && test "$BINARY" = success
