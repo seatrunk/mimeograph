@@ -223,7 +223,7 @@ Replace the archive name with any of the six published files you downloaded. Rel
 Mimeograph ships with three GitHub Actions workflows. `ci.yml` and `prova-vermelho.yml` cancel concurrent runs on the same ref, while `release.yml` serializes runs per ref (`cancel-in-progress: false`).
 
 - **[.github/workflows/ci.yml](./.github/workflows/ci.yml):** runs on pushes to `main` and pull requests with full git history (`fetch-depth: 0`) across six jobs:
-  - `cli-rust`: checks Rust `1.99.1`, runs `cargo fmt`, strict `cargo clippy`, `cargo test --all-targets --locked`, builds the release binary, verifies `mimeograph --version`, uploads the Linux binary artifact and times `mimeograph scan`.
+  - `cli-rust` requires both parallel jobs to pass on Rust `1.99.1`. `cli-quality` runs `cargo fmt`, strict `cargo clippy` and `cargo test --all-targets --locked`. `cli-binary` builds the release binary, verifies `mimeograph --version`, uploads the Linux binary artifact and times `mimeograph scan`.
   - `check`: downloads the `mimeograph` binary, adds it to `PATH`, installs Node from `.nvmrc` and `pnpm` from `packageManager`, then runs `pnpm check`.
   - `python-template`: archives `templates/python` untouched into a fresh repo and runs `uv sync --frozen` plus the native gate `uv run ruff check && uv run ruff format --check && mimeograph scan && uv run ty check --error-on-warning && uv run pytest` with no Node or `pnpm`.
   - `go-template`: archives `templates/go` untouched into a fresh repo and runs `go mod download` plus the native gate `test -z "$(gofmt -l .)" && go vet ./... && go tool golangci-lint run && mimeograph scan && go test -race ./...` with no Node or `pnpm`.
